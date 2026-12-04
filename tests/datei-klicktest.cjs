@@ -24,7 +24,7 @@ async function leaveAndReturn(p) {
   const set = (st) => p.evaluate((x) => {
     Object.defineProperty(document, 'visibilityState', { value: x, configurable: true });
     Object.defineProperty(document, 'hidden', { value: x === 'hidden', configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
   }, st);
   await set('hidden'); await p.waitForTimeout(400); await set('visible'); await p.waitForTimeout(1200);
 }

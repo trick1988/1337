@@ -4,6 +4,7 @@ import { BrowserRouter, HashRouter, MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { ToastHost } from './components/ui';
 import { backend } from './lib/backend';
+import { watchForUpdates } from './lib/update';
 import App from './App';
 import './styles.css';
 import './modules.css';
@@ -12,6 +13,8 @@ import './modules.css';
 // In einem fremden Rahmen (Vorschau) Routen nur im Speicher, damit die Adresse des Rahmens unberührt bleibt.
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const Router = backend.mode === 'demo' && import.meta.env.MODE === 'demo' ? (framed ? MemoryRouter : HashRouter) : BrowserRouter;
+
+watchForUpdates();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

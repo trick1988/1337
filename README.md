@@ -1,7 +1,7 @@
 # Trick2
 
 Abo-Software für Aussendienst-Betriebe (Schädlingsbekämpfung, Security, Gemeinden, Werkhöfe …).
-React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supabase.
+React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supabase. Neue Versionen lädt die App von selbst, sobald gerade kein Dialog offen ist und nichts eingetippt wird.
 **Alles läuft auf Gratis-Stufen.**
 
 ## Was diese Etappe kann
