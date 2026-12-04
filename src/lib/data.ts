@@ -3,7 +3,8 @@ export type Table =
   | 'customers' | 'sites' | 'jobs' | 'plans' | 'plan_items' | 'plan_areas' | 'time_entries'
   | 'stock_items' | 'stock_moves' | 'vehicles' | 'machines' | 'documents'
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
-  | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs';
+  | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
+  | 'plan_articles' | 'plan_item_photos';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -40,6 +41,13 @@ export type CustomerDocKind = 'rapport' | 'vertrag' | 'offerte' | 'rechnung' | '
 export interface CustomerDoc extends Row { customer_id: string; site_id: string | null; job_id: string | null; kind: CustomerDocKind; title: string; file_path: string; file_name: string; created_by: string | null }
 export interface Plan extends Row { customer_id: string | null; site_id: string | null; name: string; kind: 'plan' | 'karte'; file_path: string; width: number; height: number }
 export interface PlanItem extends Row { plan_id: string; article: string; code: string; x: number; y: number; lx: number; ly: number; note: string | null; status: 'ok' | 'befall' | 'defekt' | null; checked_at: string | null }
+/** Artikel, die sich im Plan setzen lassen (0007_monitoring_artikel_fotos.sql), pro Firma frei erweiterbar */
+export type ArticleShape = 'square' | 'circle' | 'diamond' | 'triangle' | 'hexagon' | 'star' | 'cross';
+export interface PlanArticle extends Row { key: string; name: string; prefix: string; color: string; shape: ArticleShape; sort: number; active: boolean }
+/** Aussehen eines Artikels (auch für Fallen, deren Artikel fehlt) */
+export type ArticleLook = Pick<PlanArticle, 'key' | 'name' | 'prefix' | 'color' | 'shape'>;
+/** Foto einer Falle, mit Aufnahmedatum: ergibt den Verlauf über alle Kontrollen */
+export interface PlanPhoto extends Row { item_id: string; plan_id: string; file_path: string; taken_on: string; note: string | null; created_by: string | null }
 export interface PlanArea extends Row { plan_id: string; name: string; color: string; points: [number, number][]; note: string | null }
 export interface TimeEntry extends Row { profile_id: string; date: string; start_time: string; end_time: string | null; break_min: number; job_id: string | null; note: string | null }
 export interface StockItem extends Row { name: string; sku: string | null; unit: string; qty: number; min_qty: number; location: string | null; price: number | null; sale_price: number | null; notes: string | null }
@@ -66,17 +74,17 @@ export interface Shift extends Row { profile_id: string; type_id: string | null;
 export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
 export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null }
 
-// Artikel im Monitoringplan
-export const ARTICLES = [
-  { key: 'kbk', label: 'Köderbox klein', prefix: 'KBK', color: '#2563EB', shape: 'square' },
-  { key: 'kbm', label: 'Köderbox mittel', prefix: 'KBM', color: '#1d4ed8', shape: 'square' },
-  { key: 'kbg', label: 'Köderbox gross', prefix: 'KBG', color: '#12294A', shape: 'square' },
-  { key: 'tunnel', label: 'Tunnelfalle', prefix: 'TF', color: '#0e7490', shape: 'diamond' },
-  { key: 'trexk', label: 'T-Rex klein', prefix: 'TRK', color: '#c2410c', shape: 'circle' },
-  { key: 'trexg', label: 'T-Rex gross', prefix: 'TRG', color: '#9a3412', shape: 'circle' }
-] as const;
-export type ArticleKey = (typeof ARTICLES)[number]['key'];
-export const articleOf = (k: string) => ARTICLES.find((a) => a.key === k) ?? ARTICLES[0];
+// Artikel im Monitoringplan: Grundbestand jeder Firma (wie in 0007). Gilt, solange die Liste der Firma noch lädt.
+export const ARTICLES: ArticleLook[] = [
+  { key: 'kbk', name: 'Köderbox klein', prefix: 'KBK', color: '#2563EB', shape: 'square' },
+  { key: 'kbm', name: 'Köderbox mittel', prefix: 'KBM', color: '#1d4ed8', shape: 'square' },
+  { key: 'kbg', name: 'Köderbox gross', prefix: 'KBG', color: '#12294A', shape: 'square' },
+  { key: 'tunnel', name: 'Tunnelfalle', prefix: 'TF', color: '#0e7490', shape: 'diamond' },
+  { key: 'trexk', name: 'T-Rex klein', prefix: 'TRK', color: '#c2410c', shape: 'circle' },
+  { key: 'trexg', name: 'T-Rex gross', prefix: 'TRG', color: '#9a3412', shape: 'circle' }
+];
+/** Unbekannter Artikel (z. B. gelöscht): grau, damit die Falle sichtbar bleibt */
+export const articleFallback = (key: string): ArticleLook => ARTICLES.find((a) => a.key === key) ?? { key, name: 'Artikel', prefix: '', color: '#64748b', shape: 'square' };
 
 // Alle Dokumente sind freiwillig. card: eigene Karte unter «Meine Dokumente» zum schnellen Hochladen
 export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number }[] = [

@@ -81,7 +81,7 @@ async function login(p, label, reset = true) {
   ok(await p.locator('.plan').count() === 2, '2 Pläne in der Übersicht');
   await p.locator('.plan', { hasText: 'Bäckerei' }).click(); await p.waitForSelector('.canvas svg image');
   await p.waitForTimeout(500);
-  ok(await p.locator('.lbl').count() === 9, '9 Fallen mit Beschriftung im Bäckereiplan');
+  ok(await p.locator('.lbl').count() === 10, '10 Fallen mit Beschriftung im Bäckereiplan');
   await p.screenshot({ path: S + '6-plan.png' });
   // Artikel setzen
   await p.getByRole('button', { name: 'Köderbox klein' }).click();
@@ -105,14 +105,14 @@ async function login(p, label, reset = true) {
   await p.mouse.click(box.x + box.width * P[0][0], box.y + box.height * P[0][1]);
   await p.waitForSelector('#ar-new');
   await p.fill('#ar-new', 'Teigzone'); await p.getByRole('button', { name: 'Speichern' }).click(); await p.waitForTimeout(400);
-  ok(await p.locator('polygon').count() === 1, 'Fläche gezeichnet und gespeichert');
+  ok(await p.locator('polygon[data-k="area"]').count() === 1, 'Fläche gezeichnet und gespeichert');
   await p.screenshot({ path: S + '7-plan-edit.png' });
   // Zoom
   await p.mouse.move(box.x + 300, box.y + 300); await p.mouse.wheel(0, -600); await p.waitForTimeout(200);
   await p.screenshot({ path: S + '8-zoom.png' });
   // nach Neuladen noch da
   await p.reload(); await p.waitForSelector('.canvas svg image'); await p.waitForTimeout(400);
-  ok(await p.locator('.lbl', { hasText: 'KBK004' }).count() === 1 && await p.locator('polygon').count() === 1, 'Nach Neuladen: Falle und Fläche gespeichert');
+  ok(await p.locator('.lbl', { hasText: 'KBK004' }).count() === 1 && await p.locator('polygon[data-k="area"]').count() === 1, 'Nach Neuladen: Falle und Fläche gespeichert');
   // PDF hochladen
   await p.goto('http://localhost:4998/index.html#/m/monitoring'); await p.waitForSelector('.plan');
   await p.getByRole('button', { name: /Plan hochladen/ }).click();

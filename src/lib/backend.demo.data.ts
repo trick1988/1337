@@ -55,7 +55,9 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   shift_group_members: {},
   shift_types: { color: '#2563EB', breaks: [] },
   shifts: { type_id: null, label: null, note: null, breaks: [] },
-  planner_prefs: { people_order: [] }
+  planner_prefs: { people_order: [] },
+  plan_articles: { color: '#2563EB', shape: 'square', sort: 100, active: true },
+  plan_item_photos: { note: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -64,6 +66,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
+  plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del']],
   vehicles: [['service_logs', 'vehicle_id', 'del']],
   machines: [['service_logs', 'machine_id', 'del']],
@@ -115,7 +118,8 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r') return has('einsatzplanung') || has('buchhaltung');
         if (op === 'u') return has('einsatzplanung', true) || (onCrew(x) && has('einsatzplanung'));
         return has('einsatzplanung', true);
-      case 'plans': case 'plan_items': case 'plan_areas': return has('monitoring', w);
+      case 'plans': case 'plan_items': case 'plan_areas': case 'plan_item_photos': return has('monitoring', w);
+      case 'plan_articles': return op === 'r' ? has('monitoring') || has('einsatzplanung') : has('monitoring', true);
       case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true);
       case 'stock_items': return has('lager', w);
       case 'stock_moves':
@@ -234,6 +238,41 @@ export function demoData(ctx: Ctx): DataApi {
       if (clash(s, all)) fail('Diese Person ist zu dieser Zeit schon eingeplant.');
     }
   }
+  // wie die Regeln in 0007_monitoring_artikel_fotos.sql
+  const SHAPES = ['square', 'circle', 'diamond', 'triangle', 'hexagon', 'star', 'cross'];
+  const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function monGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'plan_articles') {
+      if (old) { x.key = old.key; x.company_id = old.company_id; }
+      x.key ??= 'a' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
+      x.name = String(x.name ?? '').trim(); x.prefix = String(x.prefix ?? '').trim().toUpperCase();
+      if (!x.name || String(x.name).length > 60) fail('Bitte einen Namen angeben (höchstens 60 Zeichen).');
+      if (!/^[A-Z0-9]{1,5}$/.test(String(x.prefix))) fail('Das Kürzel hat 1 bis 5 Buchstaben oder Ziffern.');
+      if (!COLOR.test(String(x.color))) fail('Ungültige Farbe.');
+      if (!SHAPES.includes(String(x.shape))) fail('Unbekannte Form.');
+      const same = rowsOf(t).filter((y) => y.id !== x.id && y.company_id === x.company_id);
+      if (same.some((y) => String(y.name).toLowerCase() === String(x.name).toLowerCase())) fail('Diesen Artikel gibt es schon.');
+      if (same.some((y) => y.prefix === x.prefix)) fail('Dieses Kürzel ist schon vergeben.');
+      if (same.some((y) => y.key === x.key)) fail('Diesen Artikel gibt es schon.');
+    }
+    if (t === 'plan_items') {
+      if ((!old || x.plan_id !== old.plan_id) && !rowsOf('plans').some((y) => y.id === x.plan_id && y.company_id === x.company_id)) fail('Plan nicht gefunden.');
+      if ((!old || x.article !== old.article) && !rowsOf('plan_articles').some((y) => y.key === x.article && y.company_id === x.company_id)) fail('Unbekannter Artikel.');
+      if (Math.abs(Number(x.lx)) > 20000 || Math.abs(Number(x.ly)) > 20000) fail('Die Beschriftung liegt zu weit vom Plan entfernt.');
+    }
+    if (t === 'plan_item_photos') {
+      if (old) { for (const k of ['item_id', 'plan_id', 'file_path', 'company_id', 'created_by', 'created_at']) x[k] = old[k]; }
+      else {
+        const it = rowsOf('plan_items').find((y) => y.id === x.item_id && y.company_id === x.company_id) ?? fail('Falle nicht gefunden.');
+        x.plan_id = it.plan_id; x.created_by ??= uid(); x.taken_on ??= todayISO();
+        const f = String(x.file_path ?? '');
+        if (!f.startsWith(`${String(x.company_id)}/shared/`) || f.includes('..')) fail('Ungültige Datei.');
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.taken_on)) || String(x.taken_on) < '2000-01-01') fail('Ungültiges Datum.');
+      const max = new Date(); max.setDate(max.getDate() + 1);
+      if (String(x.taken_on) > `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, '0')}-${String(max.getDate()).padStart(2, '0')}`) fail('Das Aufnahmedatum liegt in der Zukunft.');
+    }
+  }
   function nextNumber(co: string, kind: 'rechnung' | 'offerte') {
     const pre = `${kind === 'rechnung' ? 'R' : 'O'}-${new Date().getFullYear()}-`;
     const n = rowsOf('invoices').filter((y) => y.company_id === co && String(y.number).startsWith(pre)).map((y) => Number(String(y.number).slice(pre.length)) || 0);
@@ -259,7 +298,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
@@ -272,7 +311,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
       await ctx.done();
@@ -280,6 +319,7 @@ export function demoData(ctx: Ctx): DataApi {
     async remove(t, id) {
       const x = rowsOf(t).find((y) => y.id === id);
       if (!x || !allowed(t, 'd', x)) fail('Dafür fehlen Ihnen die Rechte.');
+      if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       removeRow(t, id);
       await ctx.done();
     },

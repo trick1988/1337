@@ -1,57 +1,61 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type WheelEvent as RWE } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { ARTICLES, articleOf, type ArticleKey, type Plan, type PlanArea, type PlanItem } from '../../lib/data';
+import type { ArticleLook, Plan, PlanArea, PlanItem, PlanPhoto } from '../../lib/data';
 import { dateTimeCH } from '../../lib/format';
 import { useFileUrl, useRows } from '../../lib/hooks';
+import { ArtIcon, ArticleManager, ShapeSvg, STATUS, useArticles } from './articles';
+import { PdfDialog } from './PdfDialog';
+import { PhotoSection } from './photos';
 
+export { STATUS };
 type VB = { x: number; y: number; w: number; h: number };
-type Tool = 'select' | ArticleKey | 'area';
+type Tool = 'select' | 'area' | `art:${string}`;
 type Sel = { t: 'item' | 'area'; id: string } | null;
-export const STATUS: Record<string, [string, string]> = { ok: ['OK', '#16a34a'], befall: ['Befall', '#dc2626'], defekt: ['Defekt', '#d97706'] };
 const COLORS = ['#2563EB', '#16a34a', '#c2410c', '#9333ea', '#dc2626', '#0e7490'];
-const label = (i: PlanItem) => `${articleOf(i.article).label} (${i.code})`;
 
-function Marker({ i, k, sel }: { i: PlanItem; k: number; sel: boolean }) {
-  const a = articleOf(i.article), s = 9 * k;
+function Marker({ i, a, k, sel }: { i: PlanItem; a: ArticleLook; k: number; sel: boolean }) {
+  const s = 9 * k;
   const st = i.status ? STATUS[i.status][1] : null;
   return (
     <g data-k="item" data-id={i.id} className="mk">
       {sel && <circle cx={i.x} cy={i.y} r={s * 2.1} fill="none" stroke="#2563EB" strokeWidth={2.5 * k} />}
-      {a.shape === 'square' && <rect x={i.x - s} y={i.y - s} width={2 * s} height={2 * s} rx={2.5 * k} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
-      {a.shape === 'diamond' && <path d={`M${i.x} ${i.y - s * 1.3}L${i.x + s * 1.3} ${i.y}L${i.x} ${i.y + s * 1.3}L${i.x - s * 1.3} ${i.y}Z`} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
-      {a.shape === 'circle' && <circle cx={i.x} cy={i.y} r={s * 1.1} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
+      <ShapeSvg a={a} cx={i.x} cy={i.y} s={s} stroke="#fff" sw={2 * k} />
       {st && <circle cx={i.x + s} cy={i.y - s} r={4 * k} fill={st} stroke="#fff" strokeWidth={1.5 * k} />}
     </g>
   );
 }
 
-export function ArtIcon({ article, size = 18 }: { article: string; size?: number }) {
-  const a = articleOf(article);
-  return (
-    <svg width={size} height={size} viewBox="-10 -10 20 20" aria-hidden="true" className="ai">
-      {a.shape === 'square' && <rect x="-7" y="-7" width="14" height="14" rx="2" fill={a.color} />}
-      {a.shape === 'diamond' && <path d="M0-8.5L8.5 0 0 8.5-8.5 0Z" fill={a.color} />}
-      {a.shape === 'circle' && <circle r="7.5" fill={a.color} />}
-    </svg>
-  );
+/** Rechteck der Beschriftung in Bildpunkten (Grösse hängt vom Zoom ab, damit sie am Bildschirm gleich gross bleibt) */
+function labelBox(i: PlanItem, text: string, k: number) {
+  const fs = 12 * k, tw = text.length * fs * 0.56 + 14 * k, th = 22 * k;
+  const bx = i.x + i.lx, by = i.y + i.ly;
+  return { fs, tw, th, bx, by, rx: i.lx < 0 ? bx - tw : bx };
 }
 
-export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
+export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: boolean; pdf: boolean; setPdf: (v: boolean) => void }) {
   const url = useFileUrl(plan.file_path);
   const itemsQ = useRows<PlanItem>('plan_items', { eq: { plan_id: plan.id }, order: ['code', 'asc'] });
   const areasQ = useRows<PlanArea>('plan_areas', { eq: { plan_id: plan.id } });
+  const photosQ = useRows<PlanPhoto>('plan_item_photos', { eq: { plan_id: plan.id } });
+  const arts = useArticles();
   const [items, setItems] = useState<PlanItem[]>([]);
   const [areas, setAreas] = useState<PlanArea[]>([]);
+  const [photos, setPhotos] = useState<PlanPhoto[]>([]);
+  const [manage, setManage] = useState(false);
   useEffect(() => { if (itemsQ.rows) setItems(itemsQ.rows); }, [itemsQ.rows]);
   useEffect(() => { if (areasQ.rows) setAreas(areasQ.rows); }, [areasQ.rows]);
+  useEffect(() => { if (photosQ.rows) setPhotos(photosQ.rows); }, [photosQ.rows]);
+  const label = useCallback((i: PlanItem) => `${arts.of(i.article).name} (${i.code})`, [arts]);
 
   const W = plan.width, H = plan.height;
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [vb, setVb] = useState<VB>({ x: 0, y: 0, w: W, h: H });
+  const vbRef = useRef(vb); vbRef.current = vb;
   const [tool, setTool] = useState<Tool>('select');
   const [sel, setSel] = useState<Sel>(null);
   const [draft, setDraft] = useState<[number, number][]>([]);
@@ -65,7 +69,25 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const fit = useCallback(() => setVb({ x: 0, y: 0, w: W, h: H }), [W, H]);
+  // Ganzer Plan samt allen Beschriftungen (auch denen neben dem Plan) und etwas Rand zum Hinausziehen
+  const fit = useCallback((list: PlanItem[] = items) => {
+    const el = svg.current, r = el?.getBoundingClientRect();
+    const kk = r && r.width > 1 ? Math.max(W / r.width, H / r.height) : 1;
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    for (const i of list) { const b = labelBox(i, label(i), kk); x0 = Math.min(x0, b.rx); x1 = Math.max(x1, b.rx + b.tw); y0 = Math.min(y0, b.by - b.th / 2); y1 = Math.max(y1, b.by + b.th / 2); }
+    const m = Math.max(x1 - x0, y1 - y0) * 0.05;
+    setVb({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m });
+  }, [W, H, items, label]);
+  const fitted = useRef(false);
+  useEffect(() => { if (itemsQ.rows && arts.loaded && !fitted.current) { fitted.current = true; fit(itemsQ.rows); } }, [itemsQ.rows, arts.loaded, fit]);
+  // Drucken: vorher den ganzen Plan zeigen
+  useEffect(() => { const f = () => flushSync(() => fit()); window.addEventListener('beforeprint', f); return () => window.removeEventListener('beforeprint', f); }, [fit]);
+  /** Bildschirm → Bildpunkte, gerechnet mit dem angegebenen Ausschnitt (wie preserveAspectRatio «meet») */
+  const toImgAt = (cx: number, cy: number, v: VB) => {
+    const r = svg.current!.getBoundingClientRect();
+    const kk = Math.max(v.w / r.width, v.h / r.height);
+    return { x: v.x - (r.width * kk - v.w) / 2 + (cx - r.left) * kk, y: v.y - (r.height * kk - v.h) / 2 + (cy - r.top) * kk };
+  };
   const toImg = (cx: number, cy: number) => {
     const m = svg.current?.getScreenCTM();
     if (!m) return { x: 0, y: 0 };
@@ -80,8 +102,44 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
   const zoomBtn = (f: number) => { const r = svg.current!.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
 
   // ---------- Zeiger: verschieben, ziehen, setzen, zeichnen ----------
-  const g = useRef<{ mode: null | 'pan' | 'item' | 'label' | 'vertex' | 'pinch'; id?: string; i?: number; sx: number; sy: number; moved: boolean; vb0: VB; dx: number; dy: number; tk?: string; tid?: string; dist?: number; mid?: { x: number; y: number } }>({ mode: null, sx: 0, sy: 0, moved: false, vb0: vb, dx: 0, dy: 0 });
+  const g = useRef<{ mode: null | 'pan' | 'item' | 'label' | 'vertex' | 'pinch'; id?: string; i?: number; sx: number; sy: number; moved: boolean; vb0: VB; dx: number; dy: number; tk?: string; tid?: string; dist?: number; mid?: { x: number; y: number }; cx?: number; cy?: number }>({ mode: null, sx: 0, sy: 0, moved: false, vb0: vb, dx: 0, dy: 0 });
   const pts = useRef(new Map<number, { x: number; y: number }>());
+  const edgeRaf = useRef<number | null>(null);
+  // Beschriftung: frei, auch neben dem Plan (bis eine Planbreite/-höhe daneben). Der Punkt bleibt, wo er ist.
+  const clampLX = (x: number) => Math.max(-W, Math.min(2 * W, x));
+  const clampLY = (y: number) => Math.max(-H, Math.min(2 * H, y));
+
+  /** Neue Lage des gezogenen Elements für die Stelle unter dem Finger */
+  function dragPatch(cx: number, cy: number, v: VB): Partial<PlanItem> | null {
+    const s = g.current, p = toImgAt(cx, cy, v), it = items.find((x) => x.id === s.id);
+    if (!it) return null;
+    if (s.mode === 'item') return { x: Math.round(clampX(p.x - s.dx)), y: Math.round(clampY(p.y - s.dy)) };
+    if (s.mode === 'label') return { lx: Math.round(clampLX(p.x - s.dx) - it.x), ly: Math.round(clampLY(p.y - s.dy) - it.y) };
+    return null;
+  }
+  /** Gezogenes Element an die Stelle unter dem Finger setzen */
+  function dragTo(cx: number, cy: number, v: VB) {
+    const id = g.current.id, patch = dragPatch(cx, cy, v);
+    if (patch) setItems((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    return patch;
+  }
+  /** Am Rand der Ansicht: Plan mitschieben, damit sich die Beschriftung weiter hinausziehen lässt */
+  function edgeTick() {
+    const s = g.current, el = svg.current;
+    if (!el || (s.mode !== 'label' && s.mode !== 'item') || !s.moved || s.cx === undefined || s.cy === undefined) { edgeRaf.current = null; return; }
+    const r = el.getBoundingClientRect(), E = Math.min(44, r.width / 6);
+    const vx = s.cx < r.left + E ? -1 : s.cx > r.right - E ? 1 : 0;
+    const vy = s.cy < r.top + E ? -1 : s.cy > r.bottom - E ? 1 : 0;
+    if (vx || vy) {
+      const v = vbRef.current, kk = Math.max(v.w / r.width, v.h / r.height);
+      // Nicht weiter als bis zur äussersten erlaubten Lage der Beschriftung (eine Planbreite/-höhe neben dem Plan)
+      const cxm = Math.max(-W, Math.min(2 * W, v.x + v.w / 2 + vx * 6 * kk)), cym = Math.max(-H, Math.min(2 * H, v.y + v.h / 2 + vy * 6 * kk));
+      const nv = { ...v, x: cxm - v.w / 2, y: cym - v.h / 2 };
+      vbRef.current = nv; setVb(nv); dragTo(s.cx, s.cy, nv);
+    }
+    edgeRaf.current = requestAnimationFrame(edgeTick);
+  }
+  useEffect(() => () => { if (edgeRaf.current) cancelAnimationFrame(edgeRaf.current); }, []);
 
   function down(e: RPE<SVGSVGElement>) {
     svg.current?.setPointerCapture(e.pointerId);
@@ -97,7 +155,8 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     const base = { sx: e.clientX, sy: e.clientY, moved: false, vb0: vb, dx: 0, dy: 0, tk, tid };
     const it = items.find((x) => x.id === tid);
     if (edit && tool === 'select' && tk === 'item' && it) g.current = { ...base, mode: 'item', id: it.id, dx: p.x - it.x, dy: p.y - it.y };
-    else if (edit && tool === 'select' && tk === 'label' && it) g.current = { ...base, mode: 'label', id: it.id, dx: p.x - (it.x + it.lx), dy: p.y - (it.y + it.ly) };
+    // Beschriftungen lassen sich mit jedem Werkzeug ziehen (auch wenn gerade ein Artikel gewählt ist)
+    else if (edit && tk === 'label' && it) g.current = { ...base, mode: 'label', id: it.id, dx: p.x - (it.x + it.lx), dy: p.y - (it.y + it.ly) };
     else if (edit && tool === 'select' && tk === 'vertex') g.current = { ...base, mode: 'vertex', id: tid, i: Number(t!.dataset.i) };
     else g.current = { ...base, mode: 'pan' };
   }
@@ -116,11 +175,10 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     }
     if (!s.mode) return;
     if (!s.moved && Math.hypot(e.clientX - s.sx, e.clientY - s.sy) < 5) return;
-    s.moved = true;
+    s.moved = true; s.cx = e.clientX; s.cy = e.clientY;
     const p = toImg(e.clientX, e.clientY);
     if (s.mode === 'pan') setVb({ ...s.vb0, x: s.vb0.x - (e.clientX - s.sx) * k, y: s.vb0.y - (e.clientY - s.sy) * k });
-    else if (s.mode === 'item') setItems((l) => l.map((x) => (x.id === s.id ? { ...x, x: clampX(p.x - s.dx), y: clampY(p.y - s.dy) } : x)));
-    else if (s.mode === 'label') setItems((l) => l.map((x) => (x.id === s.id ? { ...x, lx: p.x - s.dx - x.x, ly: p.y - s.dy - x.y } : x)));
+    else if (s.mode === 'item' || s.mode === 'label') { dragTo(e.clientX, e.clientY, vbRef.current); if (edgeRaf.current === null) edgeRaf.current = requestAnimationFrame(edgeTick); }
     else if (s.mode === 'vertex') setAreas((l) => l.map((a) => (a.id === s.id ? { ...a, points: a.points.map((q, i) => (i === s.i ? [clampX(p.x), clampY(p.y)] as [number, number] : q)) } : a)));
   }
   function up(e: RPE<SVGSVGElement>) {
@@ -129,10 +187,14 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     if (s.mode === 'pinch') { if (pts.current.size < 2) g.current = { ...s, mode: null }; return; }
     if (!s.mode) return;
     g.current = { ...s, mode: null };
+    if (edgeRaf.current !== null) { cancelAnimationFrame(edgeRaf.current); edgeRaf.current = null; }
     if (!s.moved) { click(toImg(e.clientX, e.clientY), s.tk, s.tid); return; }
     if (s.mode === 'item' || s.mode === 'label') {
-      const it = items.find((x) => x.id === s.id);
-      if (it) void save('plan_items', it.id, s.mode === 'item' ? { x: Math.round(it.x), y: Math.round(it.y) } : { lx: Math.round(it.lx), ly: Math.round(it.ly) });
+      // Endlage aus der Stelle des Fingers und dem aktuellen Ausschnitt (der sich am Rand mitbewegt haben kann)
+      g.current = { ...s };
+      const patch = dragTo(e.clientX, e.clientY, vbRef.current);
+      g.current = { ...s, mode: null };
+      if (patch && s.id) void save('plan_items', s.id, patch);
     }
     if (s.mode === 'vertex') { const a = areas.find((x) => x.id === s.id); if (a) void save('plan_areas', a.id, { points: a.points.map(([x, y]) => [Math.round(x), Math.round(y)]) }); }
   }
@@ -144,20 +206,21 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
   }
 
   function click(p: { x: number; y: number }, tk?: string, tid?: string) {
+    if (tk === 'label' && tid) { setSel({ t: 'item', id: tid }); return; }
     if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) { if (tool === 'select') setSel(null); return; }
     if (tool === 'area' && edit) {
       if (draft.length >= 3 && Math.hypot(p.x - draft[0][0], p.y - draft[0][1]) < 14 * k) { setNaming(draft); setDraft([]); return; }
       setDraft((d) => [...d, [Math.round(p.x), Math.round(p.y)]]);
       return;
     }
-    if (tool !== 'select' && tool !== 'area' && edit && tk !== 'item' && tk !== 'label') { void place(tool, p); return; }
+    if (tool.startsWith('art:') && edit && tk !== 'item' && tk !== 'label') { void place(tool.slice(4), p); return; }
     if (tk === 'item' || tk === 'label') setSel({ t: 'item', id: tid! });
     else if (tk === 'area' || tk === 'vertex') setSel({ t: 'area', id: tid! });
     else setSel(null);
   }
 
-  async function place(article: ArticleKey, p: { x: number; y: number }) {
-    const a = articleOf(article);
+  async function place(article: string, p: { x: number; y: number }) {
+    const a = arts.of(article);
     const n = Math.max(0, ...items.filter((i) => i.article === article).map((i) => parseInt(i.code.replace(/\D/g, ''), 10) || 0)) + 1;
     const code = a.prefix + String(n).padStart(3, '0');
     // Beschriftung nach aussen versetzen
@@ -167,7 +230,8 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     try {
       const row = await backend.insert<PlanItem>('plan_items', { plan_id: plan.id, article, code, x: tmp.x, y: tmp.y, lx, ly });
       setItems((l) => l.map((x) => (x.id === tmp.id ? row : x)));
-      setSel({ t: 'item', id: row.id });
+      // Nur auswählen, wenn inzwischen nichts anderes angetippt wurde
+      setSel((cur) => (cur === null || cur.id === tmp.id ? { t: 'item', id: row.id } : cur));
     } catch (err) { setItems((l) => l.filter((x) => x.id !== tmp.id)); toast((err as Error).message, true); }
   }
 
@@ -182,12 +246,17 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
 
   const selItem = sel?.t === 'item' ? items.find((i) => i.id === sel.id) : undefined;
   const selArea = sel?.t === 'area' ? areas.find((a) => a.id === sel.id) : undefined;
-  const counts = useMemo(() => ARTICLES.map((a) => ({ a, n: items.filter((i) => i.article === a.key).length })).filter((x) => x.n), [items]);
+  const counts = useMemo(() => {
+    const keys = [...new Set(items.map((i) => i.article))];
+    return [...arts.all.filter((a) => keys.includes(a.key)), ...keys.filter((k) => !arts.all.some((a) => a.key === k)).map((k) => arts.of(k))]
+      .map((a) => ({ a, n: items.filter((i) => i.article === a.key).length }));
+  }, [items, arts]);
+  const pcount = useMemo(() => { const m = new Map<string, number>(); photos.forEach((p) => m.set(p.item_id, (m.get(p.item_id) ?? 0) + 1)); return m; }, [photos]);
   const flagged = items.filter((i) => i.status === 'befall' || i.status === 'defekt');
   const hint = !edit ? 'Antippen zeigt Details. Ziehen verschiebt den Plan, zwei Finger oder Mausrad zoomen.'
     : tool === 'area' ? (draft.length < 3 ? `Fläche: Punkt für Punkt anklicken (${draft.length} gesetzt).` : 'Weitere Punkte setzen oder auf den ersten Punkt klicken, um die Fläche zu schliessen.')
-    : tool !== 'select' ? `${articleOf(tool).label}: in den Plan klicken, um zu platzieren.`
-    : 'Fallen und Beschriftungen lassen sich ziehen. Antippen zeigt Details.';
+    : tool !== 'select' ? `${arts.of(tool.slice(4)).name}: in den Plan klicken, um zu platzieren. Beschriftungen lassen sich jederzeit ziehen, auch neben den Plan.`
+    : 'Fallen und Beschriftungen lassen sich ziehen, Beschriftungen auch neben den Plan. Antippen zeigt Details.';
 
   async function setStatus(i: PlanItem, status: PlanItem['status']) {
     const checked_at = new Date().toISOString();
@@ -203,9 +272,14 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
     toast('Kontrolle erfasst.');
   }
   async function delItem(i: PlanItem) {
-    if (!(await confirm(`${label(i)} aus dem Plan entfernen?`, 'Entfernen'))) return;
+    const mine = photos.filter((p) => p.item_id === i.id);
+    if (!(await confirm(`${label(i)} aus dem Plan entfernen?${mine.length ? ` Die ${mine.length} Fotos dieser Falle werden ebenfalls gelöscht.` : ''}`, 'Entfernen'))) return;
     setItems((l) => l.filter((x) => x.id !== i.id)); setSel(null);
-    try { await backend.remove('plan_items', i.id); } catch (err) { toast((err as Error).message, true); void itemsQ.reload(); }
+    try {
+      await backend.remove('plan_items', i.id);
+      setPhotos((l) => l.filter((p) => p.item_id !== i.id));
+      await Promise.all(mine.map((p) => backend.removeFile(p.file_path).catch(() => undefined)));
+    } catch (err) { toast((err as Error).message, true); void itemsQ.reload(); }
   }
   async function delArea(a: PlanArea) {
     if (!(await confirm(`Fläche «${a.name}» löschen?`))) return;
@@ -214,6 +288,9 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
   }
   const centroid = (p: [number, number][]) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
 
+  // Ein ausgeblendeter Artikel lässt sich nicht mehr setzen
+  useEffect(() => { if (tool.startsWith('art:') && arts.loaded && !arts.active.some((a) => 'art:' + a.key === tool)) setTool('select'); }, [arts, tool]);
+
   if (itemsQ.err || areasQ.err) return <ErrorBox msg={itemsQ.err ?? areasQ.err} />;
 
   return (
@@ -221,20 +298,22 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
       <div className="etools" role="toolbar" aria-label="Werkzeuge">
         <button className={'tool' + (tool === 'select' ? ' on' : '')} onClick={() => { setTool('select'); setDraft([]); }} aria-pressed={tool === 'select'} title="Auswählen und verschieben">
           <Icon d="M5 3l14 8-6 1.5L10 19z" size={18} /><span>Auswählen</span></button>
-        {edit && ARTICLES.map((a) => (
-          <button key={a.key} className={'tool' + (tool === a.key ? ' on' : '')} onClick={() => { setTool(a.key); setDraft([]); }} aria-pressed={tool === a.key} title={a.label}>
-            <ArtIcon article={a.key} /><span>{a.label}</span></button>
+        {edit && arts.active.map((a) => (
+          <button key={a.key} className={'tool' + (tool === 'art:' + a.key ? ' on' : '')} onClick={() => { setTool(`art:${a.key}`); setDraft([]); }} aria-pressed={tool === 'art:' + a.key} title={a.name}>
+            <ArtIcon a={a} /><span>{a.name}</span></button>
         ))}
+        {edit && <button className="tool" onClick={() => setManage(true)} title="Eigene Artikel anlegen, ändern oder ausblenden">
+          <Icon name="plus" size={18} /><span>Artikel</span></button>}
         {edit && <button className={'tool' + (tool === 'area' ? ' on' : '')} onClick={() => { setTool('area'); setSel(null); }} aria-pressed={tool === 'area'} title="Fläche zeichnen">
           <Icon d="M4 7l7-4 9 6-3 11-12-2z" size={18} /><span>Fläche zeichnen</span></button>}
         <span className="sp" />
         <button className="iconbtn" onClick={() => zoomBtn(1 / 1.4)} aria-label="Vergrössern"><Icon name="plus" /></button>
         <button className="iconbtn" onClick={() => zoomBtn(1.4)} aria-label="Verkleinern"><Icon name="minus" /></button>
-        <button className="iconbtn" onClick={fit} aria-label="Ganzen Plan zeigen" title="Ganzen Plan zeigen"><Icon d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></button>
+        <button className="iconbtn" onClick={() => fit()} aria-label="Ganzen Plan zeigen" title="Ganzen Plan zeigen"><Icon d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></button>
       </div>
 
       <div className="ebody">
-        <div className={'canvas t-' + (tool === 'select' ? 'select' : 'place')}>
+        <div className={'canvas t-' + (tool === 'select' ? 'select' : 'place')} data-tool={tool}>
           {!url && <div className="cover"><Spinner label="Plan wird geladen …" /></div>}
           <svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={onWheel}
             role="img" aria-label={`${plan.name}: ${items.length} Fallen, ${areas.length} Flächen`}>
@@ -251,20 +330,20 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
               );
             })}
             {items.map((i) => {
-              const t = label(i), fs = 12 * k, tw = t.length * fs * 0.56 + 14 * k, th = 22 * k;
-              const bx = i.x + i.lx, by = i.y + i.ly, left = i.lx < 0;
-              const rx = left ? bx - tw : bx;
+              const t = label(i), { fs, tw, th, by, rx } = labelBox(i, t, k);
               const st = i.status ? STATUS[i.status][1] : null;
               const on = selItem?.id === i.id;
+              // Linie vom Punkt zur nächsten Stelle am Rechteck
+              const nx = Math.max(rx, Math.min(i.x, rx + tw)), ny = Math.max(by - th / 2, Math.min(i.y, by + th / 2));
               return (
                 <g key={i.id}>
-                  <line x1={i.x} y1={i.y} x2={bx} y2={by} stroke="#12294A" strokeWidth={1.2 * k} />
+                  <line x1={i.x} y1={i.y} x2={nx} y2={ny} stroke="#12294A" strokeWidth={1.2 * k} />
                   <g data-k="label" data-id={i.id} className="lbl">
                     <rect x={rx} y={by - th / 2} width={tw} height={th} rx={4 * k} fill="#fff" stroke={on ? '#2563EB' : '#12294A'} strokeWidth={(on ? 2 : 1) * k} />
                     {st && <rect x={rx} y={by - th / 2} width={4 * k} height={th} rx={2 * k} fill={st} />}
                     <text x={rx + 8 * k} y={by + fs * 0.36} fontSize={fs} fill="#12294A">{t}</text>
                   </g>
-                  <Marker i={i} k={k} sel={on} />
+                  <Marker i={i} a={arts.of(i.article)} k={k} sel={on} />
                 </g>
               );
             })}
@@ -281,7 +360,7 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
         <aside className="epanel" aria-live="polite">
           {selItem ? (
             <div className="form">
-              <div className="row"><ArtIcon article={selItem.article} size={22} /><h2>{label(selItem)}</h2></div>
+              <div className="row"><ArtIcon a={arts.of(selItem.article)} size={22} /><h2>{label(selItem)}</h2></div>
               <div>
                 <span className="muted small">Kontrolle erfassen</span>
                 <div className="stbtns">
@@ -292,6 +371,8 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
                 <span className="muted small">{selItem.checked_at ? `Zuletzt kontrolliert: ${dateTimeCH(selItem.checked_at)}` : 'Noch nie kontrolliert'}</span>
               </div>
               <NoteField key={selItem.id} value={selItem.note ?? ''} disabled={!edit} onSave={(note) => { setItems((l) => l.map((x) => (x.id === selItem.id ? { ...x, note } : x))); void save('plan_items', selItem.id, { note: note || null }); }} />
+              {!selItem.id.startsWith('tmp') && <PhotoSection key={'ph' + selItem.id} item={selItem} photos={photos.filter((p) => p.item_id === selItem.id)} edit={edit}
+                onAdd={(p) => setPhotos((l) => [...l, p])} onChange={(p) => setPhotos((l) => l.map((x) => (x.id === p.id ? p : x)))} onRemove={(id) => setPhotos((l) => l.filter((x) => x.id !== id))} />}
               {edit && <div className="row wrap"><button className="btn danger sm" onClick={() => void delItem(selItem)}>Entfernen</button><button className="btn sm" onClick={() => setSel(null)}>Fertig</button></div>}
             </div>
           ) : selArea ? (
@@ -309,10 +390,11 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
             <div className="form">
               <h2>Übersicht</h2>
               {!items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
-              <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon article={a.key} /><span>{a.label}</span><b>{n}</b></div>)}</div>
+              <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.name}</span><b>{n}</b></div>)}</div>
               {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
               {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}</button>)}</div>}
               {edit && items.length > 0 && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
+              {items.length > 0 && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
             </div>
           )}
         </aside>
@@ -321,8 +403,8 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
       <details className="card itemtable">
         <summary>Alle Fallen als Liste ({items.length})</summary>
         <div className="tw"><table className="t stack">
-          <thead><tr><th>Nr.</th><th>Artikel</th><th>Status</th><th>Kontrolliert</th><th>Bemerkung</th></tr></thead>
-          <tbody>{items.map((i) => <tr key={i.id} onClick={() => setSel({ t: 'item', id: i.id })}><td data-l="Nr."><b>{i.code}</b></td><td data-l="Artikel">{articleOf(i.article).label}</td><td data-l="Status">{i.status ? <span className="sdot" style={{ background: STATUS[i.status][1] }} /> : null}{i.status ? STATUS[i.status][0] : '–'}</td><td data-l="Kontrolliert">{i.checked_at ? dateTimeCH(i.checked_at) : '–'}</td><td data-l="Bemerkung">{i.note ?? ''}</td></tr>)}</tbody>
+          <thead><tr><th>Nr.</th><th>Artikel</th><th>Status</th><th>Kontrolliert</th><th>Fotos</th><th>Bemerkung</th></tr></thead>
+          <tbody>{items.map((i) => <tr key={i.id} onClick={() => setSel({ t: 'item', id: i.id })}><td data-l="Nr."><b>{i.code}</b></td><td data-l="Artikel">{arts.of(i.article).name}</td><td data-l="Status">{i.status ? <span className="sdot" style={{ background: STATUS[i.status][1] }} /> : null}{i.status ? STATUS[i.status][0] : '–'}</td><td data-l="Kontrolliert">{i.checked_at ? dateTimeCH(i.checked_at) : '–'}</td><td data-l="Fotos">{pcount.get(i.id) ?? 0}</td><td data-l="Bemerkung">{i.note ?? ''}</td></tr>)}</tbody>
         </table></div>
       </details>
 
@@ -331,6 +413,8 @@ export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
         try { const a = await backend.insert<PlanArea>('plan_areas', { plan_id: plan.id, name, color, points: pts2 }); setAreas((l) => [...l, a]); setSel({ t: 'area', id: a.id }); toast(`Fläche «${name}» gespeichert.`); }
         catch (err) { toast((err as Error).message, true); }
       }} />}
+      {manage && <ArticleManager edit={edit} onClose={() => setManage(false)} onChanged={() => void arts.reload()} />}
+      {pdf && <PdfDialog plan={plan} items={items.filter((i) => !i.id.startsWith('tmp'))} areas={areas} photos={photos} of={arts.of} onClose={() => setPdf(false)} />}
       {dialog}
     </div>
   );

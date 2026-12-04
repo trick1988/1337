@@ -5,6 +5,29 @@ import type { Row } from './data';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
+/** Grundbestand an Artikeln jeder Firma (wie plan_articles_seed in 0007) */
+export function defaultArticles(company: string): Row[] {
+  const a = (key: string, name: string, prefix: string, color: string, shape: string, sort: number): Row =>
+    ({ id: `art-${company}-${key}`, company_id: company, created_at: '2026-01-10T09:00:00Z', key, name, prefix, color, shape, sort, active: true });
+  return [
+    a('kbk', 'Köderbox klein', 'KBK', '#2563EB', 'square', 10), a('kbm', 'Köderbox mittel', 'KBM', '#1d4ed8', 'square', 20),
+    a('kbg', 'Köderbox gross', 'KBG', '#12294A', 'square', 30), a('tunnel', 'Tunnelfalle', 'TF', '#0e7490', 'diamond', 40),
+    a('trexk', 'T-Rex klein', 'TRK', '#c2410c', 'circle', 50), a('trexg', 'T-Rex gross', 'TRG', '#9a3412', 'circle', 60)
+  ];
+}
+
+// Beispielfoto einer Falle (gezeichnet, keine echte Aufnahme)
+function photoSvg(code: string, date: string, tone: number) {
+  const bg = ['#5b6573', '#6d6252', '#4f5d52'][tone % 3];
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+<rect width="800" height="600" fill="${bg}"/><rect y="420" width="800" height="180" fill="#3b3f45"/>
+<rect x="230" y="250" width="340" height="200" rx="18" fill="#1f2937"/><rect x="230" y="250" width="340" height="40" rx="18" fill="#374151"/>
+<rect x="300" y="380" width="70" height="70" fill="#111827"/><rect x="430" y="380" width="70" height="70" fill="#111827"/>
+<text x="400" y="340" font-family="Arial" font-size="34" font-weight="700" fill="#e5e7eb" text-anchor="middle">${code}</text>
+<text x="30" y="570" font-family="Arial" font-size="24" fill="#f9fafb">Beispielfoto · ${date.split('-').reverse().join('.')}</text>
+</svg>`);
+}
+
 // Grundriss Bäckerei (1200 × 800)
 function floorPlan() {
   const room = (x: number, y: number, w: number, h: number, name: string, fill = '#fff') =>
@@ -140,6 +163,18 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     it(pL, 'kbg', 'KBG001', 215, 375, -60, -70), it(pL, 'kbg', 'KBG002', 645, 375, 40, -70), it(pL, 'kbg', 'KBG003', 215, 625, -40, 70),
     it(pL, 'kbg', 'KBG004', 645, 625, 40, 70, 'befall', 'Ratte gesichtet'), it(pL, 'trexg', 'TRG001', 960, 380, 40, -80), it(pL, 'tunnel', 'TF001', 1210, 520, -160, 60)
   ];
+  // Eigener Artikel der Firma und eine Falle damit
+  const plan_articles = [...defaultArticles(C), r({ key: 'ademoinsekt1', name: 'Insektenmonitor', prefix: 'IM', color: '#9333ea', shape: 'triangle', sort: 70, active: true })];
+  plan_items.push(it(pB, 'ademoinsekt1', 'IM001', 560, 620, 60, 70, 'ok'));
+  // Fotos mit Datum: zwei Kontrollen bei KBM001 (Verlauf), eine bei KBG001
+  const kbm = plan_items.find((i) => i.plan_id === pB && i.code === 'KBM001')!, kbg = plan_items.find((i) => i.plan_id === pB && i.code === 'KBG001')!;
+  const photoFiles: Record<string, string> = {};
+  const photo = (item: Row, d: string, k: number, note: string | null = null) => {
+    const path = `${C}/shared/demo-foto-${String(item.code)}-${d}-${k}.svg`;
+    photoFiles[path] = photoSvg(String(item.code), d, k);
+    return r({ item_id: item.id, plan_id: item.plan_id, file_path: path, taken_on: d, note, created_by: 'e2' }, ts(d, '09:00'));
+  };
+  const plan_item_photos = [photo(kbm, day(-84), 0), photo(kbm, day(-84), 1), photo(kbm, day(0), 2, 'Frassspuren, Köder ersetzt'), photo(kbg, day(0), 0, 'Deckel gebrochen')];
   const plan_areas = [
     r({ plan_id: pL, name: 'Kontrollfläche Rampe', color: '#2563EB', points: [[830, 540], [1270, 540], [1270, 640], [830, 640]], note: 'Wöchentlich kontrollieren' }),
     r({ plan_id: pL, name: 'Bachufer Ost', color: '#c2410c', points: [[1240, 60], [1340, 60], [1360, 860], [1230, 860], [1250, 450]], note: 'Rattenbau-Verdacht, Köder nur in gesicherten Boxen' })
@@ -298,9 +333,9 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   }
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts },
     files: {
-      ...rapportFiles,
+      ...rapportFiles, ...photoFiles,
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
       [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')

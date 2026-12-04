@@ -5,11 +5,12 @@ import { Icon } from '../../components/Icon';
 import { Empty, FileButton, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Customer, Plan, PlanItem, Site } from '../../lib/data';
+import type { Customer, Plan, PlanItem, PlanPhoto, Site } from '../../lib/data';
 import { prepareImage, type PreparedImage } from '../../lib/files';
 import { useFileUrl, useRows } from '../../lib/hooks';
 import { moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
+import { ArticleManager } from './articles';
 import { PlanEditor } from './PlanEditor';
 
 export default function Monitoring(p: ModProps) {
@@ -35,6 +36,7 @@ function List({ edit }: ModProps) {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'alle' | 'plan' | 'karte'>('alle');
   const [up, setUp] = useState(false);
+  const [arts, setArts] = useState(false);
   const stat = useMemo(() => {
     const m = new Map<string, { n: number; bad: number }>();
     (items.rows ?? []).forEach((i) => { const s = m.get(i.plan_id) ?? { n: 0, bad: 0 }; s.n++; if (i.status === 'befall' || i.status === 'defekt') s.bad++; m.set(i.plan_id, s); });
@@ -44,7 +46,10 @@ function List({ edit }: ModProps) {
   const shown = (plans.rows ?? []).filter((p) => (kind === 'alle' || p.kind === kind) && (!q || `${p.name} ${cName(p.customer_id)}`.toLowerCase().includes(q.toLowerCase())));
 
   return (
-    <AppShell title="Monitoringpläne & Karten" back="/" actions={edit && <button className="btn pri" onClick={() => setUp(true)}><Icon name="plus" size={18} /><span className="hide-s">Plan hochladen</span></button>}>
+    <AppShell title="Monitoringpläne & Karten" back="/" actions={edit && <>
+      <button className="btn" onClick={() => setArts(true)} title="Eigene Artikel für die Pläne anlegen">Artikel</button>
+      <button className="btn pri" onClick={() => setUp(true)}><Icon name="plus" size={18} /><span className="hide-s">Plan hochladen</span></button>
+    </>}>
       <div className="toolbar">
         <Tabs label="Art" value={kind} onChange={setKind} items={[['alle', 'Alle'], ['plan', 'Gebäudepläne'], ['karte', 'Karten']]} />
         <SearchBox id="m-q" value={q} onChange={setQ} placeholder="Plan oder Kunde suchen" />
@@ -70,6 +75,7 @@ function List({ edit }: ModProps) {
           );
         })}
       </div>
+      {arts && <ArticleManager edit={edit} onClose={() => setArts(false)} onChanged={() => undefined} />}
       {up && <UploadDialog customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setUp(false)} onDone={(p) => { setUp(false); toast('Plan hochgeladen. Jetzt Fallen setzen.'); nav(p.id); }} />}
     </AppShell>
   );
@@ -135,21 +141,28 @@ function Editor({ edit }: ModProps) {
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] }, edit);
   const sites = useRows<Site>('sites', {}, edit);
   const [meta, setMeta] = useState(false);
+  const [pdf, setPdf] = useState(false);
   const { confirm, dialog } = useConfirm();
   const p = plan.rows?.[0];
   if (plan.rows && !p) return <AppShell title="Plan" back="/m/monitoring"><Empty>Plan nicht gefunden.</Empty></AppShell>;
   if (!p) return <AppShell title="Plan" back="/m/monitoring"><ErrorBox msg={plan.err} />{!plan.err && <Spinner />}</AppShell>;
   async function del() {
-    if (!(await confirm(`Plan «${p!.name}» mit allen Fallen und Flächen löschen?`))) return;
-    try { await backend.remove('plans', p!.id); await backend.removeFile(p!.file_path).catch(() => undefined); toast('Plan gelöscht.'); nav('/m/monitoring'); }
+    if (!(await confirm(`Plan «${p!.name}» mit allen Fallen, Flächen und Fotos löschen?`))) return;
+    try {
+      const photos = await backend.list<PlanPhoto>('plan_item_photos', { eq: { plan_id: p!.id } }).catch(() => [] as PlanPhoto[]);
+      await backend.remove('plans', p!.id);
+      await Promise.all([p!.file_path, ...photos.map((x) => x.file_path)].map((f) => backend.removeFile(f).catch(() => undefined)));
+      toast('Plan gelöscht.'); nav('/m/monitoring');
+    }
     catch (e) { toast((e as Error).message, true); }
   }
   return (
     <AppShell title={p.name} back="/m/monitoring" full actions={<>
       <button className="btn hide-s" onClick={() => window.print()}><Icon d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z" size={18} />Drucken</button>
+      <button className="btn" onClick={() => setPdf(true)} title="Plan mit allen Fallen als PDF für den Kunden"><Icon d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4" size={18} />PDF</button>
       {edit && <button className="btn" onClick={() => setMeta(true)}>Angaben</button>}
     </>}>
-      <PlanEditor plan={p} edit={edit} />
+      <PlanEditor plan={p} edit={edit} pdf={pdf} setPdf={setPdf} />
       {edit && <div className="noprint"><button className="btn danger sm" onClick={() => void del()}>Plan löschen</button></div>}
       {meta && customers.rows && sites.rows && <UploadDialog initial={p} customers={customers.rows} sites={sites.rows} onClose={() => setMeta(false)} onDone={() => { setMeta(false); toast('Gespeichert.'); void plan.reload(); }} />}
       {dialog}

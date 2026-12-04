@@ -3,7 +3,7 @@ import { useMe } from '../../auth/AuthContext';
 import { addr } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { ARTICLES, crewOf, type Customer, type Job, type Plan, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
+import { articleFallback, crewOf, type Customer, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { companyLogo, fitLogo, type Logo } from '../../lib/logo';
 import { usePeople } from '../../lib/hooks';
@@ -31,11 +31,13 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
   if (job.site_id && canUse(me, 'monitoring')) {
     const plans = await safe(backend.list<Plan>('plans', { eq: { site_id: job.site_id } }));
     if (plans.length) {
-      const items = (await Promise.all(plans.map((p) => safe(backend.list<PlanItem>('plan_items', { eq: { plan_id: p.id } }))))).flat();
+      const [lists, arts] = await Promise.all([Promise.all(plans.map((p) => safe(backend.list<PlanItem>('plan_items', { eq: { plan_id: p.id } })))), safe(backend.list<PlanArticle>('plan_articles'))]);
+      const items = lists.flat();
+      const artName = (k: string) => arts.find((a) => a.key === k)?.name ?? articleFallback(k).name;
       checks = {
         total: items.length,
         bad: items.filter((i) => i.status === 'befall' || i.status === 'defekt')
-          .map((i) => ({ code: i.code, label: ARTICLES.find((a) => a.key === i.article)?.label ?? i.article, status: i.status === 'befall' ? 'Befall' : 'Defekt', note: i.note }))
+          .map((i) => ({ code: i.code, label: artName(i.article), status: i.status === 'befall' ? 'Befall' : 'Defekt', note: i.note }))
       };
     }
   }

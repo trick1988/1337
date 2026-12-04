@@ -24,17 +24,17 @@ async function fromPdf(file: File): Promise<PreparedImage> {
   return { blob: await canvasToBlob(c), width: c.width, height: c.height, name: file.name.replace(/\.pdf$/i, '') + '.jpg' };
 }
 
-async function fromImage(file: File): Promise<PreparedImage> {
+async function fromImage(file: File, max = MAX, quality = 0.85): Promise<PreparedImage> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Dieses Bild lässt sich nicht lesen. Bitte als JPG oder PNG speichern und nochmals wählen.')); i.src = url; });
-    const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, 0, c.width, c.height);
-    return { blob: await canvasToBlob(c), width: c.width, height: c.height, name: file.name.replace(/\.\w+$/, '') + '.jpg' };
+    return { blob: await canvasToBlob(c, 'image/jpeg', quality), width: c.width, height: c.height, name: file.name.replace(/\.\w+$/, '') + '.jpg' };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -46,6 +46,31 @@ export function prepareImage(file: File): Promise<PreparedImage> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return fromPdf(file);
   if (isImage(file)) return fromImage(file);
   return Promise.reject(new Error('Bitte ein Bild (JPG, PNG) oder ein PDF wählen.'));
+}
+
+/** Foto einer Falle: höchstens 1600 Pixel, JPEG. Ein Handyfoto wird so etwa 200–400 KB gross. */
+export function preparePhoto(file: File): Promise<PreparedImage> {
+  if (!isImage(file)) return Promise.reject(new Error(`«${file.name}» ist kein Bild.`));
+  if (file.size > 40e6) return Promise.reject(new Error(`«${file.name}» ist grösser als 40 MB.`));
+  return fromImage(file, 1600, 0.8);
+}
+
+/** Bild (auch SVG) als JPEG-Data-URL für PDFs, höchstens max Pixel. Liefert auch die Grösse. */
+export async function imageForPdf(src: string, max: number, quality = 0.82): Promise<{ data: string; w: number; h: number }> {
+  // Über einen Blob laden: so bleibt die Zeichenfläche auch bei Dateien vom Server lesbar
+  const blob = await (await fetch(src)).blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht geladen werden.')); i.src = url; });
+    const w0 = img.naturalWidth || 1200, h0 = img.naturalHeight || 800;
+    const k = Math.min(1, max / Math.max(w0, h0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return { data: c.toDataURL('image/jpeg', quality), w: c.width, h: c.height };
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /** Firmenlogo: PNG (Transparenz bleibt), höchstens 900 × 360 Pixel. SVG wird scharf in diese Grösse gerechnet. */

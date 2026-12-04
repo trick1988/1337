@@ -4,7 +4,7 @@ import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profil
 import { MODULES } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
-import { seedModuleData } from './demo.seed';
+import { defaultArticles, seedModuleData } from './demo.seed';
 import { demoData } from './backend.demo.data';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v8';   // v8: mehrere Mitarbeitende pro Auftrag (0006)
+const KEY = 'trick2-demo-v9';   // v9: eigene Artikel und Fotos pro Falle (0007)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -26,8 +26,11 @@ function seed(): DemoDB {
   const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
     ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
   const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], ['monitoring']);
+  const mod = seedModuleData();
+  // Jede Firma hat den Grundbestand an Artikeln (c1 hat ihn schon, plus einen eigenen)
+  mod.data.plan_articles = [...(mod.data.plan_articles ?? []), ...['c2', 'c3', 'c4', 'c5', 'c6'].flatMap(defaultArticles)];
   return {
-    seq: 100, session: null, ...seedModuleData(),
+    seq: 100, session: null, ...mod,
     companies: [
       { ...co('c1', 'Muster Schädlingsbekämpfung AG', 'Schädlingsbekämpfung', 10, 0, inDays(27), 'aktiv'), address: 'Tössfeldstrasse 30, 8406 Winterthur' },
       co('c2', 'Wachdienst Beispiel GmbH', 'Sicherheit', 42, 39, inDays(208), 'aktiv', ALL.filter((m) => m !== 'maschinen')),
@@ -177,6 +180,7 @@ export function demoBackend(): Backend {
       if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
       const id = 'c' + ++db.seq;
       db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: 40, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
+      (db.data.plan_articles ??= []).push(...defaultArticles(id));
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
       log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);
       await done();
