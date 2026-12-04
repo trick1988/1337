@@ -3,7 +3,7 @@ export type Table =
   | 'customers' | 'sites' | 'jobs' | 'plans' | 'plan_items' | 'plan_areas' | 'time_entries'
   | 'stock_items' | 'stock_moves' | 'vehicles' | 'machines' | 'documents'
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
-  | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts';
+  | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -18,7 +18,9 @@ export type Row = { id: string; company_id: string; created_at: string } & Recor
 
 export type CustomerKind = 'liegenschaft' | 'privat' | 'firma';
 export interface Customer extends Row { name: string; kind: CustomerKind; contact: string | null; street: string | null; zip: string | null; city: string | null; email: string | null; phone: string | null; notes: string | null }
-export interface Site extends Row { customer_id: string; name: string; street: string | null; zip: string | null; city: string | null; contact_name: string | null; contact_phone: string | null; contact_email: string | null; notes: string | null }
+export interface Site extends Row { customer_id: string; name: string; street: string | null; zip: string | null; city: string | null; contact_name: string | null; contact_phone: string | null; contact_email: string | null; notes: string | null;
+  /** Koordinaten für die Tageskarte (0005_karte_takt.sql); werden beim Anzeigen gesucht und gespeichert */
+  lat?: number | null; lng?: number | null; geo_approx?: boolean }
 export type JobStatus = 'geplant' | 'unterwegs' | 'erledigt' | 'abgesagt';
 export interface Job extends Row {
   title: string; customer_id: string | null; site_id: string | null;
@@ -53,6 +55,8 @@ export interface ShiftGroup extends Row { name: string; color: string; leader_id
 export interface ShiftGroupMember extends Row { group_id: string; profile_id: string }
 export interface ShiftType extends Row { name: string; code: string; start_time: string; end_time: string; color: string; breaks: ShiftBreak[] }
 export interface Shift extends Row { profile_id: string; type_id: string | null; date: string; start_time: string; end_time: string; label: string | null; note: string | null; breaks: ShiftBreak[]; created_by: string | null }
+/** Eigene Reihenfolge der Mitarbeitenden im Plan (0005_karte_takt.sql), pro Person */
+export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
 export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null }
 
 // Artikel im Monitoringplan

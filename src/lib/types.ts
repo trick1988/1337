@@ -1,4 +1,5 @@
 import type { Query, Row, Table } from './data';
+import type { GeoPoint, Place } from './geo';
 
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
@@ -107,4 +108,6 @@ export interface Backend {
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;
   fileUrl(path: string): Promise<string>;
   removeFile(path: string): Promise<void>;
+  /** Adresse → Koordinaten für die Tageskarte (amtliche Adresssuche, kostenlos); null = nicht gefunden */
+  geocode(p: Place): Promise<GeoPoint | null>;
 }

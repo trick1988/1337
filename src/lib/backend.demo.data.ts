@@ -2,6 +2,7 @@
 import type { Backend, ModuleKey, Profile, PermMap } from './types';
 import type { Query, Row, ShiftBreak, Table } from './data';
 import { checkShift, clash } from './shifts';
+import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
 
 interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
@@ -11,11 +12,31 @@ interface Ctx {
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode'>;
+
+// Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
+// Andere Adressen sucht die Demo direkt dort (falls erreichbar).
+const g = (lat: number, lng: number, approx = false): GeoPoint => ({ lat, lng, approx });
+export const DEMO_GEO: Record<string, GeoPoint> = {
+  'tössfeldstrasse 30|8406|winterthur': g(47.49178, 8.71379),
+  'marktgasse 12|8400|winterthur': g(47.49987, 8.73026),
+  'seestrasse 88|8002|zürich': g(47.36587, 8.53187, true),
+  'seestrasse 90|8002|zürich': g(47.35935, 8.53194),
+  'lindenstrasse 5|8500|frauenfeld': g(47.55787, 8.89491, true),
+  'hauptstrasse 3|8472|seuzach': g(47.53481, 8.72435, true),
+  'schulweg 1|8409|winterthur': g(47.50569, 8.78084),
+  'industriestrasse 40|8404|winterthur': g(47.49696, 8.75961),
+  'bachweg 3|8500|frauenfeld': g(47.55561, 8.8977),
+  'schaffhauserstrasse 120|8400|winterthur': g(47.48786, 8.71759),
+  'wiesenstrasse 14|8406|winterthur': g(47.49431, 8.70646),
+  'steinberggasse 9|8400|winterthur': g(47.49827, 8.72994),
+  'rosenweg 7|8405|winterthur': g(47.48161, 8.77339),
+  'bahnhofplatz 2|8400|winterthur': g(47.49899, 8.72424)
+};
 
 const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
-  sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null },
+  sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
   jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', done_at: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
@@ -33,7 +54,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
   shift_types: { color: '#2563EB', breaks: [] },
-  shifts: { type_id: null, label: null, note: null, breaks: [] }
+  shifts: { type_id: null, label: null, note: null, breaks: [] },
+  planner_prefs: { people_order: [] }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -133,6 +155,7 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r') return has('personalplanung') && (x.profile_id === uid() || isAdmin() || (has('personalplanung', true) && leadsPerson(x.profile_id)));
         if (!has('personalplanung', true) || !(isAdmin() || leadsPerson(x.profile_id))) return false;
         return op === 'd' || (activeHere(x.profile_id) && (!x.type_id || rowsOf('shift_types').some((t) => t.id === x.type_id && t.company_id === myCo())));
+      case 'planner_prefs': return x.profile_id === uid() && Array.isArray(x.people_order);
     }
     return false;
   }
@@ -165,6 +188,16 @@ export function demoData(ctx: Ctx): DataApi {
   // wie jobs_guard: ohne «bearbeiten» nur Status und Rapport ändern
   const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'date', 'start_time', 'end_time', 'notes', 'billing', 'created_by'];
   const toMin = (t: unknown) => { const [h, m] = String(t ?? '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+  // wie jobs_quarter_hour und sites_coords_check in 0005_karte_takt.sql
+  const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
+  function mapGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'jobs' && (!QUARTER.test(String(x.start_time)) || !QUARTER.test(String(x.end_time)))) fail('Termine beginnen und enden auf einer Viertelstunde (z. B. 15:00, 15:15, 15:30, 15:45).');
+    if (t !== 'sites') return;
+    // Neue Adresse ohne neue Koordinaten: alte Koordinaten passen nicht mehr
+    if (old && ['street', 'zip', 'city'].some((k) => (x[k] ?? null) !== (old[k] ?? null)) && x.lat === old.lat && x.lng === old.lng) Object.assign(x, { lat: null, lng: null, geo_approx: false });
+    const la = x.lat ?? null, ln = x.lng ?? null;
+    if ((la === null) !== (ln === null) || (la !== null && (Math.abs(Number(la)) > 90 || Math.abs(Number(ln)) > 180))) fail('Ungültige Koordinaten.');
+  }
   // wie die Prüfungen und shifts_guard in 0003_personalplanung.sql
   const COLOR = /^#[0-9A-Fa-f]{6}$/;
   function planGuard(t: Table, x: Row) {
@@ -210,11 +243,12 @@ export function demoData(ctx: Ctx): DataApi {
       if (['time_entries', 'documents', 'stock_moves'].includes(t)) x.profile_id ??= uid();
       if (t === 'messages') x.sender_id ??= uid();
       if (t === 'jobs' || t === 'channels' || t === 'service_logs' || t === 'shifts') x.created_by ??= uid();
+      if (t === 'planner_prefs') { x.profile_id ??= uid(); if (rowsOf(t).some((y) => y.profile_id === x.profile_id)) fail('Pro Person nur eine Reihenfolge.'); }
       if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x);
+      planGuard(t, x); mapGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
@@ -227,7 +261,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next);
+      planGuard(t, next); mapGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
       await ctx.done();
@@ -310,6 +344,10 @@ export function demoData(ctx: Ctx): DataApi {
       if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
-    async removeFile(path) { delete S().files[path]; await ctx.done(); }
+    async removeFile(path) { delete S().files[path]; await ctx.done(); },
+    async geocode(p) {
+      const hit = DEMO_GEO[placeKey(p)];
+      return hit ? { ...hit } : cachedGeocode(p, geocodeSwiss);
+    }
   };
 }

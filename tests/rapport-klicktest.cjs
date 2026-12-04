@@ -36,7 +36,7 @@ async function newJob(p, title) {
 }
 async function finishJob(p, assignee, from, to) {
   await p.selectOption('#j-a', { label: assignee });
-  await p.fill('#j-f', from); await p.fill('#j-u', to);
+  await p.selectOption('#j-f', from); await p.selectOption('#j-u', to);
 }
 async function customer(p, name) {
   await go(p, '/m/kunden'); await p.waitForSelector('.li');

@@ -86,7 +86,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     r({ customer_id: cV, name: 'Geschäftshaus Altstadt', street: 'Steinberggasse 9', zip: '8400', city: 'Winterthur', contact_name: 'Frau Huber (Mieterin EG)', contact_phone: '079 555 77 73', contact_email: null, notes: null }),
     r({ customer_id: cP, name: 'Wohnadresse', street: 'Rosenweg 7', zip: '8405', city: 'Winterthur', contact_name: 'Erika Beispiel', contact_phone: '079 555 08 80', contact_email: null, notes: null })
   ];
-  const [sB, sH, sP, sW, sR, sS, sL, , sV1, sV2, , sPr] = sites.map((s) => s.id);
+  const [sB, sH, sP, sW, sR, sS, sL, sW2, sV1, sV2, sV3, sPr] = sites.map((s) => s.id);
   const site = (id: string) => sites.find((s) => s.id === id)!;
   const job = (title: string, cust: string, st: string, who: string, d: number, from: string, to: string, notes: string | null = null) => {
     const s = site(st);
@@ -275,6 +275,27 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     sh('e4', 5, tN, 'e1', { note: 'Wochenend-Pikett Logistikzentrum' }),
     sh('e3', 5, null, 'e3', { start_time: '08:00', end_time: '12:00', label: 'Pikett', breaks: [] })
   ];
+
+  // Tageskarte: heute eine volle Tour für Marco Keller (Frühschicht, Pause 10:00) und Lea Brunner (Tagdienst, Pausen 9:30 und 12:00).
+  // Nur Termine, die sich am heutigen Wochentag nicht mit den Aufträgen oben überschneiden. Am Schluss, damit die IDs oben gleich bleiben.
+  const ti = (now.getDay() + 6) % 7;
+  const tour: [string, string, string, string, string, string, string][] = [
+    ['Kontrolle Köderboxen Küche', cR, sR, 'e2', '06:30', '07:15', 'Vor dem Küchenbetrieb'],
+    ['Monitoring-Kontrolle Köderboxen', cV, sV3, 'e2', '09:00', '09:45', ''],
+    ['Mäuse im Keller, Nachkontrolle', cV, sV1, 'e2', '10:45', '11:45', ''],
+    ['Rattenbekämpfung Müllraum', cV, sV2, 'e2', '12:15', '13:00', ''],
+    ['Kontrollgang Aussenbereich', cL, sL, 'e2', '13:30', '14:15', ''],
+    ['Monitoring Schulhaus', cS, sS, 'e3', '08:00', '09:15', ''],
+    ['Wespennest Gartenhaus', cP, sPr, 'e3', '09:45', '10:45', ''],
+    ['Kontrolle Keller und Tiefgarage', cW, sW2, 'e3', '11:00', '11:45', ''],
+    ['Mäusebekämpfung Waschküche', cW, sW, 'e3', '13:00', '14:00', ''],
+    ['Offertbesichtigung Dachstock', cH, sH, 'e3', '14:45', '15:45', '']
+  ];
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  for (const [title, cust, st, who, from, to, note] of tour) {
+    const busy = jobs.some((j) => j.assignee_id === who && j.date === day(ti) && mins(String(j.start_time)) < mins(to) && mins(from) < mins(String(j.end_time)));
+    if (!busy) jobs.push(job(title, cust, st, who, ti, from, to, note || null));
+  }
 
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts },

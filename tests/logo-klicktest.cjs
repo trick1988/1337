@@ -14,9 +14,9 @@ const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const toast = async (p, want) => { await p.locator('.toast.on', { hasText: want }).waitFor({ timeout: 8000 }).catch(() => undefined); return p.locator('.toast').innerText(); };
 const hasImage = (buf) => !!buf && buf.toString('latin1').includes('/Subtype /Image');
-const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v6')));
+const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v7')));
 /** Demo-Daten in ein anderes Gerät übernehmen, ohne die Anmeldung */
-const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v6')); d.session = null; return JSON.stringify({ 'trick2-demo-v6': JSON.stringify(d) }); });
+const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v7')); d.session = null; return JSON.stringify({ 'trick2-demo-v7': JSON.stringify(d) }); });
 async function login(p, label, reset = true) {
   await p.goto(URL); if (reset) { await p.evaluate(() => localStorage.clear()); await p.reload(); }
   await p.getByRole('button', { name: new RegExp('^' + label) }).click(); await p.waitForSelector('.tiles');

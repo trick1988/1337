@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, Tabs, addr, mapsUrl, routeUrl, tel, useConfirm } from '../../components/kit';
 import { Avatar, ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Customer, CustomerDoc, Job, JobStatus, Plan, Site } from '../../lib/data';
+import type { Customer, CustomerDoc, Job, JobStatus, Plan, PlannerPrefs, Shift, Site } from '../../lib/data';
 import { firstName } from '../../lib/format';
 import { useNarrow, usePeople, useRows } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
@@ -16,6 +16,11 @@ import { JobDialog, type JobDraft } from './JobDialog';
 import { JobMaterial } from '../lager/dialogs';
 import { CompleteDialog } from './Rapport';
 import { openFile } from '../../lib/files';
+import { DayRoute, CUP_ICON, type RoutePerson } from './DayRoute';
+import { DayTimeline } from './DayTimeline';
+import { useJobDrag, type DropTarget } from './drag';
+import { useRowSort } from './sort';
+import { NOBODY_COLOR, PERSON_COLORS, breaksOf, hhmm, mins, minutesText, moveTimes } from './route';
 
 export default function Einsatz(p: ModProps) {
   return (
@@ -57,6 +62,9 @@ function Planner({ edit }: ModProps) {
   const mine = useRows<Job>('jobs', { eq: { assignee_id: me.profile.id }, gte: ['date', today()], lte: ['date', addDays(today(), 21)], order: ['date', 'asc'] }, view === 'meine');
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const sites = useRows<Site>('sites');
+  // Pausen und Arbeitszeit aus der Personalplanung (sichtbar je nach Recht)
+  const shifts = useRows<Shift>('shifts', { gte: ['date', mon], lte: ['date', addDays(mon, 6)] }, canUse(me, 'personalplanung') && view === 'dispo');
+  const myShifts = useRows<Shift>('shifts', { eq: { profile_id: me.profile.id }, gte: ['date', today()], lte: ['date', addDays(today(), 21)] }, canUse(me, 'personalplanung') && view === 'meine');
   const [dlg, setDlg] = useState<JobDraft | null>(null);
   const reloadAll = () => { void week.reload(); void mine.reload(); };
   const st = useStatus(reloadAll);
@@ -68,31 +76,66 @@ function Planner({ edit }: ModProps) {
   const siteOf = (id: string | null) => sites.rows?.find((s) => s.id === id);
   const jobs = week.rows ?? [];
   const days = Array.from({ length: jobs.some((j) => weekday(j.date) === 6) ? 7 : 6 }, (_, i) => addDays(mon, i));
-  const rows = [...active.map((p) => ({ id: p.id, label: p.full_name, sub: p.job_title ?? '' })), ...(jobs.some((j) => !j.assignee_id) ? [{ id: '', label: 'Nicht zugeteilt', sub: '' }] : [])];
-
-  async function move(jobId: string, assignee: string, date: string) {
-    const j = jobs.find((x) => x.id === jobId);
-    if (!j || (j.assignee_id ?? '') === assignee && j.date === date) return;
-    week.setRows((l) => l!.map((x) => (x.id === jobId ? { ...x, assignee_id: assignee || null, date } : x)));
-    try { await backend.update('jobs', jobId, { assignee_id: assignee || null, date }); toast(`${j.title} → ${assignee ? firstName(name(assignee)) : 'nicht zugeteilt'}, ${dayLabel(date)}`); }
-    catch (e) { toast((e as Error).message, true); void week.reload(); }
+  // Eigene Reihenfolge der Mitarbeitenden (Namen gedrückt halten und nach oben oder unten ziehen), pro Person gespeichert
+  const prefs = useRows<PlannerPrefs>('planner_prefs', {}, edit);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const myOrder = order ?? prefs.rows?.[0]?.people_order ?? [];
+  const rank = new Map(myOrder.map((id, i) => [id, i]));
+  const sorted = active.map((p, i) => ({ p, k: rank.get(p.id) ?? 1e6 + i })).sort((a, b) => a.k - b.k).map((x) => x.p);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  function saveOrder(ids: string[]) {
+    setOrder(ids);
+    saving.current = saving.current.then(async () => {
+      try {
+        const mine = prefs.rows?.[0] ?? (await backend.list<PlannerPrefs>('planner_prefs'))[0];
+        if (mine) await backend.update('planner_prefs', mine.id, { people_order: ids });
+        else prefs.setRows([await backend.insert<PlannerPrefs>('planner_prefs', { people_order: ids })]);
+        toast('Reihenfolge gespeichert.');
+      } catch (e) { toast((e as Error).message, true); }
+    });
   }
+  const sort = useRowSort(edit, saveOrder);
+  const rows = [...sorted.map((p) => ({ id: p.id, label: p.full_name, sub: p.job_title ?? '' })), ...(jobs.some((j) => !j.assignee_id) ? [{ id: '', label: 'Nicht zugeteilt', sub: '' }] : [])];
+  // Feste Farbe pro Person auf Karte und Zeitachse
+  const colorOf = (id: string) => (id ? PERSON_COLORS[Math.max(0, people.findIndex((p) => p.id === id)) % PERSON_COLORS.length] : NOBODY_COLOR);
+  const routePeople: RoutePerson[] = rows.map((r) => ({ id: r.id, label: r.label, color: colorOf(r.id) }));
+
+  /** Verschieben per Ziehen: andere Person, anderer Tag und/oder andere Uhrzeit (15-Minuten-Takt, Dauer bleibt) */
+  async function move(j: Job, t: DropTarget) {
+    const assignee = t.assignee ?? j.assignee_id ?? '', date = t.date ?? j.date;
+    const times = moveTimes(j, t.start);
+    const patch = { assignee_id: assignee || null, date, ...times };
+    if ((j.assignee_id ?? '') === assignee && j.date === date && j.start_time === times.start_time && j.end_time === times.end_time) return;
+    const clash = assignee && jobs.find((x) => x.id !== j.id && x.assignee_id === assignee && x.date === date && x.status !== 'abgesagt'
+      && mins(x.start_time) < mins(times.end_time) && mins(times.start_time) < mins(x.end_time));
+    week.setRows((l) => l!.map((x) => (x.id === j.id ? { ...x, ...patch } : x)));
+    try {
+      await backend.update('jobs', j.id, patch);
+      toast(`${j.title} → ${assignee ? firstName(name(assignee)) : 'nicht zugeteilt'}, ${dayLabel(date)}, ${times.start_time}–${times.end_time}${clash ? `. Achtung: überschneidet sich mit «${clash.title}»` : ''}`);
+    } catch (e) { toast((e as Error).message, true); void week.reload(); }
+  }
+  const describe = (j: Job, t: DropTarget) => {
+    const who = t.assignee !== undefined ? t.assignee : j.assignee_id ?? '';
+    const tm = moveTimes(j, t.start);
+    return `${who ? firstName(name(who)) : 'Nicht zugeteilt'} · ${dayLabel(t.date ?? j.date)} · ${tm.start_time}–${tm.end_time}`;
+  };
+  const drag = useJobDrag(edit, (j, t) => void move(j, t), describe);
   const card = (j: Job, compact = false) => {
     const s = siteOf(j.site_id);
     return (
-      <Link key={j.id} to={`auftrag/${j.id}`} className={'jcard s-' + j.status + (compact ? ' compact' : '')} draggable={edit}
-        onDragStart={(e: DragEvent) => { e.dataTransfer.setData('text/job', j.id); e.dataTransfer.effectAllowed = 'move'; }}>
+      <Link key={j.id} to={`auftrag/${j.id}`} className={'jcard s-' + j.status + (compact ? ' compact' : '')} {...drag.bind(j)}>
         <span className="jt">{j.start_time}–{j.end_time}</span>
         <b>{j.title}</b>
         <span className="small">{cName(j.customer_id)}{s?.city ? `, ${s.city}` : ''}</span>
       </Link>
     );
   };
-  const drop = (assignee: string, date: string) => ({
-    onDragOver: (e: DragEvent) => { if (edit && e.dataTransfer.types.includes('text/job')) { e.preventDefault(); e.currentTarget.classList.add('over'); } },
-    onDragLeave: (e: DragEvent) => e.currentTarget.classList.remove('over'),
-    onDrop: (e: DragEvent) => { e.preventDefault(); e.currentTarget.classList.remove('over'); const id = e.dataTransfer.getData('text/job'); if (id) void move(id, assignee, date); }
-  });
+  /** Ablageziel für das Verschieben */
+  const drop = (assignee: string | undefined, date: string) => (edit ? { 'data-drop': '', 'data-drop-assignee': assignee, 'data-drop-date': date } : {});
+  const routeCard = (
+    <DayRoute id="tagesroute" date={day} jobs={jobs} shifts={shifts.rows ?? []} people={routePeople} sites={sites.rows ?? []} cName={cName}
+      origin={me.company?.address ?? undefined} onOpen={(id) => nav(`auftrag/${id}`)} title={`Tagesroute · ${dayLabel(day, true)}`} />
+  );
   const dayStops = (list: Job[]) => list.filter((j) => j.status !== 'abgesagt').sort(byTime).map((j) => addr(siteOf(j.site_id))).filter(Boolean);
 
   const loading = !week.rows || !customers.rows || !sites.rows;
@@ -118,12 +161,12 @@ function Planner({ edit }: ModProps) {
       {!loading && view === 'dispo' && mode === 'woche' && (
         <>
           {weekNav}
-          <div className="board" style={{ gridTemplateColumns: `200px repeat(${days.length}, minmax(150px, 1fr))` }}>
+          <div className="board" data-sort-root="" style={{ gridTemplateColumns: `200px repeat(${days.length}, minmax(150px, 1fr))` }}>
             <div className="bh corner">Mitarbeitende</div>
-            {days.map((d) => <div key={d} className={'bh' + (d === today() ? ' today' : '')}>{dayLabel(d)}</div>)}
+            {days.map((d) => <div key={d} className={'bh' + (d === today() ? ' today' : '') + (d === day ? ' sel' : '')}><button type="button" className="bhday" aria-pressed={d === day} onClick={() => setDay(d)} title="Route dieses Tages auf der Karte zeigen">{dayLabel(d)}</button></div>)}
             {rows.map((r) => (
               <div key={r.id || 'none'} className="brow">
-                <div className="bname">{r.id ? <Avatar name={r.label} small /> : <span className="av sm">?</span>}<span className="who"><b>{r.label}</b><span>{r.sub}</span></span></div>
+                <div className="bname" {...sort.bind(r.id)}>{r.id ? <Avatar name={r.label} small /> : <span className="av sm">?</span>}<span className="who"><b>{r.label}</b><span>{r.sub}</span></span></div>
                 {days.map((d) => {
                   const list = jobs.filter((j) => (j.assignee_id ?? '') === r.id && j.date === d).sort(byTime);
                   return (
@@ -136,7 +179,9 @@ function Planner({ edit }: ModProps) {
               </div>
             ))}
           </div>
-          {edit && <p className="muted small">Aufträge per Ziehen auf eine andere Person oder einen anderen Tag verschieben. Mit + direkt einen Auftrag für diese Person und diesen Tag erfassen.</p>}
+          {edit && <p className="muted small">Aufträge verschieben: mit der Maus ziehen, auf Handy und Tablet kurz gedrückt halten und ziehen, auf eine andere Person oder einen anderen Tag. Mit + direkt einen Auftrag für diese Person und diesen Tag erfassen. Reihenfolge der Mitarbeitenden: Namen links gedrückt halten und nach oben oder unten ziehen.</p>}
+          <p className="muted small">Tag in der Kopfzeile antippen: Die Termine dieses Tages erscheinen unten auf der Karte.</p>
+          {routeCard}
         </>
       )}
 
@@ -146,32 +191,21 @@ function Planner({ edit }: ModProps) {
           <div className="daychips" role="tablist" aria-label="Wochentag">
             {Array.from({ length: 7 }, (_, i) => addDays(mon, i)).map((d) => {
               const n = jobs.filter((j) => j.date === d).length;
-              return <button key={d} role="tab" aria-selected={d === day} className={(d === day ? 'on' : '') + (d === today() ? ' today' : '')} onClick={() => setDay(d)}>{WD[weekday(d)]}<b>{Number(d.slice(8))}</b>{n > 0 && <span className="dot">{n}</span>}</button>;
+              return <button key={d} role="tab" aria-selected={d === day} className={(d === day ? 'on' : '') + (d === today() ? ' today' : '')} onClick={() => setDay(d)} {...drop(undefined, d)}>{WD[weekday(d)]}<b>{Number(d.slice(8))}</b>{n > 0 && <span className="dot">{n}</span>}</button>;
             })}
           </div>
-          <div className="people">
-            {rows.map((r) => {
-              const list = jobs.filter((j) => (j.assignee_id ?? '') === r.id && j.date === day).sort(byTime);
-              if (!r.id && !list.length) return null;
-              const url = routeUrl(dayStops(list), me.company?.address ?? undefined);
-              return (
-                <section key={r.id || 'none'} className="person" {...drop(r.id, day)}>
-                  <div className="phead">
-                    {r.id ? <Avatar name={r.label} small /> : <span className="av sm">?</span>}
-                    <span className="who"><b>{r.label}</b><span>{list.length ? `${list.length} ${list.length === 1 ? 'Einsatz' : 'Einsätze'}` : 'frei'}</span></span>
-                    {url && <a className="btn sm" href={url} target="_blank" rel="noreferrer">Route</a>}
-                    {edit && <button className="btn sm" aria-label={`Auftrag für ${r.label}`} onClick={() => setDlg({ assignee_id: r.id || undefined, date: day })}><Icon name="plus" size={16} /></button>}
-                  </div>
-                  {list.map((j) => card(j))}
-                </section>
-              );
-            })}
-          </div>
+          <DayTimeline date={day} rows={rows} jobs={jobs} shifts={shifts.rows ?? []} edit={edit} today={day === today()} narrow={narrow}
+            bind={drag.bind} sortBind={sort.bind} onNew={(a, t) => setDlg({ assignee_id: a || undefined, date: day, start_time: t })}
+            routeOf={(_id, list) => routeUrl(dayStops(list), me.company?.address ?? undefined)}
+            sub={(j) => { const s = siteOf(j.site_id); return `${cName(j.customer_id)}${s?.city ? `, ${s.city}` : ''}`; }} />
+          {edit && <p className="muted small">{narrow ? 'Auftrag kurz gedrückt halten und' : 'Aufträge'} nach links oder rechts (andere Uhrzeit, 15-Minuten-Takt), auf eine andere Person oder oben auf einen anderen Tag ziehen. {narrow ? 'In eine freie Stelle tippen' : 'Klick in eine freie Stelle'}: neuer Auftrag zu dieser Zeit. Reihenfolge der Mitarbeitenden: Namen gedrückt halten und nach oben oder unten ziehen.</p>}
+          {routeCard}
         </>
       )}
 
       {view === 'meine' && (
-        <MyJobs jobs={mine.rows} cName={cName} siteOf={siteOf} origin={me.company?.address ?? undefined} onStatus={st.set} onDone={st.done} />
+        <MyJobs jobs={mine.rows} cName={cName} siteOf={siteOf} origin={me.company?.address ?? undefined} onStatus={st.set} onDone={st.done}
+          shifts={myShifts.rows ?? []} sites={sites.rows ?? []} me={me.profile.id} onOpen={(id) => nav(`auftrag/${id}`)} />
       )}
 
       {dlg && customers.rows && sites.rows && (
@@ -184,23 +218,41 @@ function Planner({ edit }: ModProps) {
   );
 }
 
-function MyJobs({ jobs, cName, siteOf, origin, onStatus, onDone }: {
+function MyJobs({ jobs, cName, siteOf, origin, onStatus, onDone, shifts, sites, me, onOpen }: {
   jobs: Job[] | null; cName: (id: string | null) => string; siteOf: (id: string | null) => Site | undefined; origin?: string;
   onStatus: (j: Job, s: JobStatus) => void; onDone: (j: Job) => void;
+  shifts: Shift[]; sites: Site[]; me: string; onOpen: (id: string) => void;
 }) {
+  const [mapDay, setMapDay] = useState<string | null>(null);
   if (!jobs) return <Spinner />;
   const open = jobs.filter((j) => j.status !== 'abgesagt');
   if (!open.length) return <Empty icon="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4">Keine Einsätze in den nächsten drei Wochen.</Empty>;
   const dates = [...new Set(open.map((j) => j.date))];
+  const shown = mapDay && dates.includes(mapDay) ? mapDay : dates.includes(today()) ? today() : dates[0];
+  const label = (d: string) => (d === today() ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : dayLabel(d, true));
   return (
     <div className="myjobs">
+      <DayRoute id="meine-route" date={shown} jobs={open} shifts={shifts} people={[{ id: me, label: 'Meine Route', color: PERSON_COLORS[0] }]} only={me} showList={false}
+        sites={sites} cName={cName} origin={origin} onOpen={onOpen} title={`Meine Route · ${label(shown)}`} />
       {dates.map((d) => {
         const list = open.filter((j) => j.date === d).sort(byTime);
         const url = routeUrl(list.map((j) => addr(siteOf(j.site_id))).filter(Boolean), origin);
+        // Pausen aus der eigenen Schicht zwischen die Einsätze setzen
+        const brk = breaksOf(shifts.filter((x) => x.date === d));
+        const items: ({ j: Job } | { b: { from: number; to: number } })[] = [...list.map((j) => ({ j })), ...brk.map((b) => ({ b }))]
+          .sort((a, b) => ('j' in a ? mins(a.j.start_time) : a.b.from) - ('j' in b ? mins(b.j.start_time) : b.b.from));
         return (
           <section key={d}>
-            <div className="dayhead"><h2>{d === today() ? 'Heute' : d === addDays(today(), 1) ? 'Morgen' : dayLabel(d, true)}</h2>{url && <a className="btn sm" href={url} target="_blank" rel="noreferrer"><Icon d="M3 12h4l3-8 4 16 3-8h4" size={16} />Route des Tages</a>}</div>
-            {list.map((j) => {
+            <div className="dayhead"><h2>{label(d)}</h2>
+              <span className="row wrap">
+                <button type="button" className={'btn sm' + (d === shown ? ' on' : '')} aria-pressed={d === shown}
+                  onClick={() => { setMapDay(d); document.getElementById('meine-route')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+                  <Icon d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14" size={16} />Karte</button>
+                {url && <a className="btn sm" href={url} target="_blank" rel="noreferrer"><Icon d="M3 12h4l3-8 4 16 3-8h4" size={16} />Route des Tages</a>}
+              </span></div>
+            {items.map((it) => {
+              if ('b' in it) return <div key={'b' + it.b.from} className="mybreak"><Icon d={CUP_ICON} size={16} /><b>Pause</b> {hhmm(it.b.from)}–{hhmm(it.b.to)} <span className="muted small">· {minutesText(it.b.to - it.b.from)}</span></div>;
+              const j = it.j;
               const s = siteOf(j.site_id);
               return (
                 <div key={j.id} className={'mycard s-' + j.status}>

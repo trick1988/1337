@@ -13,13 +13,14 @@
     "build:demo": "tsc -b && vite build --mode demo",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test:db": "node tests/db-regeln.test.mjs && node tests/db-module.test.mjs && node tests/db-planung.test.mjs && node tests/db-logo.test.mjs",
-    "test:unit": "node tests/invoice.test.mjs && node tests/planung.test.mjs",
-    "test:demo": "npm run build:demo && node tests/demo-klicktest.cjs && node tests/module-klicktest.cjs && node tests/block2-klicktest.cjs && node tests/rapport-klicktest.cjs && node tests/block3-klicktest.cjs && node tests/planung-klicktest.cjs && node tests/konto-klicktest.cjs && node tests/handy-breite-klicktest.cjs && node tests/logo-klicktest.cjs && node tests/datei-klicktest.cjs"
+    "test:db": "node tests/db-regeln.test.mjs && node tests/db-module.test.mjs && node tests/db-planung.test.mjs && node tests/db-logo.test.mjs && node tests/db-karte.test.mjs",
+    "test:unit": "node tests/invoice.test.mjs && node tests/planung.test.mjs && node tests/route.test.mjs",
+    "test:demo": "npm run build:demo && node tests/demo-klicktest.cjs && node tests/module-klicktest.cjs && node tests/block2-klicktest.cjs && node tests/rapport-klicktest.cjs && node tests/block3-klicktest.cjs && node tests/planung-klicktest.cjs && node tests/konto-klicktest.cjs && node tests/handy-breite-klicktest.cjs && node tests/logo-klicktest.cjs && node tests/datei-klicktest.cjs && node tests/karte-klicktest.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "jspdf": "^4.2.1",
+    "leaflet": "^1.9.4",
     "pdfjs-dist": "^6.5.438",
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@types/leaflet": "^1.9.23",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.1",

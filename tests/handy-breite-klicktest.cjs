@@ -24,9 +24,10 @@ const measure = () => {
   for (const e of document.querySelectorAll('body *')) {
     const r = e.getBoundingClientRect();
     if (r.width === 0 || r.right <= sw + 1) continue;
-    // Inhalt in einem eigenen Scroll-Bereich (z. B. Reiterleiste, Tabelle) zählt nicht
+    // Inhalt in einem eigenen Scroll-Bereich (z. B. Reiterleiste, Tabelle, Zeitleiste) zählt nicht –
+    // auch nicht, wenn er in einem weiteren abgeschnittenen Rahmen liegt (Termin in der Zeitleiste)
     let a = e.parentElement, clipped = false;
-    while (a && a !== document.body) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') { clipped = a.getBoundingClientRect().right <= sw + 1; break; } a = a.parentElement; }
+    while (a && a !== document.body && !clipped) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') clipped = a.getBoundingClientRect().right <= sw + 1; a = a.parentElement; }
     if (!clipped && (!worst || r.right > worst.right)) worst = { el: e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''), right: Math.round(r.right) };
   }
   return { page: document.documentElement.scrollWidth, view: window.innerWidth, screen: sw, worst };

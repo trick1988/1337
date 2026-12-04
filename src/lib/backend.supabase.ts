@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
 import type { Query } from './data';
+import { cachedGeocode, geocodeSwiss } from './geo';
 
 type Row = Record<string, unknown>;
 
@@ -162,6 +163,7 @@ export function supabaseBackend(url: string, key: string): Backend {
       urlCache.set(path, { url: data.signedUrl, until: Date.now() + 3000e3 });
       return data.signedUrl;
     },
-    async removeFile(path) { check(await sb.storage.from('files').remove([path])); }
+    async removeFile(path) { check(await sb.storage.from('files').remove([path])); },
+    geocode: (p) => cachedGeocode(p, geocodeSwiss)
   };
 }

@@ -33,11 +33,11 @@ async function login(p, label, reset = true) {
   await p.waitForTimeout(200);
   ok((await p.inputValue('#j-cn')) === 'Peter Graf', 'Einsatzort gewählt, Kontakt vor Ort übernommen');
   await p.selectOption('#j-a', { label: 'Ana Gashi (Technikerin)' });
-  await p.fill('#j-f', '08:30'); await p.fill('#j-u', '09:00');
+  await p.selectOption('#j-f', '08:30'); await p.selectOption('#j-u', '09:00');
   await p.screenshot({ path: S + '2-jobdialog.png' });
   ok(await p.locator('.warn').isVisible(), 'Warnung bei Überschneidung mit bestehendem Einsatz');
   await p.selectOption('#j-a', { label: 'Marco Keller (Techniker)' });
-  await p.fill('#j-f', '13:00'); await p.fill('#j-u', '14:30');
+  await p.selectOption('#j-f', '13:00'); await p.selectOption('#j-u', '14:30');
   await p.getByRole('button', { name: 'Auftrag erfassen' }).click();
   await p.waitForSelector('.toast.on');
   ok((await p.locator('.toast').innerText()).includes('Kalender von Marco'), 'Toast: im Kalender von Marco eingetragen');
@@ -68,7 +68,7 @@ async function login(p, label, reset = true) {
   // Tagesansicht
   await p.goto('http://localhost:4998/index.html#/m/einsatzplanung'); await p.waitForSelector('.board');
   await p.getByRole('tab', { name: 'Tag' }).click();
-  await p.waitForSelector('.people');
+  await p.waitForSelector('.tl-lane');   // Zeitleiste: Mitarbeitende untereinander, Termine rechts
   await p.screenshot({ path: S + '4-day.png', fullPage: true });
   // --- Kunden
   await p.goto('http://localhost:4998/index.html#/m/kunden'); await p.waitForSelector('.li');
@@ -140,7 +140,7 @@ async function login(p, label, reset = true) {
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   await mp.waitForSelector('.modal', { state: 'detached', timeout: 15000 }); await mp.waitForTimeout(300);
   ok(await mp.locator('.mycard.s-erledigt').count() >= 1, 'Techniker meldet Einsatz erledigt mit Rapport');
-  await mp.getByRole('tab', { name: 'Alle Einsätze' }).click(); await mp.waitForSelector('.people');
+  await mp.getByRole('tab', { name: 'Alle Einsätze' }).click(); await mp.waitForSelector('.tl-lane');
   await mp.screenshot({ path: S + 'm2-tag.png', fullPage: true });
   await mp.goto('http://localhost:4998/index.html#/m/monitoring'); await mp.waitForSelector('.plan');
   await mp.locator('.plan').first().click(); await mp.waitForSelector('.canvas svg image'); await mp.waitForTimeout(400);

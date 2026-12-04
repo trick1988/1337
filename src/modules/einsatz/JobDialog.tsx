@@ -7,6 +7,7 @@ import type { Employee } from '../../lib/types';
 import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
 import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, toMin, today } from '../shared';
 import { addr } from '../../components/kit';
+import { LAST_QUARTER, QUARTERS, hhmm, isQuarter, snap15 } from './route';
 
 export interface JobDraft { customer_id?: string; assignee_id?: string; date?: string; start_time?: string }
 const OWN = '__own', NEW = '__new';
@@ -74,14 +75,27 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   // Kundenart gewechselt: Liegenschaftskunden haben immer eine eigene Liegenschaft als Einsatzort
   useEffect(() => { if (newC?.kind === 'liegenschaft' && siteSel === OWN) setSiteSel(NEW); }, [newC?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Ende: standardmässig 1 Stunde nach Beginn
-  const end = f.end_time || (() => { const m = toMin(f.start_time) + 60; return `${String(Math.min(23, Math.floor(m / 60))).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; })();
+  // Ende: standardmässig 1 Stunde nach Beginn. Immer im 15-Minuten-Takt (…:00, :15, :30, :45).
+  const end = f.end_time || hhmm(Math.min(LAST_QUARTER, toMin(f.start_time) + 60));
+  /** Beginn geändert: Dauer bleibt gleich */
+  function setStart(v: string) {
+    setF((o) => {
+      if (!o.end_time) return { ...o, start_time: v };
+      const dur = Math.max(15, toMin(o.end_time) - toMin(o.start_time));
+      return { ...o, start_time: v, end_time: hhmm(Math.min(LAST_QUARTER, toMin(v) + dur)) };
+    });
+  }
+  // Zeiten aus älteren Aufträgen, die nicht auf der Viertelstunde liegen, bleiben wählbar, bis sie geändert werden
+  const opts = (v: string, list: string[]) => (list.includes(v) || !v ? list : [...list, v].sort());
+  const startOpts = opts(f.start_time, QUARTERS.filter((t) => toMin(t) < LAST_QUARTER));
+  const endOpts = opts(end, QUARTERS.filter((t) => toMin(t) > toMin(f.start_time)));
   const clash = f.assignee_id && jobs.filter((j) => j.id !== initial?.id && j.assignee_id === f.assignee_id && j.date === f.date && j.status !== 'abgesagt'
     && toMin(j.start_time) < toMin(end) && toMin(f.start_time) < toMin(j.end_time));
 
   async function save() {
     setErr(null);
     if (toMin(end) <= toMin(f.start_time)) { setErr('Das Ende muss nach dem Beginn liegen.'); return; }
+    if (!isQuarter(f.start_time) || !isQuarter(end)) { setErr(`Bitte Zeiten im 15-Minuten-Takt wählen, z. B. ${hhmm(snap15(toMin(f.start_time)))}.`); return; }
     if (newC && !newC.name.trim()) { setErr('Bitte den Namen des neuen Kunden eingeben.'); return; }
     if (newC && similar.length && !force) { setErr('Bitte oben wählen: bestehenden Kunden verwenden oder trotzdem neu anlegen.'); return; }
     if (siteSel === NEW && !newS.street.trim()) { setErr('Bitte die Strasse des Einsatzorts eingeben.'); return; }
@@ -185,9 +199,10 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
           <div className="fl"><label htmlFor="j-d">Datum *</label><input id="j-d" type="date" required value={f.date} onChange={set('date')} /><span className="muted small">{f.date && dayLabel(f.date, true)}</span></div>
         </div>
         <div className="row2">
-          <div className="fl"><label htmlFor="j-f">Von *</label><input id="j-f" type="time" required step={900} value={f.start_time} onChange={set('start_time')} /></div>
-          <div className="fl"><label htmlFor="j-u">Bis *</label><input id="j-u" type="time" required step={900} value={end} onChange={set('end_time')} /></div>
+          <div className="fl"><label htmlFor="j-f">Von *</label><select id="j-f" required value={f.start_time} onChange={(e) => setStart(e.target.value)}>{startOpts.map((t) => <option key={t} value={t}>{t} Uhr</option>)}</select></div>
+          <div className="fl"><label htmlFor="j-u">Bis *</label><select id="j-u" required value={end} onChange={set('end_time')}>{endOpts.map((t) => <option key={t} value={t}>{t} Uhr</option>)}</select></div>
         </div>
+        <span className="muted small tickhint">Termine im 15-Minuten-Takt: volle Stunde, Viertel nach, halb, Viertel vor.</span>
         {clash && clash.length > 0 && <p className="warn">Achtung: {people.find((p) => p.id === f.assignee_id)?.full_name} hat zur selben Zeit schon «{clash[0].title}» ({clash[0].start_time}–{clash[0].end_time}).</p>}
 
         <div className="fl"><span className="flab" id="j-bl">Nach dem Einsatz</span>
