@@ -66,8 +66,8 @@ export function supabaseBackend(url: string, key: string): Backend {
     async signOut() { await sb.auth.signOut(); },
     async resetPassword(email) { check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     onAuth(cb) {
-      sb.auth.getSession().then(({ data }) => cb(!!data.session));
-      const { data } = sb.auth.onAuthStateChange((_e, s) => cb(!!s));
+      sb.auth.getSession().then(({ data }) => cb(!!data.session, data.session?.user.id ?? null));
+      const { data } = sb.auth.onAuthStateChange((_e, s) => cb(!!s, s?.user.id ?? null));
       return () => data.subscription.unsubscribe();
     },
     async loadMe() {

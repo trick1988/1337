@@ -74,7 +74,8 @@ export interface Backend {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   resetPassword(email: string): Promise<void>;
-  onAuth(cb: (signedIn: boolean) => void): () => void;
+  /** Meldet An- und Abmeldung mit der ID der Person. Kann für dieselbe Person mehrmals kommen (z. B. wenn der Tab wieder sichtbar wird). */
+  onAuth(cb: (signedIn: boolean, userId: string | null) => void): () => void;
   loadMe(): Promise<Me | null>;
   listEmployees(companyId: string): Promise<Employee[]>;
   createEmployee(input: NewEmployee): Promise<void>;

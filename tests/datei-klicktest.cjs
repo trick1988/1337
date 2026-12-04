@@ -19,6 +19,15 @@ const blockScriptClick = () => {
   HTMLInputElement.prototype.click = function () { if (this.type === 'file') { window.__blocked = (window.__blocked || 0) + 1; return; } return orig.call(this); };
   HTMLInputElement.prototype.showPicker = function () { window.__blocked = (window.__blocked || 0) + 1; };
 };
+/** Wie auf Android: Die Bildauswahl ist eine eigene App, der Tab wird kurz unsichtbar und dann wieder sichtbar */
+async function leaveAndReturn(p) {
+  const set = (st) => p.evaluate((x) => {
+    Object.defineProperty(document, 'visibilityState', { value: x, configurable: true });
+    Object.defineProperty(document, 'hidden', { value: x === 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, st);
+  await set('hidden'); await p.waitForTimeout(400); await set('visible'); await p.waitForTimeout(1200);
+}
 /** Tippt auf den Knopf und liefert die geöffnete Dateiauswahl (oder null) */
 async function tapChooser(p, loc) {
   const fc = p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
@@ -41,9 +50,12 @@ async function tapChooser(p, loc) {
   await p.goto(URL + '#/m/monitoring'); await p.waitForTimeout(500);
   await p.locator('.top .btn.pri').first().tap();
   ok(await seen(p.locator('.modal', { hasText: 'Plan oder Karte hochladen' })), 'Monitoring: Upload-Dialog öffnet sich');
+  await p.waitForTimeout(5000);   // länger als 5 s seit dem Laden: beim Zurückkehren wird die Anmeldung still aufgefrischt
   let fc = await tapChooser(p, p.getByRole('button', { name: 'Datei wählen' }));
   ok(!!fc, 'Monitoring: Tippen auf «Datei wählen» öffnet die Dateiauswahl');
   if (fc) {
+    await leaveAndReturn(p);
+    ok(await p.locator('.boot').count() === 0 && await p.locator('.modal', { hasText: 'Plan oder Karte hochladen' }).count() === 1, 'Monitoring: Nach der Rückkehr aus der Bildauswahl ist der Dialog noch offen (App baut sich nicht neu auf)');
     await fc.setFiles(IMG);
     ok(await seen(p.locator('.drop img')), 'Monitoring: Vorschau des gewählten Bildes');
     ok((await p.locator('#pl-n').inputValue()) === 'logo', 'Monitoring: Name aus dem Dateinamen übernommen');
@@ -72,6 +84,8 @@ async function tapChooser(p, loc) {
   fc = await tapChooser(t, t.getByRole('button', { name: 'Foto oder PDF wählen' }));
   ok(!!fc, 'Mitarbeiterbereich: Tippen auf «Foto oder PDF wählen» öffnet die Dateiauswahl');
   if (fc) {
+    await leaveAndReturn(t);
+    ok(await t.locator('.modal').count() === 1, 'Mitarbeiterbereich: Dialog bleibt nach der Rückkehr aus der Kamera offen');
     await fc.setFiles(IMG);
     ok(await seen(t.locator('.modal .small', { hasText: 'logo.png' })), 'Mitarbeiterbereich: gewählte Datei wird angezeigt');
     await t.locator('.modal').getByRole('button', { name: 'Speichern' }).tap();

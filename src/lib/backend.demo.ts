@@ -64,7 +64,7 @@ function seed(): DemoDB {
 export function demoBackend(): Backend {
   let db: DemoDB;
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed(); } catch { db = seed(); }
-  const listeners = new Set<(s: boolean) => void>();
+  const listeners = new Set<(s: boolean, userId: string | null) => void>();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* privat-Modus: nur im Speicher */ } };
   const wait = () => new Promise<void>((r) => setTimeout(r, 120));
   const me = () => db.users.find((x) => x.id === db.session) ?? null;
@@ -95,11 +95,17 @@ export function demoBackend(): Backend {
       await wait();
       const x = db.users.find((y) => y.email.toLowerCase() === email.trim().toLowerCase());
       if (!x || x.password !== password) fail('E-Mail oder Passwort falsch.');
-      db.session = x!.id; save(); listeners.forEach((l) => l(true));
+      db.session = x!.id; save(); listeners.forEach((l) => l(true, db.session));
     },
-    async signOut() { db.session = null; save(); listeners.forEach((l) => l(false)); },
+    async signOut() { db.session = null; save(); listeners.forEach((l) => l(false, null)); },
     async resetPassword() { await wait(); },
-    onAuth(cb) { listeners.add(cb); cb(!!db.session); return () => listeners.delete(cb); },
+    onAuth(cb) {
+      listeners.add(cb); cb(!!db.session, db.session);
+      // Wie Supabase: Wird der Tab wieder sichtbar (z. B. nach der Bildauswahl auf dem Handy), kommt die Anmeldung erneut
+      const vis = () => { if (document.visibilityState === 'visible' && db.session) cb(true, db.session); };
+      document.addEventListener('visibilitychange', vis);
+      return () => { listeners.delete(cb); document.removeEventListener('visibilitychange', vis); };
+    },
     async loadMe() {
       await wait();
       const m = me(); if (!m) return null;
