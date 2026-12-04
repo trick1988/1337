@@ -14,15 +14,19 @@ import './modules.css';
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const Router = backend.mode === 'demo' && import.meta.env.MODE === 'demo' ? (framed ? MemoryRouter : HashRouter) : BrowserRouter;
 
-watchForUpdates();
+// Wird gerade von der alten Adresse auf trick2.com weitergeleitet (siehe index.html): hier nichts starten
+const weiter = (window as { __trick2Weiter?: boolean }).__trick2Weiter === true;
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Router>
-      <AuthProvider>
-        <App />
-        <ToastHost />
-      </AuthProvider>
-    </Router>
-  </StrictMode>
-);
+if (!weiter) {
+  watchForUpdates();
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Router>
+        <AuthProvider>
+          <App />
+          <ToastHost />
+        </AuthProvider>
+      </Router>
+    </StrictMode>
+  );
+}

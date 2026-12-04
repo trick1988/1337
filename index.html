@@ -2,6 +2,13 @@
 <html lang="de-CH">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Alte Adresse: auf die eigene Domain umleiten. Pfad, Suche und #-Angaben bleiben erhalten (z. B. Link aus «Passwort vergessen»).
+      if (location.hostname === 'trick2-app.onrender.com') {
+        window.__trick2Weiter = true;
+        location.replace('https://trick2.com' + location.pathname + location.search + location.hash);
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#12294A" />
     <meta name="description" content="Trick2 – Einsatzplanung, Monitoringpläne und Team für Aussendienst-Betriebe" />
