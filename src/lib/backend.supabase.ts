@@ -1,0 +1,167 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
+import type { Query } from './data';
+
+type Row = Record<string, unknown>;
+
+const de = (m: string) =>
+  /Invalid login credentials/i.test(m) ? 'E-Mail oder Passwort falsch.'
+  : /Email not confirmed/i.test(m) ? 'Die E-Mail-Adresse ist noch nicht bestätigt.'
+  : /rate limit/i.test(m) ? 'Zu viele Versuche. Bitte kurz warten.'
+  : /different from the old password/i.test(m) ? 'Das neue Passwort muss sich vom bisherigen unterscheiden.'
+  : /Password should be at least|weak password/i.test(m) ? 'Das Passwort ist zu kurz oder zu einfach.'
+  : /Auth session missing|session.*expired/i.test(m) ? 'Der Link ist abgelaufen. Bitte «Passwort vergessen?» noch einmal wählen.'
+  : m;
+
+function check<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(de(r.error.message));
+  return r.data;
+}
+
+const permMap = (rows: { module_key: string; can_edit: boolean }[] | null | undefined): PermMap =>
+  Object.fromEntries((rows ?? []).map((p) => [p.module_key, { edit: p.can_edit }])) as PermMap;
+
+function toCompany(r: Row): Company {
+  const profs = (r.profiles as { active: boolean; role: string; full_name: string }[] | undefined) ?? [];
+  const cms = (r.company_modules as { module_key: ModuleKey }[] | undefined) ?? [];
+  return {
+    id: r.id as string, name: r.name as string, branch: (r.branch as string) ?? null, address: (r.address as string) ?? null,
+    status: r.status as Company['status'], license_count: Number(r.license_count), price_per_license: Number(r.price_per_license),
+    subscription_until: (r.subscription_until as string) ?? null, created_at: r.created_at as string,
+    modules: cms.map((m) => m.module_key),
+    used: profs.filter((p) => p.active && p.role !== 'superadmin').length,
+    admin_name: profs.find((p) => p.role === 'admin' && p.active)?.full_name ?? null
+  };
+}
+
+// Über den Link «Passwort vergessen» geöffnet? (vor createClient lesen, Supabase entfernt die Angaben aus der Adresse)
+let recoveryLink = typeof location !== 'undefined' && /type=recovery/.test(location.hash + location.search);
+
+export function supabaseBackend(url: string, key: string): Backend {
+  const sb: SupabaseClient = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const urlCache = new Map<string, { url: string; until: number }>();
+  const COMPANY_SEL = '*, company_modules(module_key), profiles(active, role, full_name)';
+
+  async function invoke(body: Record<string, unknown>) {
+    const { data, error } = await sb.functions.invoke('trick2-admin', { body });
+    if (error) {
+      // Fehlermeldung aus der Function lesen
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const j = await ctx.json().catch(() => null);
+        if (j?.error) throw new Error(j.error);
+      }
+      throw new Error(error.message);
+    }
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+
+  return {
+    mode: 'supabase',
+    async signIn(email, password) {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(de(error.message));
+    },
+    async signOut() { await sb.auth.signOut(); },
+    async resetPassword(email) { check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+    onAuth(cb) {
+      sb.auth.getSession().then(({ data }) => cb(!!data.session));
+      const { data } = sb.auth.onAuthStateChange((_e, s) => cb(!!s));
+      return () => data.subscription.unsubscribe();
+    },
+    async loadMe() {
+      const { data: u } = await sb.auth.getUser();
+      if (!u.user) return null;
+      const profile = check(await sb.from('profiles').select('*').eq('id', u.user.id).maybeSingle()) as Profile | null;
+      if (!profile) throw new Error('Für dieses Login gibt es noch kein Trick2-Profil. Bitte an die Administration wenden.');
+      let company: Company | null = null;
+      if (profile.company_id) company = toCompany(check(await sb.from('companies').select(COMPANY_SEL).eq('id', profile.company_id).single()) as Row);
+      const perms = permMap(check(await sb.from('permissions').select('module_key, can_edit').eq('profile_id', profile.id)));
+      return { profile, company, perms };
+    },
+    async listEmployees(companyId) {
+      const rows = check(await sb.from('profiles').select('*, permissions(module_key, can_edit)').eq('company_id', companyId).order('full_name')) as Row[];
+      return rows.map((r) => ({ ...(r as unknown as Profile), perms: permMap(r.permissions as never) })) as Employee[];
+    },
+    async createEmployee(input) { await invoke({ action: 'create_employee', ...input }); },
+    async updateEmployee(id, patch) { check(await sb.from('profiles').update(patch).eq('id', id)); },
+    async setPermission(profileId, module, access, edit) {
+      if (!access) check(await sb.from('permissions').delete().match({ profile_id: profileId, module_key: module }));
+      else check(await sb.from('permissions').upsert({ profile_id: profileId, module_key: module, can_edit: edit }));
+    },
+    async setEmployeePassword(profileId, password) { await invoke({ action: 'set_password', profile_id: profileId, password }); },
+    async setLicenseCount(companyId, count) { check(await sb.rpc('set_license_count', { p_company: companyId, p_count: count })); },
+    async listCompanies() {
+      return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
+    },
+    async getCompany(id) { return toCompany(check(await sb.from('companies').select(COMPANY_SEL).eq('id', id).single()) as Row); },
+    async createCompany(input) { await invoke({ action: 'create_company', ...input }); },
+    async updateCompany(id, patch) { check(await sb.from('companies').update(patch).eq('id', id)); },
+    async setCompanyModule(id, module, on) {
+      if (on) check(await sb.from('company_modules').upsert({ company_id: id, module_key: module }));
+      else check(await sb.from('company_modules').delete().match({ company_id: id, module_key: module }));
+    },
+    async listAllUsers() {
+      const rows = check(await sb.from('profiles').select('*, companies(name)').order('full_name')) as Row[];
+      return rows.map((r) => ({ ...(r as unknown as Profile), company_name: (r.companies as { name: string } | null)?.name ?? null }));
+    },
+    async createSuperadmin(input) { await invoke({ action: 'create_superadmin', ...input }); },
+    async changeOwnPassword(current, next) {
+      if (next.length < 8) throw new Error('Das Passwort braucht mindestens 8 Zeichen.');
+      const { data: u } = await sb.auth.getUser();
+      if (!u.user?.email) throw new Error('Bitte neu anmelden.');
+      if (current !== null) {
+        // Bisheriges Passwort prüfen, damit niemand an einem offenen Gerät das Passwort ändert
+        const { error } = await sb.auth.signInWithPassword({ email: u.user.email, password: current });
+        if (error) throw new Error(/Invalid login credentials/i.test(error.message) ? 'Das bisherige Passwort stimmt nicht.' : de(error.message));
+      }
+      const { error } = await sb.auth.updateUser({ password: next });
+      if (error) throw new Error(de(error.message));
+    },
+    onRecovery(cb) {
+      const fire = () => { recoveryLink = false; cb(); };
+      if (recoveryLink) sb.auth.getSession().then(({ data }) => { if (data.session && recoveryLink) fire(); });
+      const { data } = sb.auth.onAuthStateChange((e) => { if (e === 'PASSWORD_RECOVERY') fire(); });
+      return () => data.subscription.unsubscribe();
+    },
+    async listAudit(companyId) {
+      let q = sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100);
+      if (companyId) q = q.eq('company_id', companyId);
+      return (check(await q) as AuditEntry[]).map((a) => ({ ...a, id: String(a.id) }));
+    },
+    // ---------- Daten der Module ----------
+    async list(table, q: Query = {}) {
+      let r = sb.from(table).select('*');
+      for (const [k, v] of Object.entries(q.eq ?? {})) r = v === null ? r.is(k, null) : r.eq(k, v);
+      if (q.in) r = r.in(q.in[0], q.in[1]);
+      if (q.gte) r = r.gte(q.gte[0], q.gte[1]);
+      if (q.lte) r = r.lte(q.lte[0], q.lte[1]);
+      if (q.order) r = r.order(q.order[0], { ascending: q.order[1] !== 'desc' });
+      if (q.limit) r = r.limit(q.limit);
+      return check(await r) as never[];
+    },
+    async insert(table, row) { return check(await sb.from(table).insert(row).select().single()) as never; },
+    async update(table, id, patch) { check(await sb.from(table).update(patch).eq('id', id)); },
+    async remove(table, id) { check(await sb.from(table).delete().eq('id', id)); },
+    async rpc(fn, args) { return check(await sb.rpc(fn, args)) as never; },
+    async upload(file, name, personal = false) {
+      const { data: u } = await sb.auth.getUser();
+      const { data: p } = await sb.from('profiles').select('company_id').eq('id', u.user?.id ?? '').single();
+      if (!p?.company_id) throw new Error('Keine Firma.');
+      const safe = name.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-80);
+      const path = `${p.company_id}/${personal ? 'personal/' + (typeof personal === 'string' ? personal : u.user!.id) : 'shared'}/${crypto.randomUUID()}-${safe}`;
+      check(await sb.storage.from('files').upload(path, file, { contentType: file.type || undefined }));
+      return path;
+    },
+    async fileUrl(path) {
+      const hit = urlCache.get(path);
+      if (hit && hit.until > Date.now()) return hit.url;
+      const { data, error } = await sb.storage.from('files').createSignedUrl(path, 3600);
+      if (error || !data) throw new Error('Datei nicht gefunden.');
+      urlCache.set(path, { url: data.signedUrl, until: Date.now() + 3000e3 });
+      return data.signedUrl;
+    },
+    async removeFile(path) { check(await sb.storage.from('files').remove([path])); }
+  };
+}

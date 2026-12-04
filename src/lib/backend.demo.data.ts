@@ -1,0 +1,315 @@
+// Demo-Modus: Daten der Module im Browser, mit denselben Regeln wie supabase/migrations/0002_module.sql.
+import type { Backend, ModuleKey, Profile, PermMap } from './types';
+import type { Query, Row, ShiftBreak, Table } from './data';
+import { checkShift, clash } from './shifts';
+
+interface Ctx {
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
+  me: () => (Profile & { perms: PermMap }) | null;
+  company: (id: string) => { status: string; modules: ModuleKey[] };
+  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role'>[];
+  done: () => Promise<void>;
+  wait: () => Promise<void>;
+}
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile'>;
+
+const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
+  customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
+  sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null },
+  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', done_at: null },
+  plans: { customer_id: null, site_id: null, kind: 'plan' },
+  plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
+  plan_areas: { color: '#2563EB', note: null },
+  time_entries: { end_time: null, break_min: 0, job_id: null, note: null },
+  stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
+  stock_moves: { note: null, job_id: null },
+  vehicles: { make: null, model: null, driver_id: null, mfk_date: null, service_date: null, km: null, insurance: null, notes: null, doc_path: null },
+  machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
+  service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
+  documents: { valid_until: null, note: null },
+  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1 },
+  customer_documents: { site_id: null, job_id: null, kind: 'andere' },
+  shift_groups: { color: '#2563EB', leader_id: null },
+  shift_group_members: {},
+  shift_types: { color: '#2563EB', breaks: [] },
+  shifts: { type_id: null, label: null, note: null, breaks: [] }
+};
+const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
+// Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
+const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del']],
+  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null']],
+  plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
+  stock_items: [['stock_moves', 'item_id', 'del']],
+  vehicles: [['service_logs', 'vehicle_id', 'del']],
+  machines: [['service_logs', 'machine_id', 'del']],
+  channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
+  shift_groups: [['shift_group_members', 'group_id', 'del']],
+  shift_types: [['shifts', 'type_id', 'null']]
+};
+
+export function demoData(ctx: Ctx): DataApi {
+  const fail = (m: string): never => { throw new Error(m); };
+  const S = () => ctx.store();
+  const rowsOf = (t: Table) => (S().data[t] ??= []);
+  const uid = () => ctx.me()?.id ?? '';
+  const myCo = () => {
+    const m = ctx.me();
+    if (!m || !m.active || !m.company_id) return null;
+    return ctx.company(m.company_id).status === 'gesperrt' ? null : m.company_id;
+  };
+  const isAdmin = () => !!myCo() && ctx.me()!.role === 'admin';
+  const has = (k: ModuleKey, edit = false) => {
+    const m = ctx.me(), c = myCo();
+    if (!m || !c || !ctx.company(c).modules.includes(k)) return false;
+    if (m.role === 'admin') return true;
+    const p = m.perms[k];
+    return !!p && (!edit || p.edit);
+  };
+  // Personalplanung (wie die Hilfsfunktionen in 0003_personalplanung.sql)
+  const activeHere = (pid: unknown) => ctx.people().some((p) => p.id === pid && p.company_id === myCo() && p.active && p.role !== 'superadmin');
+  const leadsGroup = (g: unknown) => rowsOf('shift_groups').some((x) => x.id === g && x.leader_id === uid() && x.company_id === myCo());
+  const leadsPerson = (pid: unknown) => rowsOf('shift_group_members').some((m) => m.profile_id === pid && leadsGroup(m.group_id));
+  const inGroup = (g: unknown) => rowsOf('shift_group_members').some((m) => m.group_id === g && m.profile_id === uid());
+  const groupHere = (g: unknown) => rowsOf('shift_groups').some((x) => x.id === g && x.company_id === myCo());
+  const member = (ch: unknown) => rowsOf('channel_members').some((x) => x.channel_id === ch && x.profile_id === uid());
+  const chKind = (ch: unknown) => rowsOf('channels').find((x) => x.id === ch)?.kind;
+
+  type Op = 'r' | 'i' | 'u' | 'd';
+  function allowed(t: Table, op: Op, x: Row): boolean {
+    if (!myCo() || x.company_id !== myCo()) return false;
+    const w = op !== 'r';
+    switch (t) {
+      case 'customers': case 'sites':
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung');
+        if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true));
+        if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
+        return has('kunden', true);
+      case 'jobs':
+        if (op === 'r') return has('einsatzplanung') || has('buchhaltung');
+        if (op === 'u') return has('einsatzplanung', true) || (x.assignee_id === uid() && has('einsatzplanung'));
+        return has('einsatzplanung', true);
+      case 'plans': case 'plan_items': case 'plan_areas': return has('monitoring', w);
+      case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true);
+      case 'stock_items': return has('lager', w);
+      case 'stock_moves':
+        if (op === 'r') return has('lager');
+        if (op === 'i') return has('lager') && x.profile_id === uid();
+        return op === 'd' && has('lager', true);
+      case 'vehicles': return has('fahrzeuge', w);
+      case 'machines': return has('maschinen', w);
+      case 'service_logs':
+        if (x.vehicle_id) return has('fahrzeuge', w) && (op === 'r' || rowsOf('vehicles').some((v) => v.id === x.vehicle_id && v.company_id === myCo()));
+        return !!x.machine_id && has('maschinen', w) && (op === 'r' || rowsOf('machines').some((v) => v.id === x.machine_id && v.company_id === myCo()));
+      case 'documents': return (x.profile_id === uid() && has('mitarbeiterbereich')) || has('mitarbeiterbereich', true);
+      case 'channels':
+        if (op === 'r') return has('nachrichten') && (member(x.id) || (x.kind !== 'direkt' && isAdmin()));
+        return x.kind !== 'direkt' && isAdmin();
+      case 'channel_members':
+        if (op === 'r') return has('nachrichten') && (member(x.channel_id) || isAdmin());
+        if (op === 'u') return x.profile_id === uid();
+        return chKind(x.channel_id) !== 'direkt' && isAdmin();
+      case 'messages':
+        if (op === 'r') return has('nachrichten') && member(x.channel_id);
+        if (op === 'i') return has('nachrichten') && member(x.channel_id) && x.sender_id === uid();
+        return op === 'd' && x.sender_id === uid();
+      case 'invoices': return has('buchhaltung', w);
+      case 'company_settings': return op === 'r' || isAdmin();
+      case 'customer_documents':
+        if (op === 'r') return has('kunden') || has('einsatzplanung', true) || has('buchhaltung');
+        return op !== 'u' && has('kunden', true);
+      case 'shift_groups':
+        if (op === 'r') return has('personalplanung') && (isAdmin() || x.leader_id === uid() || inGroup(x.id));
+        if (!has('personalplanung', true) || !(isAdmin() || x.leader_id === uid())) return false;
+        return op === 'd' || x.leader_id == null || activeHere(x.leader_id);
+      case 'shift_group_members':
+        if (op === 'r') return has('personalplanung') && (x.profile_id === uid() || isAdmin() || leadsGroup(x.group_id));
+        if (op === 'u' || !has('personalplanung', true) || !(isAdmin() || leadsGroup(x.group_id))) return false;
+        return op === 'd' || (groupHere(x.group_id) && activeHere(x.profile_id));
+      case 'shift_types': return has('personalplanung', w);
+      case 'shifts':
+        if (op === 'r') return has('personalplanung') && (x.profile_id === uid() || isAdmin() || (has('personalplanung', true) && leadsPerson(x.profile_id)));
+        if (!has('personalplanung', true) || !(isAdmin() || leadsPerson(x.profile_id))) return false;
+        return op === 'd' || (activeHere(x.profile_id) && (!x.type_id || rowsOf('shift_types').some((t) => t.id === x.type_id && t.company_id === myCo())));
+    }
+    return false;
+  }
+
+  const match = (x: Row, q: Query) =>
+    Object.entries(q.eq ?? {}).every(([k, v]) => (x[k] ?? null) === v) &&
+    (!q.in || q.in[1].includes(String(x[q.in[0]]))) &&
+    (!q.gte || String(x[q.gte[0]] ?? '') >= q.gte[1]) &&
+    (!q.lte || String(x[q.lte[0]] ?? '') <= q.lte[1]);
+  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+  const newId = () => 'n' + (++S().seq) + Math.random().toString(36).slice(2, 6);
+
+  function removeRow(t: Table, id: string) {
+    const list = rowsOf(t), i = list.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    list.splice(i, 1);
+    for (const [ct, col, how] of CASCADE[t] ?? []) {
+      for (const child of [...rowsOf(ct)].filter((x) => x[col] === id)) {
+        if (how === 'del') removeRow(ct, child.id); else child[col] = null;
+      }
+    }
+  }
+
+  // wie customers_no_duplicate in der Datenbank
+  const custKey = (x: Row) => `${String(x.name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()}|${String(x.zip ?? '')}`;
+  const noDupCustomer = (x: Row) => {
+    if (rowsOf('customers').some((y) => y.id !== x.id && y.company_id === x.company_id && custKey(y) === custKey(x))) fail('Diesen Kunden gibt es bereits (gleicher Name und PLZ).');
+    if (!['liegenschaft', 'privat', 'firma'].includes(String(x.kind))) fail('Unbekannte Kundenart.');
+  };
+  // wie jobs_guard: ohne «bearbeiten» nur Status und Rapport ändern
+  const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'date', 'start_time', 'end_time', 'notes', 'billing', 'created_by'];
+  const toMin = (t: unknown) => { const [h, m] = String(t ?? '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+  // wie die Prüfungen und shifts_guard in 0003_personalplanung.sql
+  const COLOR = /^#[0-9A-Fa-f]{6}$/;
+  function planGuard(t: Table, x: Row) {
+    if (t === 'shift_groups') {
+      const name = String(x.name ?? '').trim();
+      if (!name || name.length > 60) fail('Bitte einen Gruppennamen angeben (höchstens 60 Zeichen).');
+      if (!COLOR.test(String(x.color))) fail('Ungültige Farbe.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id && String(y.name).trim() === name)) fail(`Die Gruppe «${name}» gibt es schon.`);
+    }
+    if (t === 'shift_group_members' && rowsOf(t).some((y) => y.id !== x.id && y.group_id === x.group_id && y.profile_id === x.profile_id)) fail('Diese Person ist schon in der Gruppe.');
+    if (t === 'shift_types') {
+      if (!String(x.name ?? '').trim()) fail('Bitte einen Namen angeben.');
+      if (!/^[A-Za-z0-9ÄÖÜäöü]{1,3}$/.test(String(x.code ?? ''))) fail('Das Kürzel hat 1 bis 3 Buchstaben oder Ziffern.');
+      if (!COLOR.test(String(x.color))) fail('Ungültige Farbe.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id && y.code === x.code)) fail(`Das Kürzel «${String(x.code)}» ist schon vergeben.`);
+      const e = checkShift({ start_time: String(x.start_time ?? ''), end_time: String(x.end_time ?? ''), breaks: x.breaks as ShiftBreak[] }); if (e) fail(e);
+    }
+    if (t === 'shifts') {
+      const s = { id: x.id, profile_id: String(x.profile_id), date: String(x.date ?? ''), start_time: String(x.start_time ?? ''), end_time: String(x.end_time ?? ''), breaks: x.breaks as ShiftBreak[] };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date)) fail('Bitte ein Datum angeben.');
+      const e = checkShift(s); if (e) fail(e);
+      const all = rowsOf('shifts').filter((y) => y.company_id === x.company_id) as unknown as typeof s[];
+      if (clash(s, all)) fail('Diese Person ist zu dieser Zeit schon eingeplant.');
+    }
+  }
+  function nextNumber(co: string, kind: 'rechnung' | 'offerte') {
+    const pre = `${kind === 'rechnung' ? 'R' : 'O'}-${new Date().getFullYear()}-`;
+    const n = rowsOf('invoices').filter((y) => y.company_id === co && String(y.number).startsWith(pre)).map((y) => Number(String(y.number).slice(pre.length)) || 0);
+    return pre + String(Math.max(0, ...n) + 1).padStart(3, '0');
+  }
+
+  return {
+    async list(t, q = {}) {
+      await ctx.wait();
+      let out = rowsOf(t).filter((x) => allowed(t, 'r', x) && match(x, q));
+      if (q.order) { const [k, dir] = q.order; out = [...out].sort((a, b) => String(a[k] ?? '').localeCompare(String(b[k] ?? ''), 'de', { numeric: true }) * (dir === 'desc' ? -1 : 1)); }
+      if (q.limit) out = out.slice(0, q.limit);
+      return clone(out) as never[];
+    },
+    async insert(t, row) {
+      const co = myCo() ?? fail('Nicht erlaubt.');
+      const x = { ...DEFAULTS[t], id: newId(), company_id: co, created_at: new Date().toISOString(), ...row } as Row;
+      if (['time_entries', 'documents', 'stock_moves'].includes(t)) x.profile_id ??= uid();
+      if (t === 'messages') x.sender_id ??= uid();
+      if (t === 'jobs' || t === 'channels' || t === 'service_logs' || t === 'shifts') x.created_by ??= uid();
+      if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
+      if (t === 'channel_members') x.last_read ??= new Date().toISOString();
+      if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
+      if (t === 'customers') noDupCustomer(x);
+      planGuard(t, x);
+      if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
+      rowsOf(t).push(x);
+      if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
+      await ctx.done();
+      return clone(x) as never;
+    },
+    async update(t, id, patch) {
+      const x = rowsOf(t).find((y) => y.id === id);
+      if (!x || !allowed(t, 'r', x) || !allowed(t, 'u', x)) fail('Dafür fehlen Ihnen die Rechte.');
+      const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
+      if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
+      if (t === 'customers') noDupCustomer(next);
+      planGuard(t, next);
+      if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
+      Object.assign(x!, next);
+      await ctx.done();
+    },
+    async remove(t, id) {
+      const x = rowsOf(t).find((y) => y.id === id);
+      if (!x || !allowed(t, 'd', x)) fail('Dafür fehlen Ihnen die Rechte.');
+      removeRow(t, id);
+      await ctx.done();
+    },
+    async rpc(fn, args) {
+      if (fn === 'next_invoice_number') {
+        const co = myCo() ?? fail('Nicht erlaubt.');
+        return nextNumber(co, args.k === 'offerte' ? 'offerte' : 'rechnung') as never;
+      }
+      if (fn === 'complete_job') {
+        const co = myCo() ?? fail('Nicht erlaubt.');
+        const jb = rowsOf('jobs').find((y) => y.id === args.j && y.company_id === co) ?? fail('Auftrag nicht gefunden.');
+        if (!(has('einsatzplanung', true) || (jb.assignee_id === uid() && has('einsatzplanung')))) fail('Nicht erlaubt.');
+        const path = args.path as string | null;
+        if (path && path.split('/')[0] !== co) fail('Ungültige Datei.');
+        const now = new Date().toISOString();
+        Object.assign(jb, { status: 'erledigt', report: String(args.rep ?? '').trim() || null, done_at: now });
+        const site = rowsOf('sites').find((y) => y.id === jb.site_id);
+        const d = String(jb.date).split('-').reverse().join('.');
+        const title = `Rapport ${String(site?.street ?? '').trim() || site?.name || jb.title} – ${d}`;
+        let doc: string | null = null, inv: string | null = null, num: string | null = null;
+        if (jb.customer_id && path) {
+          doc = newId();
+          rowsOf('customer_documents').push({ id: doc, company_id: co, created_at: now, customer_id: jb.customer_id, site_id: jb.site_id ?? null, job_id: jb.id, kind: 'rapport', title, file_path: path, file_name: String(args.fname ?? 'rapport.pdf'), created_by: uid() });
+        }
+        if (jb.billing === 'rechnung' && jb.customer_id && !rowsOf('invoices').some((y) => y.job_id === jb.id && y.kind === 'rechnung')) {
+          const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
+          const mins = Math.max(15, toMin(args.t_end) - toMin(args.t_start) || 60);
+          const lines: { text: string; qty: number; unit: string; price: number }[] = [
+            { text: `Arbeitszeit ${String(jb.title)} (${String(args.t_start)}–${String(args.t_end)})`, qty: Math.round(mins / 60 * 100) / 100, unit: 'Std.', price: Number(st.hourly_rate) }
+          ];
+          if (Number(st.travel_fee) > 0) lines.push({ text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st.travel_fee) });
+          const used = new Map<string, number>();
+          rowsOf('stock_moves').filter((m) => m.job_id === jb.id).forEach((m) => used.set(String(m.item_id), (used.get(String(m.item_id)) ?? 0) - Number(m.qty)));
+          for (const [itemId, qty] of used) {
+            const it = rowsOf('stock_items').find((y) => y.id === itemId);
+            if (it && qty > 0) lines.push({ text: String(it.name), qty, unit: String(it.unit), price: Number(it.sale_price ?? 0) });
+          }
+          num = nextNumber(co, 'rechnung'); inv = newId();
+          const due = new Date(); due.setDate(due.getDate() + Number(st.payment_days));
+          const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+          rowsOf('invoices').push({ ...DEFAULTS.invoices, id: inv, company_id: co, created_at: now, kind: 'rechnung', number: num, title: `${String(jb.title)}${site?.street ? ', ' + String(site.street) : ''}`, customer_id: jb.customer_id, job_id: jb.id, date: iso(new Date()), due_date: iso(due), status: 'entwurf', lines, vat_rate: Number(st.vat_rate), notes: title });
+        }
+        await ctx.done();
+        return { document_id: doc, invoice_id: inv, invoice_number: num } as never;
+      }
+      if (fn !== 'start_direct_chat') fail('Unbekannte Funktion.');
+      const co = myCo(), other = String(args.other);
+      if (!co || !has('nachrichten') || other === uid()) fail('Nicht erlaubt.');
+      const mine = rowsOf('channel_members').filter((m) => m.profile_id === uid()).map((m) => m.channel_id);
+      const found = rowsOf('channels').find((c) => c.kind === 'direkt' && mine.includes(c.id) && rowsOf('channel_members').some((m) => m.channel_id === c.id && m.profile_id === other));
+      if (found) return found.id as never;
+      const now = new Date().toISOString();
+      const ch: Row = { id: newId(), company_id: co!, created_at: now, kind: 'direkt', name: null, created_by: uid() };
+      rowsOf('channels').push(ch);
+      for (const p of [uid(), other]) rowsOf('channel_members').push({ id: newId(), company_id: co!, created_at: now, channel_id: ch.id, profile_id: p, last_read: now });
+      await ctx.done();
+      return ch.id as never;
+    },
+    async upload(file, name, personal = false) {
+      const co = myCo() ?? fail('Nicht erlaubt.');
+      if (file.size > 2.5e6) fail('Im Demo-Modus sind Dateien bis 2.5 MB möglich. Mit dem echten Server bis 10 MB.');
+      const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Datei konnte nicht gelesen werden.')); r.readAsDataURL(file); });
+      const who = typeof personal === 'string' ? personal : uid();
+      if (personal && who !== uid() && !has('mitarbeiterbereich', true)) fail('Nicht erlaubt.');
+      const path = `${co}/${personal ? 'personal/' + who : 'shared'}/${newId()}-${name.replace(/[^\w.-]+/g, '_')}`;
+      S().files[path] = url;
+      await ctx.done();
+      return path;
+    },
+    async fileUrl(path) {
+      const parts = path.split('/'), m = ctx.me();
+      if (!m || parts[0] !== myCo()) fail('Nicht erlaubt.');
+      if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)) fail('Nicht erlaubt.');
+      return S().files[path] ?? fail('Datei nicht gefunden.');
+    },
+    async removeFile(path) { delete S().files[path]; await ctx.done(); }
+  };
+}

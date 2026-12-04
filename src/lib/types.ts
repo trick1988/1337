@@ -1,0 +1,109 @@
+import type { Query, Row, Table } from './data';
+
+export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
+export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
+export type ModuleKey =
+  | 'einsatzplanung' | 'monitoring' | 'kunden' | 'zeiterfassung' | 'personalplanung' | 'lager'
+  | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung';
+
+export interface Company {
+  id: string;
+  name: string;
+  branch: string | null;
+  address: string | null;
+  status: CompanyStatus;
+  license_count: number;
+  price_per_license: number;
+  subscription_until: string | null;
+  created_at: string;
+  modules: ModuleKey[];
+  used: number;
+  admin_name: string | null;
+}
+
+export interface Profile {
+  id: string;
+  company_id: string | null;
+  role: Role;
+  full_name: string;
+  email: string;
+  job_title: string | null;
+  active: boolean;
+  created_at: string;
+}
+
+/** Zugriff = Schlüssel vorhanden; edit = darf bearbeiten */
+export type PermMap = Partial<Record<ModuleKey, { edit: boolean }>>;
+
+export interface Employee extends Profile { perms: PermMap }
+
+export interface Me { profile: Profile; company: Company | null; perms: PermMap }
+
+export interface AuditEntry { id: string; company_id: string | null; actor_name: string | null; action: string; created_at: string }
+
+export interface NewEmployee {
+  company_id: string;
+  full_name: string;
+  email: string;
+  password: string;
+  job_title: string;
+  role: 'admin' | 'mitarbeiter';
+  permissions: { module_key: ModuleKey; can_edit: boolean }[];
+}
+
+export interface NewCompany {
+  name: string;
+  branch: string;
+  address: string;
+  license_count: number;
+  trial: boolean;
+  subscription_until: string | null;
+  admin_name: string;
+  admin_email: string;
+  admin_password: string;
+}
+
+/** Weiterer Superadmin (z. B. Stellvertretung des Softwareinhabers) */
+export interface NewSuperadmin { full_name: string; email: string; password: string }
+
+export type CompanyPatch = Partial<Pick<Company, 'name' | 'branch' | 'address' | 'status' | 'license_count' | 'subscription_until' | 'price_per_license'>>;
+export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role'>>;
+
+export interface Backend {
+  mode: 'supabase' | 'demo';
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+  resetPassword(email: string): Promise<void>;
+  onAuth(cb: (signedIn: boolean) => void): () => void;
+  loadMe(): Promise<Me | null>;
+  listEmployees(companyId: string): Promise<Employee[]>;
+  createEmployee(input: NewEmployee): Promise<void>;
+  updateEmployee(id: string, patch: ProfilePatch): Promise<void>;
+  setPermission(profileId: string, module: ModuleKey, access: boolean, edit: boolean): Promise<void>;
+  setEmployeePassword(profileId: string, password: string): Promise<void>;
+  setLicenseCount(companyId: string, count: number): Promise<void>;
+  listCompanies(): Promise<Company[]>;
+  getCompany(id: string): Promise<Company>;
+  createCompany(input: NewCompany): Promise<void>;
+  updateCompany(id: string, patch: CompanyPatch): Promise<void>;
+  setCompanyModule(id: string, module: ModuleKey, on: boolean): Promise<void>;
+  listAllUsers(): Promise<(Profile & { company_name: string | null })[]>;
+  listAudit(companyId?: string): Promise<AuditEntry[]>;
+  /** Nur Superadmin: weiteren Superadmin anlegen (mindestens 10 Zeichen Passwort) */
+  createSuperadmin(input: NewSuperadmin): Promise<void>;
+  /** Eigenes Passwort ändern; current = null nur nach dem Link «Passwort vergessen» */
+  changeOwnPassword(current: string | null, next: string): Promise<void>;
+  /** Meldet, wenn die App über den Link «Passwort vergessen» geöffnet wurde */
+  onRecovery(cb: () => void): () => void;
+  // Daten der Module (Rechte prüft die Datenbank)
+  list<T = Row>(table: Table, q?: Query): Promise<T[]>;
+  insert<T = Row>(table: Table, row: Record<string, unknown>): Promise<T>;
+  update(table: Table, id: string, patch: Record<string, unknown>): Promise<void>;
+  remove(table: Table, id: string): Promise<void>;
+  rpc<T = unknown>(fn: 'start_direct_chat' | 'complete_job' | 'next_invoice_number', args: Record<string, unknown>): Promise<T>;
+  /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
+  /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
+  upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;
+  fileUrl(path: string): Promise<string>;
+  removeFile(path: string): Promise<void>;
+}

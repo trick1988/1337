@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type WheelEvent as RWE } from 'react';
+import { Icon } from '../../components/Icon';
+import { useConfirm } from '../../components/kit';
+import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
+import { backend } from '../../lib/backend';
+import { ARTICLES, articleOf, type ArticleKey, type Plan, type PlanArea, type PlanItem } from '../../lib/data';
+import { dateTimeCH } from '../../lib/format';
+import { useFileUrl, useRows } from '../../lib/hooks';
+
+type VB = { x: number; y: number; w: number; h: number };
+type Tool = 'select' | ArticleKey | 'area';
+type Sel = { t: 'item' | 'area'; id: string } | null;
+export const STATUS: Record<string, [string, string]> = { ok: ['OK', '#16a34a'], befall: ['Befall', '#dc2626'], defekt: ['Defekt', '#d97706'] };
+const COLORS = ['#2563EB', '#16a34a', '#c2410c', '#9333ea', '#dc2626', '#0e7490'];
+const label = (i: PlanItem) => `${articleOf(i.article).label} (${i.code})`;
+
+function Marker({ i, k, sel }: { i: PlanItem; k: number; sel: boolean }) {
+  const a = articleOf(i.article), s = 9 * k;
+  const st = i.status ? STATUS[i.status][1] : null;
+  return (
+    <g data-k="item" data-id={i.id} className="mk">
+      {sel && <circle cx={i.x} cy={i.y} r={s * 2.1} fill="none" stroke="#2563EB" strokeWidth={2.5 * k} />}
+      {a.shape === 'square' && <rect x={i.x - s} y={i.y - s} width={2 * s} height={2 * s} rx={2.5 * k} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
+      {a.shape === 'diamond' && <path d={`M${i.x} ${i.y - s * 1.3}L${i.x + s * 1.3} ${i.y}L${i.x} ${i.y + s * 1.3}L${i.x - s * 1.3} ${i.y}Z`} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
+      {a.shape === 'circle' && <circle cx={i.x} cy={i.y} r={s * 1.1} fill={a.color} stroke="#fff" strokeWidth={2 * k} />}
+      {st && <circle cx={i.x + s} cy={i.y - s} r={4 * k} fill={st} stroke="#fff" strokeWidth={1.5 * k} />}
+    </g>
+  );
+}
+
+export function ArtIcon({ article, size = 18 }: { article: string; size?: number }) {
+  const a = articleOf(article);
+  return (
+    <svg width={size} height={size} viewBox="-10 -10 20 20" aria-hidden="true" className="ai">
+      {a.shape === 'square' && <rect x="-7" y="-7" width="14" height="14" rx="2" fill={a.color} />}
+      {a.shape === 'diamond' && <path d="M0-8.5L8.5 0 0 8.5-8.5 0Z" fill={a.color} />}
+      {a.shape === 'circle' && <circle r="7.5" fill={a.color} />}
+    </svg>
+  );
+}
+
+export function PlanEditor({ plan, edit }: { plan: Plan; edit: boolean }) {
+  const url = useFileUrl(plan.file_path);
+  const itemsQ = useRows<PlanItem>('plan_items', { eq: { plan_id: plan.id }, order: ['code', 'asc'] });
+  const areasQ = useRows<PlanArea>('plan_areas', { eq: { plan_id: plan.id } });
+  const [items, setItems] = useState<PlanItem[]>([]);
+  const [areas, setAreas] = useState<PlanArea[]>([]);
+  useEffect(() => { if (itemsQ.rows) setItems(itemsQ.rows); }, [itemsQ.rows]);
+  useEffect(() => { if (areasQ.rows) setAreas(areasQ.rows); }, [areasQ.rows]);
+
+  const W = plan.width, H = plan.height;
+  const svg = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [vb, setVb] = useState<VB>({ x: 0, y: 0, w: W, h: H });
+  const [tool, setTool] = useState<Tool>('select');
+  const [sel, setSel] = useState<Sel>(null);
+  const [draft, setDraft] = useState<[number, number][]>([]);
+  const [naming, setNaming] = useState<[number, number][] | null>(null);
+  const { confirm, dialog } = useConfirm();
+  const k = Math.max(vb.w / size.w, vb.h / size.h); // Bildpunkte pro Bildschirmpixel: Marker bleiben gleich gross
+
+  useEffect(() => {
+    const el = svg.current; if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth || 1, h: el.clientHeight || 1 }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = useCallback(() => setVb({ x: 0, y: 0, w: W, h: H }), [W, H]);
+  const toImg = (cx: number, cy: number) => {
+    const m = svg.current?.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    const p = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    return { x: p.x, y: p.y };
+  };
+  const zoomAt = (cx: number, cy: number, f: number) => setVb((v) => {
+    const nw = Math.min(W * 4, Math.max(W / 25, v.w * f)), r = nw / v.w;
+    const p = toImg(cx, cy);
+    return { x: p.x - (p.x - v.x) * r, y: p.y - (p.y - v.y) * r, w: v.w * r, h: v.h * r };
+  });
+  const zoomBtn = (f: number) => { const r = svg.current!.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
+
+  // ---------- Zeiger: verschieben, ziehen, setzen, zeichnen ----------
+  const g = useRef<{ mode: null | 'pan' | 'item' | 'label' | 'vertex' | 'pinch'; id?: string; i?: number; sx: number; sy: number; moved: boolean; vb0: VB; dx: number; dy: number; tk?: string; tid?: string; dist?: number; mid?: { x: number; y: number } }>({ mode: null, sx: 0, sy: 0, moved: false, vb0: vb, dx: 0, dy: 0 });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+
+  function down(e: RPE<SVGSVGElement>) {
+    svg.current?.setPointerCapture(e.pointerId);
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 2) {
+      const [a, b] = [...pts.current.values()];
+      g.current = { ...g.current, mode: 'pinch', moved: true, dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      return;
+    }
+    const t = (e.target as Element).closest('[data-k]') as SVGElement | null;
+    const tk = t?.dataset.k, tid = t?.dataset.id;
+    const p = toImg(e.clientX, e.clientY);
+    const base = { sx: e.clientX, sy: e.clientY, moved: false, vb0: vb, dx: 0, dy: 0, tk, tid };
+    const it = items.find((x) => x.id === tid);
+    if (edit && tool === 'select' && tk === 'item' && it) g.current = { ...base, mode: 'item', id: it.id, dx: p.x - it.x, dy: p.y - it.y };
+    else if (edit && tool === 'select' && tk === 'label' && it) g.current = { ...base, mode: 'label', id: it.id, dx: p.x - (it.x + it.lx), dy: p.y - (it.y + it.ly) };
+    else if (edit && tool === 'select' && tk === 'vertex') g.current = { ...base, mode: 'vertex', id: tid, i: Number(t!.dataset.i) };
+    else g.current = { ...base, mode: 'pan' };
+  }
+  function move(e: RPE<SVGSVGElement>) {
+    if (!pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const s = g.current;
+    if (s.mode === 'pinch' && pts.current.size >= 2) {
+      const [a, b] = [...pts.current.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      zoomAt(mid.x, mid.y, (s.dist ?? d) / d);
+      const kk = k;
+      setVb((v) => ({ ...v, x: v.x - (mid.x - s.mid!.x) * kk, y: v.y - (mid.y - s.mid!.y) * kk }));
+      s.dist = d; s.mid = mid;
+      return;
+    }
+    if (!s.mode) return;
+    if (!s.moved && Math.hypot(e.clientX - s.sx, e.clientY - s.sy) < 5) return;
+    s.moved = true;
+    const p = toImg(e.clientX, e.clientY);
+    if (s.mode === 'pan') setVb({ ...s.vb0, x: s.vb0.x - (e.clientX - s.sx) * k, y: s.vb0.y - (e.clientY - s.sy) * k });
+    else if (s.mode === 'item') setItems((l) => l.map((x) => (x.id === s.id ? { ...x, x: clampX(p.x - s.dx), y: clampY(p.y - s.dy) } : x)));
+    else if (s.mode === 'label') setItems((l) => l.map((x) => (x.id === s.id ? { ...x, lx: p.x - s.dx - x.x, ly: p.y - s.dy - x.y } : x)));
+    else if (s.mode === 'vertex') setAreas((l) => l.map((a) => (a.id === s.id ? { ...a, points: a.points.map((q, i) => (i === s.i ? [clampX(p.x), clampY(p.y)] as [number, number] : q)) } : a)));
+  }
+  function up(e: RPE<SVGSVGElement>) {
+    pts.current.delete(e.pointerId);
+    const s = g.current;
+    if (s.mode === 'pinch') { if (pts.current.size < 2) g.current = { ...s, mode: null }; return; }
+    if (!s.mode) return;
+    g.current = { ...s, mode: null };
+    if (!s.moved) { click(toImg(e.clientX, e.clientY), s.tk, s.tid); return; }
+    if (s.mode === 'item' || s.mode === 'label') {
+      const it = items.find((x) => x.id === s.id);
+      if (it) void save('plan_items', it.id, s.mode === 'item' ? { x: Math.round(it.x), y: Math.round(it.y) } : { lx: Math.round(it.lx), ly: Math.round(it.ly) });
+    }
+    if (s.mode === 'vertex') { const a = areas.find((x) => x.id === s.id); if (a) void save('plan_areas', a.id, { points: a.points.map(([x, y]) => [Math.round(x), Math.round(y)]) }); }
+  }
+  const clampX = (x: number) => Math.max(0, Math.min(W, x));
+  const clampY = (y: number) => Math.max(0, Math.min(H, y));
+
+  async function save(t: 'plan_items' | 'plan_areas', id: string, patch: Record<string, unknown>) {
+    try { await backend.update(t, id, patch); } catch (err) { toast((err as Error).message, true); void itemsQ.reload(); void areasQ.reload(); }
+  }
+
+  function click(p: { x: number; y: number }, tk?: string, tid?: string) {
+    if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) { if (tool === 'select') setSel(null); return; }
+    if (tool === 'area' && edit) {
+      if (draft.length >= 3 && Math.hypot(p.x - draft[0][0], p.y - draft[0][1]) < 14 * k) { setNaming(draft); setDraft([]); return; }
+      setDraft((d) => [...d, [Math.round(p.x), Math.round(p.y)]]);
+      return;
+    }
+    if (tool !== 'select' && tool !== 'area' && edit && tk !== 'item' && tk !== 'label') { void place(tool, p); return; }
+    if (tk === 'item' || tk === 'label') setSel({ t: 'item', id: tid! });
+    else if (tk === 'area' || tk === 'vertex') setSel({ t: 'area', id: tid! });
+    else setSel(null);
+  }
+
+  async function place(article: ArticleKey, p: { x: number; y: number }) {
+    const a = articleOf(article);
+    const n = Math.max(0, ...items.filter((i) => i.article === article).map((i) => parseInt(i.code.replace(/\D/g, ''), 10) || 0)) + 1;
+    const code = a.prefix + String(n).padStart(3, '0');
+    // Beschriftung nach aussen versetzen
+    const lx = p.x > W * 0.7 ? -150 : 40, ly = p.y < H * 0.2 ? 50 : -45;
+    const tmp = { id: 'tmp' + Date.now(), company_id: '', created_at: '', plan_id: plan.id, article, code, x: Math.round(p.x), y: Math.round(p.y), lx, ly, note: null, status: null, checked_at: null } as PlanItem;
+    setItems((l) => [...l, tmp]);
+    try {
+      const row = await backend.insert<PlanItem>('plan_items', { plan_id: plan.id, article, code, x: tmp.x, y: tmp.y, lx, ly });
+      setItems((l) => l.map((x) => (x.id === tmp.id ? row : x)));
+      setSel({ t: 'item', id: row.id });
+    } catch (err) { setItems((l) => l.filter((x) => x.id !== tmp.id)); toast((err as Error).message, true); }
+  }
+
+  const onWheel = (e: RWE<SVGSVGElement>) => { zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015)); };
+  useEffect(() => { // Seite nicht mitscrollen, wenn im Plan gezoomt wird
+    const el = svg.current; if (!el) return;
+    const stop = (e: WheelEvent) => e.preventDefault();
+    el.addEventListener('wheel', stop, { passive: false });
+    return () => el.removeEventListener('wheel', stop);
+  }, []);
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setDraft([]); setTool('select'); } }; document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc); }, []);
+
+  const selItem = sel?.t === 'item' ? items.find((i) => i.id === sel.id) : undefined;
+  const selArea = sel?.t === 'area' ? areas.find((a) => a.id === sel.id) : undefined;
+  const counts = useMemo(() => ARTICLES.map((a) => ({ a, n: items.filter((i) => i.article === a.key).length })).filter((x) => x.n), [items]);
+  const flagged = items.filter((i) => i.status === 'befall' || i.status === 'defekt');
+  const hint = !edit ? 'Antippen zeigt Details. Ziehen verschiebt den Plan, zwei Finger oder Mausrad zoomen.'
+    : tool === 'area' ? (draft.length < 3 ? `Fläche: Punkt für Punkt anklicken (${draft.length} gesetzt).` : 'Weitere Punkte setzen oder auf den ersten Punkt klicken, um die Fläche zu schliessen.')
+    : tool !== 'select' ? `${articleOf(tool).label}: in den Plan klicken, um zu platzieren.`
+    : 'Fallen und Beschriftungen lassen sich ziehen. Antippen zeigt Details.';
+
+  async function setStatus(i: PlanItem, status: PlanItem['status']) {
+    const checked_at = new Date().toISOString();
+    setItems((l) => l.map((x) => (x.id === i.id ? { ...x, status, checked_at } : x)));
+    await save('plan_items', i.id, { status, checked_at });
+  }
+  async function allOk() {
+    const open = items.filter((i) => !i.status || i.status === 'ok');
+    if (!(await confirm(`${open.length} Fallen ohne Befund als «OK – kontrolliert» erfassen? Fallen mit Befall oder Defekt bleiben unverändert.`, 'Erfassen'))) return;
+    const checked_at = new Date().toISOString();
+    setItems((l) => l.map((x) => (open.some((o) => o.id === x.id) ? { ...x, status: 'ok', checked_at } : x)));
+    await Promise.all(open.map((i) => save('plan_items', i.id, { status: 'ok', checked_at })));
+    toast('Kontrolle erfasst.');
+  }
+  async function delItem(i: PlanItem) {
+    if (!(await confirm(`${label(i)} aus dem Plan entfernen?`, 'Entfernen'))) return;
+    setItems((l) => l.filter((x) => x.id !== i.id)); setSel(null);
+    try { await backend.remove('plan_items', i.id); } catch (err) { toast((err as Error).message, true); void itemsQ.reload(); }
+  }
+  async function delArea(a: PlanArea) {
+    if (!(await confirm(`Fläche «${a.name}» löschen?`))) return;
+    setAreas((l) => l.filter((x) => x.id !== a.id)); setSel(null);
+    try { await backend.remove('plan_areas', a.id); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); }
+  }
+  const centroid = (p: [number, number][]) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
+
+  if (itemsQ.err || areasQ.err) return <ErrorBox msg={itemsQ.err ?? areasQ.err} />;
+
+  return (
+    <div className="editor">
+      <div className="etools" role="toolbar" aria-label="Werkzeuge">
+        <button className={'tool' + (tool === 'select' ? ' on' : '')} onClick={() => { setTool('select'); setDraft([]); }} aria-pressed={tool === 'select'} title="Auswählen und verschieben">
+          <Icon d="M5 3l14 8-6 1.5L10 19z" size={18} /><span>Auswählen</span></button>
+        {edit && ARTICLES.map((a) => (
+          <button key={a.key} className={'tool' + (tool === a.key ? ' on' : '')} onClick={() => { setTool(a.key); setDraft([]); }} aria-pressed={tool === a.key} title={a.label}>
+            <ArtIcon article={a.key} /><span>{a.label}</span></button>
+        ))}
+        {edit && <button className={'tool' + (tool === 'area' ? ' on' : '')} onClick={() => { setTool('area'); setSel(null); }} aria-pressed={tool === 'area'} title="Fläche zeichnen">
+          <Icon d="M4 7l7-4 9 6-3 11-12-2z" size={18} /><span>Fläche zeichnen</span></button>}
+        <span className="sp" />
+        <button className="iconbtn" onClick={() => zoomBtn(1 / 1.4)} aria-label="Vergrössern"><Icon name="plus" /></button>
+        <button className="iconbtn" onClick={() => zoomBtn(1.4)} aria-label="Verkleinern"><Icon name="minus" /></button>
+        <button className="iconbtn" onClick={fit} aria-label="Ganzen Plan zeigen" title="Ganzen Plan zeigen"><Icon d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></button>
+      </div>
+
+      <div className="ebody">
+        <div className={'canvas t-' + (tool === 'select' ? 'select' : 'place')}>
+          {!url && <div className="cover"><Spinner label="Plan wird geladen …" /></div>}
+          <svg ref={svg} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={onWheel}
+            role="img" aria-label={`${plan.name}: ${items.length} Fallen, ${areas.length} Flächen`}>
+            <rect x={-W} y={-H} width={W * 3} height={H * 3} fill="#e8edf3" />
+            {url && <image href={url} width={W} height={H} preserveAspectRatio="none" />}
+            {areas.map((a) => {
+              const [cx, cy] = centroid(a.points), on = selArea?.id === a.id;
+              return (
+                <g key={a.id}>
+                  <polygon data-k="area" data-id={a.id} points={a.points.map((q) => q.join(',')).join(' ')} fill={a.color} fillOpacity={on ? 0.32 : 0.2} stroke={a.color} strokeWidth={(on ? 3.5 : 2.5) * k} strokeLinejoin="round" />
+                  <text x={cx} y={cy} fontSize={13 * k} textAnchor="middle" className="alabel" style={{ strokeWidth: 4 * k }}>{a.name}</text>
+                  {on && edit && a.points.map((q, i) => <circle key={i} data-k="vertex" data-id={a.id} data-i={i} cx={q[0]} cy={q[1]} r={7 * k} fill="#fff" stroke={a.color} strokeWidth={2.5 * k} className="vx" />)}
+                </g>
+              );
+            })}
+            {items.map((i) => {
+              const t = label(i), fs = 12 * k, tw = t.length * fs * 0.56 + 14 * k, th = 22 * k;
+              const bx = i.x + i.lx, by = i.y + i.ly, left = i.lx < 0;
+              const rx = left ? bx - tw : bx;
+              const st = i.status ? STATUS[i.status][1] : null;
+              const on = selItem?.id === i.id;
+              return (
+                <g key={i.id}>
+                  <line x1={i.x} y1={i.y} x2={bx} y2={by} stroke="#12294A" strokeWidth={1.2 * k} />
+                  <g data-k="label" data-id={i.id} className="lbl">
+                    <rect x={rx} y={by - th / 2} width={tw} height={th} rx={4 * k} fill="#fff" stroke={on ? '#2563EB' : '#12294A'} strokeWidth={(on ? 2 : 1) * k} />
+                    {st && <rect x={rx} y={by - th / 2} width={4 * k} height={th} rx={2 * k} fill={st} />}
+                    <text x={rx + 8 * k} y={by + fs * 0.36} fontSize={fs} fill="#12294A">{t}</text>
+                  </g>
+                  <Marker i={i} k={k} sel={on} />
+                </g>
+              );
+            })}
+            {draft.length > 0 && (
+              <g pointerEvents="none">
+                <polyline points={draft.map((q) => q.join(',')).join(' ')} fill="none" stroke="#2563EB" strokeWidth={2.5 * k} strokeDasharray={`${6 * k} ${4 * k}`} />
+                {draft.map((q, i) => <circle key={i} cx={q[0]} cy={q[1]} r={(i === 0 ? 8 : 5) * k} fill={i === 0 ? '#2563EB' : '#fff'} stroke="#2563EB" strokeWidth={2 * k} />)}
+              </g>
+            )}
+          </svg>
+          <div className="ehint">{hint}{tool === 'area' && draft.length >= 3 && <button className="btn sm pri" onClick={() => { setNaming(draft); setDraft([]); }}>Fläche schliessen</button>}{tool === 'area' && draft.length > 0 && <button className="btn sm" onClick={() => setDraft((d) => d.slice(0, -1))}>Letzten Punkt entfernen</button>}</div>
+        </div>
+
+        <aside className="epanel" aria-live="polite">
+          {selItem ? (
+            <div className="form">
+              <div className="row"><ArtIcon article={selItem.article} size={22} /><h2>{label(selItem)}</h2></div>
+              <div>
+                <span className="muted small">Kontrolle erfassen</span>
+                <div className="stbtns">
+                  {Object.entries(STATUS).map(([key, [txt, col]]) => (
+                    <button key={key} className={'stb' + (selItem.status === key ? ' on' : '')} style={{ ['--c' as string]: col }} disabled={!edit} onClick={() => void setStatus(selItem, key as PlanItem['status'])}>{txt}</button>
+                  ))}
+                </div>
+                <span className="muted small">{selItem.checked_at ? `Zuletzt kontrolliert: ${dateTimeCH(selItem.checked_at)}` : 'Noch nie kontrolliert'}</span>
+              </div>
+              <NoteField key={selItem.id} value={selItem.note ?? ''} disabled={!edit} onSave={(note) => { setItems((l) => l.map((x) => (x.id === selItem.id ? { ...x, note } : x))); void save('plan_items', selItem.id, { note: note || null }); }} />
+              {edit && <div className="row wrap"><button className="btn danger sm" onClick={() => void delItem(selItem)}>Entfernen</button><button className="btn sm" onClick={() => setSel(null)}>Fertig</button></div>}
+            </div>
+          ) : selArea ? (
+            <div className="form">
+              <h2>{selArea.name}</h2>
+              {edit && <>
+                <div className="fl"><label htmlFor="ar-n">Name</label><input id="ar-n" key={selArea.id} defaultValue={selArea.name} onBlur={(e) => { const name = e.target.value.trim() || selArea.name; setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, name } : a))); void save('plan_areas', selArea.id, { name }); }} /></div>
+                <div className="swatches">{COLORS.map((c) => <button key={c} style={{ background: c }} className={selArea.color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => { setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, color: c } : a))); void save('plan_areas', selArea.id, { color: c }); }} />)}</div>
+                <p className="muted small">Ecken lassen sich ziehen.</p>
+              </>}
+              <NoteField key={selArea.id} value={selArea.note ?? ''} disabled={!edit} onSave={(note) => { setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, note } : a))); void save('plan_areas', selArea.id, { note: note || null }); }} />
+              {edit && <div className="row wrap"><button className="btn danger sm" onClick={() => void delArea(selArea)}>Fläche löschen</button><button className="btn sm" onClick={() => setSel(null)}>Fertig</button></div>}
+            </div>
+          ) : (
+            <div className="form">
+              <h2>Übersicht</h2>
+              {!items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
+              <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon article={a.key} /><span>{a.label}</span><b>{n}</b></div>)}</div>
+              {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
+              {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}</button>)}</div>}
+              {edit && items.length > 0 && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <details className="card itemtable">
+        <summary>Alle Fallen als Liste ({items.length})</summary>
+        <div className="tw"><table className="t stack">
+          <thead><tr><th>Nr.</th><th>Artikel</th><th>Status</th><th>Kontrolliert</th><th>Bemerkung</th></tr></thead>
+          <tbody>{items.map((i) => <tr key={i.id} onClick={() => setSel({ t: 'item', id: i.id })}><td data-l="Nr."><b>{i.code}</b></td><td data-l="Artikel">{articleOf(i.article).label}</td><td data-l="Status">{i.status ? <span className="sdot" style={{ background: STATUS[i.status][1] }} /> : null}{i.status ? STATUS[i.status][0] : '–'}</td><td data-l="Kontrolliert">{i.checked_at ? dateTimeCH(i.checked_at) : '–'}</td><td data-l="Bemerkung">{i.note ?? ''}</td></tr>)}</tbody>
+        </table></div>
+      </details>
+
+      {naming && <AreaDialog onClose={() => setNaming(null)} onSave={async (name, color) => {
+        const pts2 = naming; setNaming(null); setTool('select');
+        try { const a = await backend.insert<PlanArea>('plan_areas', { plan_id: plan.id, name, color, points: pts2 }); setAreas((l) => [...l, a]); setSel({ t: 'area', id: a.id }); toast(`Fläche «${name}» gespeichert.`); }
+        catch (err) { toast((err as Error).message, true); }
+      }} />}
+      {dialog}
+    </div>
+  );
+}
+
+function NoteField({ value, onSave, disabled }: { value: string; onSave: (v: string) => void; disabled: boolean }) {
+  const [v, setV] = useState(value);
+  return <div className="fl"><label htmlFor="nf">Bemerkung</label><textarea id="nf" rows={3} value={v} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v.trim())} placeholder="z. B. Frassspuren, Köder ersetzt" /></div>;
+}
+
+function AreaDialog({ onClose, onSave }: { onClose: () => void; onSave: (name: string, color: string) => void }) {
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(COLORS[0]);
+  return (
+    <Modal title="Fläche benennen" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Verwerfen</button><button className="btn pri" form="area" disabled={!name.trim()}>Speichern</button></>}>
+      <form id="area" className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), color); }}>
+        <div className="fl"><label htmlFor="ar-new">Name *</label><input id="ar-new" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Kontrollfläche Nord, Rundgang A" /></div>
+        <div className="swatches">{COLORS.map((c) => <button type="button" key={c} style={{ background: c }} className={color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => setColor(c)} />)}</div>
+      </form>
+    </Modal>
+  );
+}

@@ -1,0 +1,62 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './auth/AuthContext';
+import { LogoMark } from './components/Logo';
+import { Spinner } from './components/ui';
+import Login from './pages/Login';
+import Home from './pages/Home';
+import ModulePage from './pages/ModulePage';
+import Team from './pages/admin/Team';
+import Settings from './pages/admin/Settings';
+import Overview from './pages/superadmin/Overview';
+import CompanyDetail from './pages/superadmin/CompanyDetail';
+import Users from './pages/superadmin/Users';
+import Audit from './pages/superadmin/Audit';
+import { RecoveryScreen } from './pages/Account';
+
+export default function App() {
+  const { loading, me, error, signOut, recovery } = useAuth();
+
+  if (loading) return <div className="boot"><LogoMark size={44} /><Spinner /></div>;
+  if (!me) return <Routes><Route path="*" element={<Login authError={error} />} /></Routes>;
+
+  // Gesperrte Firma oder deaktivierter Zugang (auch Superadmin): nur Hinweis und Abmelden
+  const blocked = !me.profile.active ? 'Ihr Zugang ist deaktiviert.'
+    : me.profile.role !== 'superadmin' && me.company?.status === 'gesperrt' ? `Der Zugang für ${me.company.name} ist gesperrt.` : null;
+  if (blocked) {
+    return (
+      <div className="boot">
+        <LogoMark size={44} />
+        <div className="card blocked">
+          <h1>{blocked}</h1>
+          <p className="muted">Bitte wenden Sie sich an Ihre Administration oder an Trick2. Ihre Daten bleiben erhalten.</p>
+          <button className="btn pri" onClick={() => void signOut()}>Abmelden</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Über den Link «Passwort vergessen» gekommen: zuerst neues Passwort festlegen
+  if (recovery) return <RecoveryScreen />;
+
+  if (me.profile.role === 'superadmin') {
+    return (
+      <Routes>
+        <Route path="/superadmin" element={<Overview />} />
+        <Route path="/superadmin/firma/:id" element={<CompanyDetail />} />
+        <Route path="/superadmin/benutzer" element={<Users />} />
+        <Route path="/superadmin/protokoll" element={<Audit />} />
+        <Route path="*" element={<Navigate to="/superadmin" replace />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/m/:key/*" element={<ModulePage />} />
+      {me.profile.role === 'admin' && <Route path="/verwaltung" element={<Team />} />}
+      {me.profile.role === 'admin' && <Route path="/einstellungen" element={<Settings />} />}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

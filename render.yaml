@@ -1,0 +1,44 @@
+# Trick2 auf Render (Static Site, Gratis-Stufe)
+# Render → New → Blueprint → dieses GitHub-Repository wählen → Apply.
+# Render fragt beim ersten Einrichten nach den zwei Supabase-Werten (Project Settings → API).
+# Sie stehen nur bei Render, nicht im Code. Der service_role key gehört NIE hierher.
+# Jeder Push auf GitHub baut und veröffentlicht die App automatisch neu.
+services:
+  - type: web
+    name: trick2
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
+    # Single-Page-App: alle Pfade (z. B. /m/personalplanung) liefern index.html
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Dateien mit Prüfsumme im Namen dürfen lange im Cache bleiben
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      # Startseite und Service Worker immer frisch, damit Updates sofort ankommen
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

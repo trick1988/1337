@@ -1,0 +1,38 @@
+{
+  "name": "trick2",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Trick2 – Software für Aussendienst-Betriebe (Etappe 2: Grundgerüst)",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:demo": "tsc -b && vite build --mode demo",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test:db": "node tests/db-regeln.test.mjs && node tests/db-module.test.mjs && node tests/db-planung.test.mjs",
+    "test:unit": "node tests/invoice.test.mjs && node tests/planung.test.mjs",
+    "test:demo": "npm run build:demo && node tests/demo-klicktest.cjs && node tests/module-klicktest.cjs && node tests/block2-klicktest.cjs && node tests/rapport-klicktest.cjs && node tests/block3-klicktest.cjs && node tests/planung-klicktest.cjs && node tests/konto-klicktest.cjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "jspdf": "^4.2.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}

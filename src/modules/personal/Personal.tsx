@@ -1,0 +1,198 @@
+import { useMemo, useState } from 'react';
+import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { useMe } from '../../auth/AuthContext';
+import { AppShell } from '../../components/AppShell';
+import { Icon } from '../../components/Icon';
+import { Empty, FileButton, Tabs, useConfirm } from '../../components/kit';
+import { Avatar, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
+import { backend } from '../../lib/backend';
+import { DOC_KINDS, type Doc, type DocKind } from '../../lib/data';
+import { openFile, prepareDocument } from '../../lib/files';
+import { dateCH } from '../../lib/format';
+import { useRows, usePeople } from '../../lib/hooks';
+import type { ModProps } from '../../pages/ModulePage';
+import { addMonths, due } from '../flotte/common';
+import { today } from '../shared';
+
+export default function Personal(p: ModProps) {
+  return (
+    <Routes>
+      <Route index element={<Start {...p} />} />
+      <Route path="p/:id" element={<Person {...p} />} />
+    </Routes>
+  );
+}
+
+const REQUIRED = DOC_KINDS.filter((k) => k.required);
+const kindLabel = (k: DocKind) => DOC_KINDS.find((x) => x.key === k)?.label ?? 'Dokument';
+
+/** Stand eines Pflichtdokuments: neuestes Dokument dieser Art */
+export function docState(kind: DocKind, docs: Doc[]) {
+  const doc = docs.filter((d) => d.kind === kind).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (!doc) return { level: 3, cls: 'red', short: 'Fehlt', text: 'Fehlt', doc };
+  if (!doc.valid_until) return { level: 1, cls: 'green', short: 'Vorhanden', text: `Vorhanden seit ${dateCH(doc.created_at)}`, doc };
+  const d = due(doc.valid_until);
+  if (d.level === 3) return { level: 3, cls: 'red', short: 'Abgelaufen', text: `Abgelaufen am ${dateCH(doc.valid_until)}`, doc };
+  if (d.level === 2) return { level: 2, cls: 'amber', short: `Läuft ab ${dateCH(doc.valid_until).slice(0, 6)}`, text: `Läuft am ${dateCH(doc.valid_until)} ab (${d.text})`, doc };
+  return { level: 1, cls: 'green', short: `bis ${dateCH(doc.valid_until).slice(3)}`, text: `Gültig bis ${dateCH(doc.valid_until)}`, doc };
+}
+
+function Start({ edit }: ModProps) {
+  const me = useMe();
+  const [tab, setTab] = useState<'mein' | 'team'>(edit ? 'team' : 'mein');
+  return (
+    <AppShell title="Mitarbeiterbereich" back="/">
+      {edit && <div className="toolbar"><Tabs label="Ansicht" value={tab} onChange={setTab} items={[['team', 'Team-Übersicht'], ['mein', 'Meine Dokumente']]} /></div>}
+      {tab === 'team' && edit ? <Team /> : <PersonDocs profileId={me.profile.id} self canEdit />}
+    </AppShell>
+  );
+}
+
+function Person({ edit }: ModProps) {
+  const { id = '' } = useParams();
+  const me = useMe();
+  const { byId } = usePeople();
+  const p = byId.get(id);
+  return (
+    <AppShell title={p?.full_name ?? 'Dokumente'} back="/m/mitarbeiterbereich">
+      {!edit && id !== me.profile.id ? <Empty>Nur Personalverantwortliche sehen die Dokumente anderer Mitarbeitender.</Empty>
+        : <PersonDocs profileId={id} self={id === me.profile.id} canEdit={edit || id === me.profile.id} />}
+    </AppShell>
+  );
+}
+
+/** Dokumente einer Person: Pflichtdokumente mit Status, alle Dateien, Hochladen */
+function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boolean; canEdit: boolean }) {
+  const docs = useRows<Doc>('documents', { eq: { profile_id: profileId }, order: ['created_at', 'desc'] });
+  const [up, setUp] = useState<DocKind | 'neu' | null>(null);
+  const { confirm, dialog } = useConfirm();
+  const open = (d: Doc) => void openFile(d.file_path, d.file_name).catch((e) => toast((e as Error).message, true));
+  async function del(d: Doc) {
+    if (!(await confirm(`«${kindLabel(d.kind)}» (${d.file_name}) löschen?`))) return;
+    try { await backend.remove('documents', d.id); await backend.removeFile(d.file_path).catch(() => undefined); toast('Dokument gelöscht.'); void docs.reload(); }
+    catch (e) { toast((e as Error).message, true); }
+  }
+  if (!docs.rows) return <><ErrorBox msg={docs.err} />{!docs.err && <Spinner />}</>;
+  const list = docs.rows;
+  return (
+    <>
+      <p className="muted small privacy"><Icon d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" size={16} />{self ? 'Ihre Dokumente sehen nur Sie und die Personalverantwortlichen Ihrer Firma.' : 'Vertraulich: nur die Person selbst und Personalverantwortliche sehen diese Dokumente.'}</p>
+      <div className="reqdocs">
+        {REQUIRED.map((k) => {
+          const st = docState(k.key, list);
+          return (
+            <section key={k.key} className={'card reqdoc l' + st.level}>
+              <span className={'pill ' + st.cls}>{st.short}</span>
+              <h3>{k.label}</h3>
+              <span className="muted small">{st.text}{k.validMonths ? ` · erneuern alle ${k.validMonths} Monate` : ''}</span>
+              <div className="row wrap">
+                {st.doc && <button className="btn sm" onClick={() => open(st.doc!)}>Ansehen</button>}
+                {canEdit && <button className={'btn sm' + (st.level >= 2 ? ' pri' : '')} onClick={() => setUp(k.key)}>{st.doc ? 'Neue Version' : 'Hochladen'}</button>}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <section className="card">
+        <div className="sechead"><h2>Alle Dokumente</h2>{canEdit && <button className="btn sm" onClick={() => setUp('neu')}><Icon name="plus" size={16} />Dokument hochladen</button>}</div>
+        {!list.length && <p className="muted">Noch keine Dokumente.</p>}
+        <div className="docs">
+          {list.map((d) => {
+            const old = list.some((x) => x.kind === d.kind && x.created_at > d.created_at && DOC_KINDS.find((k) => k.key === d.kind)?.required);
+            return (
+              <div key={d.id} className={'doc' + (old ? ' old' : '')}>
+                <button className="lmain linkish" onClick={() => open(d)}><b>{kindLabel(d.kind)}</b>
+                  <span className="muted small">{d.file_name} · hochgeladen {dateCH(d.created_at)}{d.valid_until ? ` · gültig bis ${dateCH(d.valid_until)}` : ''}{d.note ? ` · ${d.note}` : ''}{old ? ' · ersetzt' : ''}</span></button>
+                <button className="btn sm" onClick={() => open(d)}>Öffnen</button>
+                {canEdit && <button className="iconbtn" aria-label={`${kindLabel(d.kind)} löschen`} onClick={() => void del(d)}><Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" size={18} /></button>}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      {up && <UploadDoc profileId={profileId} self={self} kind={up === 'neu' ? undefined : up} onClose={() => setUp(null)} onDone={() => { setUp(null); toast('Dokument gespeichert.'); void docs.reload(); }} />}
+      {dialog}
+    </>
+  );
+}
+
+function UploadDoc({ profileId, self, kind, onClose, onDone }: { profileId: string; self: boolean; kind?: DocKind; onClose: () => void; onDone: () => void }) {
+  const validFor = (k: DocKind) => DOC_KINDS.find((x) => x.key === k)?.validMonths;
+  const [k, setK] = useState<DocKind>(kind ?? 'vertrag');
+  const [file, setFile] = useState<File | null>(null);
+  const [until, setUntil] = useState(() => { const m = validFor(kind ?? 'vertrag'); return m ? addMonths(today(), m) : ''; });
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  function changeKind(n: DocKind) { setK(n); const m = validFor(n); setUntil(m ? addMonths(today(), m) : ''); }
+  async function save() {
+    if (!file) { setErr('Bitte ein Foto oder PDF wählen.'); return; }
+    setBusy(true); setErr(null);
+    try {
+      const p = await prepareDocument(file);
+      const path = await backend.upload(p.blob, p.name, self ? true : profileId);
+      await backend.insert('documents', { profile_id: profileId, kind: k, file_path: path, file_name: p.name, valid_until: until || null, note: note.trim() || null });
+      onDone();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  }
+  return (
+    <Modal title={kind ? kindLabel(kind) : 'Dokument hochladen'} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="pdoc" disabled={busy}>{busy ? 'Wird hochgeladen …' : 'Speichern'}</button></>}>
+      <form id="pdoc" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {!kind && <div className="fl"><label htmlFor="pd-k">Art</label><select id="pd-k" value={k} onChange={(e) => changeKind(e.target.value as DocKind)}>{DOC_KINDS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></div>}
+        <div className="row wrap"><FileButton accept="application/pdf,image/*" onFile={setFile}>{file ? 'Andere Datei' : 'Foto oder PDF wählen'}</FileButton>{file && <span className="muted small">{file.name}</span>}</div>
+        <p className="muted small">Auf dem Handy direkt fotografieren. Fotos werden verkleinert, damit sie wenig Platz brauchen.</p>
+        <div className="row2">
+          <div className="fl"><label htmlFor="pd-u">Gültig bis</label><input id="pd-u" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+            <span className="muted small">{validFor(k) ? `Vorschlag: ${validFor(k)} Monate ab heute. Trick2 erinnert 30 Tage vorher.` : 'Leer lassen, wenn unbefristet.'}</span></div>
+          <div className="fl"><label htmlFor="pd-n">Bemerkung</label><input id="pd-n" value={note} onChange={(e) => setNote(e.target.value)} placeholder={k === 'fuehrerausweis' ? 'z. B. Kat. B und BE' : ''} /></div>
+        </div>
+        <ErrorBox msg={err} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Übersicht für Personalverantwortliche: wer hat welche Pflichtdokumente */
+function Team() {
+  const { active } = usePeople();
+  const docs = useRows<Doc>('documents', { order: ['created_at', 'desc'] });
+  const [only, setOnly] = useState(false);
+  const rows = useMemo(() => active.map((p) => {
+    const mine = (docs.rows ?? []).filter((d) => d.profile_id === p.id);
+    const st = REQUIRED.map((k) => docState(k.key, mine));
+    return { p, st, worst: Math.max(...st.map((s) => s.level)), others: mine.filter((d) => !REQUIRED.some((k) => k.key === d.kind)).length };
+  }).sort((a, b) => b.worst - a.worst || a.p.full_name.localeCompare(b.p.full_name)), [active, docs.rows]);
+  if (!docs.rows) return <><ErrorBox msg={docs.err} />{!docs.err && <Spinner />}</>;
+  const missing = rows.reduce((s, r) => s + r.st.filter((x) => x.short === 'Fehlt').length, 0);
+  const expired = rows.reduce((s, r) => s + r.st.filter((x) => x.short === 'Abgelaufen').length, 0);
+  const soon = rows.reduce((s, r) => s + r.st.filter((x) => x.level === 2).length, 0);
+  const shown = only ? rows.filter((r) => r.worst >= 2) : rows;
+  return (
+    <>
+      <div className="kpis">
+        <div className="kpi"><span className="muted small">Mitarbeitende</span><b>{rows.length}</b></div>
+        <div className={'kpi' + (missing ? ' bad' : '')}><span className="muted small">Dokumente fehlen</span><b>{missing}</b></div>
+        <div className={'kpi' + (expired ? ' bad' : '')}><span className="muted small">Abgelaufen</span><b>{expired}</b></div>
+        <div className={'kpi' + (soon ? ' warnk' : '')}><span className="muted small">Laufen in 30 Tagen ab</span><b>{soon}</b></div>
+      </div>
+      <label className="row small onlychk"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Nur mit Handlungsbedarf</label>
+      <div className="tw">
+        <table className="t stack matrix">
+          <thead><tr><th>Mitarbeiter/in</th>{REQUIRED.map((k) => <th key={k.key}>{k.label.replace('registerauszug', 'register')}</th>)}<th>Weitere</th></tr></thead>
+          <tbody>
+            {shown.map(({ p, st, others }) => (
+              <tr key={p.id}>
+                <td><Link to={`p/${p.id}`} className="row who"><Avatar name={p.full_name} small /><span><b>{p.full_name}</b><span className="muted small">{p.job_title ?? ''}</span></span></Link></td>
+                {st.map((s, i) => <td key={i} data-l={REQUIRED[i].label}><span className={'pill ' + s.cls} title={s.text}>{s.short}</span></td>)}
+                <td className="muted" data-l="Weitere">{others || '–'}</td>
+              </tr>
+            ))}
+            {!shown.length && <tr><td colSpan={REQUIRED.length + 2} className="muted">Alle Dokumente sind vollständig und gültig.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Betreibungs- und Strafregisterauszug alle 12 Monate erneuern. Mitarbeitende laden ihre Dokumente selbst hoch (auch per Handy-Foto); Sie können es hier für sie tun.</p>
+    </>
+  );
+}

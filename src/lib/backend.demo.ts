@@ -1,0 +1,234 @@
+// Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
+// Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
+import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
+import { MODULES } from './modules';
+import { localISO } from './format';
+import type { Row } from './data';
+import { seedModuleData } from './demo.seed';
+import { demoData } from './backend.demo.data';
+
+interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
+interface DemoUser extends Profile { password: string; perms: PermMap }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+
+export const DEMO_PASSWORD = 'demo1234';
+const KEY = 'trick2-demo-v6';
+const ALL = MODULES.map((m) => m.key);
+const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
+const nowISO = () => new Date().toISOString();
+
+const P = (keys: ModuleKey[], edit: ModuleKey[] = []): PermMap =>
+  Object.fromEntries(keys.map((k) => [k, { edit: edit.includes(k) }])) as PermMap;
+
+function seed(): DemoDB {
+  const co = (id: string, name: string, branch: string, lic: number, extra: number, until: string, status: Company['status'], mods = ALL): DemoCompany =>
+    ({ id, name, branch, address: null, status, license_count: lic, price_per_license: 40, subscription_until: until, created_at: '2026-01-10T09:00:00Z', modules: mods, extra_used: extra });
+  const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
+    ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
+  const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], ['monitoring']);
+  return {
+    seq: 100, session: null, ...seedModuleData(),
+    companies: [
+      { ...co('c1', 'Muster Schädlingsbekämpfung AG', 'Schädlingsbekämpfung', 10, 0, inDays(27), 'aktiv'), address: 'Tössfeldstrasse 30, 8406 Winterthur' },
+      co('c2', 'Wachdienst Beispiel GmbH', 'Sicherheit', 42, 39, inDays(208), 'aktiv', ALL.filter((m) => m !== 'maschinen')),
+      co('c3', 'Gemeinde Musterdorf', 'Gemeindeverwaltung', 18, 17, inDays(117), 'aktiv'),
+      co('c4', 'Werkhof Beispielstadt', 'Werkhof', 25, 20, inDays(11), 'aktiv'),
+      co('c5', 'Facility Demo AG', 'Facility Management', 15, 11, inDays(270), 'aktiv'),
+      co('c6', 'Kammerjäger Test', 'Schädlingsbekämpfung', 8, 2, inDays(16), 'test')
+    ],
+    users: [
+      u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
+      u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
+      u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten'], ['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring'])),
+      u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech),
+      u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
+      u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
+      u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
+      u('e6', 'c1', 'mitarbeiter', 'Nina Roth', 'nina.roth@muster-sb.ch', 'Lernende', P(['zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'])),
+      u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'nachrichten'], ['kunden', 'buchhaltung'])),
+      u('e8', 'c1', 'mitarbeiter', 'Sven Huber', 'sven.huber@muster-sb.ch', 'Pikett', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'fahrzeuge', 'mitarbeiterbereich', 'nachrichten']), false),
+      u('a2', 'c2', 'admin', 'Petra Kunz', 'petra.kunz@wachdienst-beispiel.ch', 'Geschäftsführerin'),
+      u('a3', 'c3', 'admin', 'Erika Baumann', 'erika.baumann@musterdorf.ch', 'Gemeindeschreiberin'),
+      u('a4', 'c4', 'admin', 'Hans Vogel', 'hans.vogel@werkhof-beispielstadt.ch', 'Werkhofchef'),
+      u('a5', 'c5', 'admin', 'Mirjam Arnold', 'mirjam.arnold@facility-demo.ch', 'Leiterin Betrieb'),
+      u('a6', 'c6', 'admin', 'Luca Moser', 'luca.moser@kammerjaeger-test.ch', 'Inhaber')
+    ],
+    audit: [
+      { id: 'x3', company_id: 'c1', actor_name: 'Reto Meier', action: 'Rechte Beat Hug: Buchhaltung bearbeiten', created_at: new Date(Date.now() - 864e5).toISOString() },
+      { id: 'x2', company_id: 'c6', actor_name: 'Trick2 Inhaber', action: 'Firma angelegt: Kammerjäger Test (8 Lizenzen)', created_at: new Date(Date.now() - 14 * 864e5).toISOString() },
+      { id: 'x1', company_id: 'c1', actor_name: 'Reto Meier', action: 'Benutzer deaktiviert: Sven Huber', created_at: new Date(Date.now() - 20 * 864e5).toISOString() }
+    ]
+  };
+}
+
+export function demoBackend(): Backend {
+  let db: DemoDB;
+  try { db = JSON.parse(localStorage.getItem(KEY) || 'null') ?? seed(); } catch { db = seed(); }
+  const listeners = new Set<(s: boolean) => void>();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* privat-Modus: nur im Speicher */ } };
+  const wait = () => new Promise<void>((r) => setTimeout(r, 120));
+  const me = () => db.users.find((x) => x.id === db.session) ?? null;
+  const fail = (m: string): never => { throw new Error(m); };
+  const isSuper = () => me()?.role === 'superadmin';
+  const companyOf = (id: string) => db.companies.find((c) => c.id === id) ?? fail('Firma nicht gefunden.');
+  const isAdminOf = (cid: string | null) => { const m = me(); return !!m && m.active && m.role === 'admin' && m.company_id === cid && companyOf(cid!).status !== 'gesperrt'; };
+  const used = (cid: string) => db.users.filter((x) => x.company_id === cid && x.active && x.role !== 'superadmin').length + (companyOf(cid).extra_used ?? 0);
+  const log = (company_id: string | null, action: string) => { db.audit.unshift({ id: String(++db.seq), company_id, actor_name: me()?.full_name ?? 'System', action, created_at: nowISO() }); };
+  const view = (c: DemoCompany): Company => {
+    const { extra_used: _x, ...rest } = c;
+    return { ...rest, modules: [...c.modules], used: used(c.id), admin_name: db.users.find((x) => x.company_id === c.id && x.role === 'admin' && x.active)?.full_name ?? null };
+  };
+  const strip = (x: DemoUser): Profile => { const { password: _p, perms: _q, ...p } = x; return p; };
+  const label = (k: ModuleKey) => MODULES.find((m) => m.key === k)?.label ?? k;
+  const done = async () => { save(); await wait(); };
+
+  const data = demoData({
+    store: () => db, me, done, wait,
+    company: (id) => companyOf(id),
+    people: () => db.users
+  });
+
+  return {
+    ...data,
+    mode: 'demo',
+    async signIn(email, password) {
+      await wait();
+      const x = db.users.find((y) => y.email.toLowerCase() === email.trim().toLowerCase());
+      if (!x || x.password !== password) fail('E-Mail oder Passwort falsch.');
+      db.session = x!.id; save(); listeners.forEach((l) => l(true));
+    },
+    async signOut() { db.session = null; save(); listeners.forEach((l) => l(false)); },
+    async resetPassword() { await wait(); },
+    onAuth(cb) { listeners.add(cb); cb(!!db.session); return () => listeners.delete(cb); },
+    async loadMe() {
+      await wait();
+      const m = me(); if (!m) return null;
+      return { profile: strip(m), company: m.company_id ? view(companyOf(m.company_id)) : null, perms: { ...m.perms } };
+    },
+    async listEmployees(cid) {
+      await wait();
+      if (!isSuper() && me()?.company_id !== cid) fail('Nicht erlaubt.');
+      return db.users.filter((x) => x.company_id === cid).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((x) => ({ ...strip(x), perms: { ...x.perms } }) as Employee);
+    },
+    async createEmployee(input) {
+      if (!isSuper() && !isAdminOf(input.company_id)) fail('Nur Administratoren dürfen Mitarbeiter anlegen.');
+      const c = companyOf(input.company_id);
+      if (used(c.id) >= c.license_count) fail(`Keine freie Lizenz: ${used(c.id)} von ${c.license_count} vergeben.`);
+      const email = input.email.trim().toLowerCase();
+      if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
+      if (input.password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
+      const perms: PermMap = {};
+      input.permissions.filter((p) => c.modules.includes(p.module_key)).forEach((p) => { perms[p.module_key] = { edit: p.can_edit }; });
+      db.users.push({ id: 'u' + ++db.seq, company_id: c.id, role: input.role, full_name: input.full_name.trim(), email, job_title: input.job_title || null, active: true, created_at: nowISO(), password: input.password, perms: input.role === 'admin' ? {} : perms });
+      const nu = db.users[db.users.length - 1], chat = (db.data.channels ?? []).find((x) => x.company_id === c.id && x.kind === 'firma');
+      if (chat) db.data.channel_members.push({ id: 'm' + ++db.seq, company_id: c.id, created_at: nowISO(), channel_id: chat.id, profile_id: nu.id, last_read: nowISO() });
+      log(c.id, `Benutzer angelegt: ${input.full_name.trim()}`);
+      await done();
+    },
+    async updateEmployee(id, patch) {
+      const x = db.users.find((y) => y.id === id) ?? fail('Benutzer nicht gefunden.');
+      if (!isSuper() && !isAdminOf(x.company_id)) fail('Nicht erlaubt.');
+      if (x.role === 'superadmin' && !isSuper()) fail('Nicht erlaubt.');
+      if (patch.role === 'superadmin' && !isSuper()) fail('Nicht erlaubt.');
+      if (x.id === db.session && (patch.active === false || (patch.role && patch.role !== x.role))) fail('Sie können Ihre eigene Rolle nicht ändern oder sich selbst deaktivieren.');
+      if (x.role === 'superadmin' && x.active && (patch.active === false || (patch.role && patch.role !== 'superadmin'))
+        && !db.users.some((y) => y.id !== x.id && y.role === 'superadmin' && y.active)) fail('Mindestens ein aktiver Superadmin muss bestehen bleiben.');
+      if (patch.active && !x.active && x.company_id) { const c = companyOf(x.company_id); if (used(c.id) + 1 > c.license_count) fail(`Keine freie Lizenz: ${used(c.id)} von ${c.license_count} vergeben.`); }
+      if (patch.active !== undefined && patch.active !== x.active) log(x.company_id, `Benutzer ${patch.active ? 'aktiviert' : 'deaktiviert'}: ${x.full_name}`);
+      if (patch.role && patch.role !== x.role) log(x.company_id, `Rolle geändert: ${x.full_name} ist jetzt ${patch.role}`);
+      Object.assign(x, patch);
+      await done();
+    },
+    async setPermission(pid, mod, access, edit) {
+      const x = db.users.find((y) => y.id === pid) ?? fail('Benutzer nicht gefunden.');
+      if (!isSuper() && !isAdminOf(x.company_id)) fail('Nicht erlaubt.');
+      if (!companyOf(x.company_id!).modules.includes(mod)) fail('Dieses Modul ist für die Firma nicht freigeschaltet.');
+      if (access) x.perms[mod] = { edit }; else delete x.perms[mod];
+      log(x.company_id, `Rechte ${x.full_name}: ${label(mod)} ${!access ? 'kein Zugriff' : edit ? 'bearbeiten' : 'sehen'}`);
+      await done();
+    },
+    async setEmployeePassword(pid, password) {
+      const x = db.users.find((y) => y.id === pid) ?? fail('Benutzer nicht gefunden.');
+      if (!isSuper() && !isAdminOf(x.company_id)) fail('Nicht erlaubt.');
+      if (password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
+      x.password = password; log(x.company_id, `Passwort zurückgesetzt: ${x.full_name}`);
+      await done();
+    },
+    async setLicenseCount(cid, n) {
+      if (!isSuper() && !isAdminOf(cid)) fail('Nicht erlaubt.');
+      const c = companyOf(cid);
+      if (n < 1 || n > 500) fail('Bitte 1 bis 500 Lizenzen wählen.');
+      if (n < used(cid)) fail(`Es sind ${used(cid)} Benutzer aktiv. Bitte zuerst Benutzer deaktivieren.`);
+      log(cid, `${c.name}: Lizenzen ${c.license_count} → ${n}`);
+      c.license_count = n; await done();
+    },
+    async listCompanies() { await wait(); if (!isSuper()) fail('Nur Superadmin.'); return db.companies.map(view).sort((a, b) => a.name.localeCompare(b.name)); },
+    async getCompany(id) { await wait(); if (!isSuper() && me()?.company_id !== id) fail('Nicht erlaubt.'); return view(companyOf(id)); },
+    async createCompany(input) {
+      if (!isSuper()) fail('Nur der Superadmin darf Firmen anlegen.');
+      const email = input.admin_email.trim().toLowerCase();
+      if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
+      if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
+      const id = 'c' + ++db.seq;
+      db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: 40, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
+      db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
+      log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);
+      await done();
+    },
+    async updateCompany(id, patch) {
+      if (!isSuper()) fail('Nur Superadmin.');
+      const c = companyOf(id);
+      if (patch.license_count !== undefined && patch.license_count < used(id)) fail(`Es sind ${used(id)} Benutzer aktiv. Bitte zuerst Benutzer deaktivieren.`);
+      if (patch.status && patch.status !== c.status) log(id, `${c.name}: Status ${patch.status}`);
+      if (patch.license_count !== undefined && patch.license_count !== c.license_count) log(id, `${c.name}: Lizenzen ${c.license_count} → ${patch.license_count}`);
+      Object.assign(c, patch); await done();
+    },
+    async setCompanyModule(id, mod, on) {
+      if (!isSuper()) fail('Nur Superadmin.');
+      const c = companyOf(id);
+      c.modules = on ? [...new Set([...c.modules, mod])] : c.modules.filter((m) => m !== mod);
+      if (!on) db.users.filter((x) => x.company_id === id).forEach((x) => { delete x.perms[mod]; });
+      log(id, `${c.name}: Modul ${label(mod)} ${on ? 'freigeschaltet' : 'abgeschaltet'}`);
+      await done();
+    },
+    async listAllUsers() {
+      await wait(); if (!isSuper()) fail('Nur Superadmin.');
+      return db.users.map((x) => ({ ...strip(x), company_name: x.company_id ? companyOf(x.company_id).name : null })).sort((a, b) => a.full_name.localeCompare(b.full_name));
+    },
+    async createSuperadmin(input) {
+      if (!isSuper()) fail('Nur ein Superadmin darf weitere Superadmins anlegen.');
+      const email = input.email.trim().toLowerCase(), full_name = input.full_name.trim();
+      if (!email.includes('@') || full_name.length < 2) fail('Name und E-Mail angeben.');
+      if (input.password.length < 10) fail('Das Passwort für einen Superadmin braucht mindestens 10 Zeichen.');
+      if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
+      db.users.push({ id: 'u' + ++db.seq, company_id: null, role: 'superadmin', full_name, email, job_title: 'Superadmin', active: true, created_at: nowISO(), password: input.password, perms: {} });
+      log(null, `Superadmin angelegt: ${full_name}`);
+      await done();
+    },
+    async changeOwnPassword(current, next) {
+      const x = me() ?? fail('Bitte neu anmelden.');
+      if (current !== null && x.password !== current) fail('Das bisherige Passwort stimmt nicht.');
+      if (next.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
+      if (next === x.password) fail('Das neue Passwort muss sich vom bisherigen unterscheiden.');
+      x.password = next;
+      log(x.company_id, `Passwort geändert: ${x.full_name}`);
+      await done();
+    },
+    onRecovery() { return () => undefined; }, // Demo verschickt keine E-Mails
+    async listAudit(cid) {
+      await wait();
+      if (!isSuper() && !(cid && isAdminOf(cid))) fail('Nicht erlaubt.');
+      return db.audit.filter((a) => !cid || a.company_id === cid).slice(0, 100);
+    }
+  };
+}
+
+/** Für den Demo-Modus: alle Beispieldaten zurücksetzen */
+export function resetDemo() { try { localStorage.removeItem(KEY); } catch { /* egal */ } location.reload(); }
+export const DEMO_ACCOUNTS = [
+  { email: 'inhaber@trick2.ch', label: 'Superadmin', who: 'Trick2 Inhaber' },
+  { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
+  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · alle 11 Module · Teamleiterin Gruppe A' },
+  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A' },
+  { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' }
+];

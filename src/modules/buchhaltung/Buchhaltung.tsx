@@ -1,0 +1,319 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { useMe } from '../../auth/AuthContext';
+import { AppShell } from '../../components/AppShell';
+import { Icon } from '../../components/Icon';
+import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
+import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
+import { backend } from '../../lib/backend';
+import type { CompanySettings, Customer, Invoice, InvoiceLine, Job, Site, StockItem } from '../../lib/data';
+import { openBlob } from '../../lib/files';
+import { chf, dateCH, daysUntil } from '../../lib/format';
+import { useRows } from '../../lib/hooks';
+import { canUse, moduleByKey } from '../../lib/modules';
+import type { ModProps } from '../../pages/ModulePage';
+import { addDays, today } from '../shared';
+import { isOverdue, lineAmount, statusOf, totals, validIban } from './invoice';
+
+export default function Buchhaltung(p: ModProps) {
+  return (
+    <Routes>
+      <Route index element={<List {...p} />} />
+      <Route path="neu/:kind" element={<Editor {...p} />} />
+      <Route path=":id" element={<Editor {...p} />} />
+    </Routes>
+  );
+}
+
+type Kind = 'rechnung' | 'offerte';
+type Filter = 'alle' | 'entwurf' | 'offen' | 'ueberfaellig' | 'bezahlt' | 'angenommen' | 'abgelehnt';
+const KIND_LABEL: Record<Kind, string> = { rechnung: 'Rechnung', offerte: 'Offerte' };
+/** Zahl während der Eingabe als Text behalten (sonst lässt sich «1.5» nicht tippen), gerechnet wird mit Number() */
+const numText = (s: string) => s.replace(/['’\s]/g, '').replace(',', '.') as unknown as number;
+
+function List({ edit }: ModProps) {
+  const nav = useNavigate();
+  const { rows, err } = useRows<Invoice>('invoices', { order: ['date', 'desc'] });
+  const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
+  const [kind, setKind] = useState<Kind>('rechnung');
+  const [filter, setFilter] = useState<Filter>('alle');
+  const [q, setQ] = useState('');
+  const cname = (id: string | null) => customers.rows?.find((c) => c.id === id)?.name ?? '–';
+  const all = rows ?? [];
+  const ofKind = all.filter((i) => i.kind === kind);
+  const year = String(new Date().getFullYear());
+  const invs = all.filter((i) => i.kind === 'rechnung');
+  const open = invs.filter((i) => i.status === 'versendet'), over = open.filter(isOverdue);
+  const sum = (l: Invoice[]) => l.reduce((s, i) => s + totals(i).total, 0);
+  const paidYear = invs.filter((i) => i.status === 'bezahlt' && (i.paid_at ?? i.date).startsWith(year));
+  const drafts = all.filter((i) => i.status === 'entwurf');
+  const match = (i: Invoice) => {
+    if (filter === 'entwurf') return i.status === 'entwurf';
+    if (filter === 'offen') return i.status === 'versendet';
+    if (filter === 'ueberfaellig') return isOverdue(i);
+    return filter === 'alle' || i.status === filter;
+  };
+  const shown = ofKind.filter(match).filter((i) => !q || `${i.number} ${i.title} ${cname(i.customer_id)}`.toLowerCase().includes(q.toLowerCase()));
+  const count = (f: Filter) => ofKind.filter((i) => (f === 'entwurf' ? i.status === 'entwurf' : f === 'offen' ? i.status === 'versendet' : f === 'ueberfaellig' ? isOverdue(i) : i.status === f)).length;
+  const filters: [Filter, string, number?][] = kind === 'rechnung'
+    ? [['alle', 'Alle', ofKind.length], ['entwurf', 'Entwürfe', count('entwurf')], ['offen', 'Offen', count('offen')], ['ueberfaellig', 'Überfällig', count('ueberfaellig')], ['bezahlt', 'Bezahlt', count('bezahlt')]]
+    : [['alle', 'Alle', ofKind.length], ['entwurf', 'Entwürfe', count('entwurf')], ['offen', 'Versendet', count('offen')], ['angenommen', 'Angenommen', count('angenommen')], ['abgelehnt', 'Abgelehnt', count('abgelehnt')]];
+
+  function csv() {
+    const esc = (v: unknown) => { const s = String(v ?? ''); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const head = ['Nummer', 'Art', 'Datum', 'Fällig', 'Kunde', 'Titel', 'Netto', 'MWST', 'Total', 'Status', 'Versendet', 'Bezahlt'];
+    const lines = all.map((i) => { const t = totals(i); return [i.number, KIND_LABEL[i.kind], i.date, i.due_date, cname(i.customer_id), i.title, t.net.toFixed(2), t.vat.toFixed(2), t.total.toFixed(2), statusOf(i)[0], i.sent_at, i.paid_at].map(esc).join(';'); });
+    const blob = new Blob(['﻿' + [head.join(';'), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Trick2-Rechnungen-${today()}.csv`; a.click();
+    toast(`${all.length} Belege exportiert.`);
+  }
+
+  return (
+    <AppShell title="Buchhaltung" back="/" actions={edit && <span className="row"><button className="btn" onClick={() => nav('neu/offerte')}><span className="hide-s">Neue </span>Offerte</button><button className="btn pri" onClick={() => nav('neu/rechnung')}><Icon name="plus" size={18} /><span className="hide-s">Neue Rechnung</span></button></span>}>
+      <div className="kpis">
+        <button className="kpi" onClick={() => { setKind('rechnung'); setFilter('offen'); }}><span className="muted small">Offen ({open.length})</span><b>{chf(sum(open))}</b></button>
+        <button className={'kpi' + (over.length ? ' bad' : '')} onClick={() => { setKind('rechnung'); setFilter('ueberfaellig'); }}><span className="muted small">Überfällig ({over.length})</span><b>{chf(sum(over))}</b></button>
+        <button className={'kpi' + (drafts.length ? ' warnk' : '')} onClick={() => setFilter('entwurf')}><span className="muted small">Entwürfe</span><b>{drafts.length}</b></button>
+        <div className="kpi"><span className="muted small">Bezahlt {year}</span><b>{chf(sum(paidYear))}</b></div>
+      </div>
+      <div className="toolbar">
+        <Tabs label="Art" value={kind} onChange={(k) => { setKind(k); setFilter('alle'); }} items={[['rechnung', 'Rechnungen', invs.length], ['offerte', 'Offerten', all.length - invs.length]]} />
+        <SearchBox id="b-q" value={q} onChange={setQ} placeholder="Nummer, Kunde, Titel" />
+      </div>
+      <Tabs label="Status" value={filter} onChange={setFilter} items={filters} />
+      <ErrorBox msg={err} />
+      {!rows && !err && <Spinner />}
+      {rows && !ofKind.length && <Empty icon={moduleByKey('buchhaltung')!.icon}>Noch keine {kind === 'rechnung' ? 'Rechnungen' : 'Offerten'}.{kind === 'rechnung' && ' Nach jedem erledigten Einsatz mit «Rapport mit Rechnung» entsteht hier automatisch ein Entwurf.'}</Empty>}
+      {ofKind.length > 0 && (
+        <div className="list invs">
+          {shown.map((i) => {
+            const [sl, sc] = statusOf(i);
+            return (
+              <Link key={i.id} to={i.id} className={'li inv' + (isOverdue(i) ? ' over' : '')}>
+                <span className="lmain"><b>{i.number} · {cname(i.customer_id)}</b><span className="muted small">{i.title ?? '–'} · {dateCH(i.date)}{i.due_date && i.status === 'versendet' ? ` · ${i.kind === 'rechnung' ? 'fällig' : 'gültig bis'} ${dateCH(i.due_date)}` : ''}{i.job_id && i.status === 'entwurf' ? ' · aus Rapport' : ''}</span></span>
+                <span className="amt">{chf(totals(i).total)}</span>
+                <span className={'pill ' + sc}>{sl}</span>
+              </Link>
+            );
+          })}
+          {!shown.length && <p className="muted">Keine Belege für diese Auswahl.</p>}
+        </div>
+      )}
+      <section className="card bexio">
+        <div><h3>Export und bexio</h3><p className="muted small">CSV mit allen Belegen für die Treuhand oder den Import in bexio. Eine direkte bexio-Anbindung ist vorbereitet und folgt.</p></div>
+        <button className="btn" onClick={csv} disabled={!all.length}>CSV exportieren</button>
+      </section>
+    </AppShell>
+  );
+}
+
+const blankLine = (): InvoiceLine => ({ text: '', qty: 1, unit: 'Stk.', price: 0 });
+const UNITS = ['Stk.', 'Std.', 'Pauschal', 'Besuch', 'km', 'kg', 'l', 'm', 'm²'];
+
+function Editor({ edit }: ModProps) {
+  const { id, kind: newKind } = useParams();
+  const nav = useNavigate();
+  const me = useMe();
+  const isNew = !id;
+  const one = useRows<Invoice>('invoices', { eq: { id: id ?? '' } }, !isNew);
+  const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
+  const settingsQ = useRows<CompanySettings>('company_settings');
+  const stock = useRows<StockItem>('stock_items', { order: ['name', 'asc'] }, canUse(me, 'lager'));
+  const st = settingsQ.rows?.[0] ?? null;
+  const [f, setF] = useState<Invoice | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [pay, setPay] = useState(false);
+  const [job, setJob] = useState<Job | null>(null);
+  const [site, setSite] = useState<Site | null>(null);
+  const { confirm, dialog } = useConfirm();
+
+  // Formular füllen: bestehender Beleg oder neuer Entwurf
+  useEffect(() => {
+    if (isNew) {
+      if (!settingsQ.rows || f) return;
+      const k = (newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind;
+      setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null });
+    } else if (one.rows?.[0]) setF(one.rows[0]);
+  }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Auftrag und Einsatzort (für den Beleg und den Link zum Auftrag)
+  useEffect(() => {
+    if (!f?.job_id) { setJob(null); setSite(null); return; }
+    void backend.list<Job>('jobs', { eq: { id: f.job_id } }).then(async (j) => {
+      setJob(j[0] ?? null);
+      if (j[0]?.site_id) setSite((await backend.list<Site>('sites', { eq: { id: j[0].site_id } }))[0] ?? null);
+    }).catch(() => undefined);
+  }, [f?.job_id]);
+
+  if (!isNew && one.rows && !one.rows[0]) return <AppShell title="Beleg" back="/m/buchhaltung"><Empty>Beleg nicht gefunden.</Empty></AppShell>;
+  if (!f) return <AppShell title="Beleg" back="/m/buchhaltung"><ErrorBox msg={one.err ?? settingsQ.err} />{!one.err && <Spinner />}</AppShell>;
+  const inv = f;
+  const ro = !edit || inv.status !== 'entwurf';
+  const t = totals(inv);
+  const cust = customers.rows?.find((c) => c.id === inv.customer_id) ?? null;
+  const set = <K extends keyof Invoice>(k: K, v: Invoice[K]) => { setF((o) => ({ ...o!, [k]: v })); setDirty(true); };
+  const setLine = (n: number, patch: Partial<InvoiceLine>) => set('lines', inv.lines.map((l, k) => (k === n ? { ...l, ...patch } : l)));
+  const label = KIND_LABEL[inv.kind];
+
+  function check() {
+    if (!inv.customer_id) return 'Bitte einen Kunden wählen.';
+    if (!inv.lines.length || inv.lines.every((l) => !l.text.trim())) return 'Bitte mindestens eine Position erfassen.';
+    if (inv.lines.some((l) => l.text.trim() && (String(l.qty) === '' || !Number.isFinite(Number(l.qty)) || !Number.isFinite(Number(l.price))))) return 'Bitte Mengen und Preise prüfen.';
+    if (!Number.isFinite(Number(inv.vat_rate)) || Number(inv.vat_rate) < 0 || Number(inv.vat_rate) > 30) return 'Bitte den MWST-Satz prüfen.';
+    if (inv.due_date && inv.due_date < inv.date) return 'Das Fälligkeitsdatum liegt vor dem Belegdatum.';
+    return null;
+  }
+  async function save(extra: Partial<Invoice> = {}, msg?: string) {
+    const e = check(); if (e) { setErr(e); return null; }
+    setErr(null); setBusy(true);
+    try {
+      const row = { kind: inv.kind, title: inv.title?.trim() || null, customer_id: inv.customer_id, job_id: inv.job_id, date: inv.date, due_date: inv.due_date || null, lines: inv.lines.filter((l) => l.text.trim()).map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price) })), vat_rate: Number(inv.vat_rate), notes: inv.notes?.trim() || null, ...extra };
+      let saved: Invoice;
+      if (isNew) {
+        const number = await backend.rpc<string>('next_invoice_number', { k: inv.kind });
+        saved = await backend.insert<Invoice>('invoices', { ...row, number, status: 'entwurf', ...extra });
+        toast(msg ?? `${label} ${number} gespeichert.`);
+        nav(`/m/buchhaltung/${saved.id}`, { replace: true });
+      } else {
+        await backend.update('invoices', inv.id, row);
+        saved = { ...inv, ...row } as Invoice;
+        toast(msg ?? 'Gespeichert.');
+      }
+      setF(saved); setDirty(false);
+      return saved;
+    } catch (x) { setErr((x as Error).message); return null; } finally { setBusy(false); }
+  }
+  async function status(s: Invoice['status'], extra: Partial<Invoice>, msg: string) {
+    let cur: Invoice | null = inv;
+    if (inv.status === 'entwurf' && (dirty || isNew)) { cur = await save({}, 'Gespeichert.'); if (!cur) return; }
+    setBusy(true);
+    try { await backend.update('invoices', cur.id, { status: s, ...extra }); setF({ ...cur, status: s, ...extra }); toast(msg); }
+    catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
+  }
+  async function toInvoice() {
+    setBusy(true);
+    try {
+      const number = await backend.rpc<string>('next_invoice_number', { k: 'rechnung' });
+      const r = await backend.insert<Invoice>('invoices', { kind: 'rechnung', number, title: inv.title, customer_id: inv.customer_id, job_id: inv.job_id, date: today(), due_date: addDays(today(), st?.payment_days ?? 30), status: 'entwurf', lines: inv.lines, vat_rate: inv.vat_rate, notes: null });
+      if (inv.status !== 'angenommen') await backend.update('invoices', inv.id, { status: 'angenommen' });
+      toast(`Rechnung ${number} aus Offerte ${inv.number} erstellt.`);
+      setF(null); nav(`/m/buchhaltung/${r.id}`);
+    } catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
+  }
+  async function del() {
+    if (!(await confirm(`Entwurf ${inv.number} löschen?`))) return;
+    try { await backend.remove('invoices', inv.id); toast('Entwurf gelöscht.'); nav('/m/buchhaltung'); } catch (x) { toast((x as Error).message, true); }
+  }
+  async function pdf(reminder = false) {
+    let cur: Invoice | null = inv;
+    if (isNew || dirty) { if (!edit || inv.status !== 'entwurf') return; cur = await save({}, 'Gespeichert.'); if (!cur) return; }
+    const doc = cur;
+    await openBlob(async () => {
+      const { buildInvoicePdf } = await import('./pdf');
+      return buildInvoicePdf({ inv: doc, customer: cust, site, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder });
+    }, `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
+  }
+  function addMaterial(itemId: string) {
+    const it = stock.rows?.find((s) => s.id === itemId);
+    if (it) set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: it.name, qty: 1, unit: it.unit, price: Number(it.sale_price ?? it.price ?? 0) }]);
+  }
+
+  const [sl, sc] = statusOf(inv);
+  return (
+    <AppShell title={isNew ? `Neue ${label}` : `${label} ${inv.number}`} back="/m/buchhaltung"
+      actions={<button className="btn" onClick={() => void pdf()} disabled={busy}>PDF</button>}>
+      <section className="card">
+        <div className="sechead">
+          <span className="row wrap"><span className={'pill ' + sc}>{sl}</span>
+            {inv.sent_at && <span className="muted small">versendet {dateCH(inv.sent_at)}</span>}
+            {inv.paid_at && <span className="muted small">bezahlt {dateCH(inv.paid_at)}</span>}
+            {isOverdue(inv) && <span className="muted small neg">seit {-daysUntil(inv.due_date)} Tagen fällig</span>}</span>
+          {job && <span className="muted small">Aus Auftrag {canUse(me, 'einsatzplanung') ? <Link to={`/m/einsatzplanung/auftrag/${job.id}`}>«{job.title}» vom {dateCH(job.date)}</Link> : `«${job.title}» vom ${dateCH(job.date)}`}</span>}
+        </div>
+        {inv.status === 'entwurf' && inv.job_id && !isNew && <p className="note small">Automatisch aus dem Rapport erstellt. Bitte prüfen, ergänzen und dann als versendet markieren.</p>}
+        <div className="form">
+          <div className="row2">
+            <div className="fl"><label htmlFor="iv-c">Kunde *</label>
+              <select id="iv-c" value={inv.customer_id ?? ''} disabled={ro} onChange={(e) => set('customer_id', e.target.value || null)}>
+                <option value="">– Kunde wählen –</option>{(customers.rows ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.city ? `, ${c.city}` : ''}</option>)}
+              </select>
+              {cust && <span className="muted small">{[cust.kind !== 'privat' && cust.contact ? `z. H. ${cust.contact}` : null, cust.street, [cust.zip, cust.city].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</span>}</div>
+            <div className="fl"><label htmlFor="iv-t">Titel</label><input id="iv-t" value={inv.title ?? ''} disabled={ro} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Schädlingsmonitoring Januar" /></div>
+          </div>
+          <div className="row3">
+            <div className="fl"><label htmlFor="iv-d">Datum</label><input id="iv-d" type="date" value={inv.date} disabled={ro} onChange={(e) => set('date', e.target.value)} /></div>
+            <div className="fl"><label htmlFor="iv-u">{inv.kind === 'rechnung' ? 'Zahlbar bis' : 'Gültig bis'}</label><input id="iv-u" type="date" value={inv.due_date ?? ''} disabled={ro} onChange={(e) => set('due_date', e.target.value || null)} /></div>
+            <div className="fl"><label htmlFor="iv-v">MWST (%)</label><input id="iv-v" inputMode="decimal" value={String(inv.vat_rate)} disabled={ro} onChange={(e) => set('vat_rate', numText(e.target.value))} /></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Positionen</h2>
+        <div className="lines" role="table" aria-label="Positionen">
+          <div className="lrow lhead" role="row"><span>Beschreibung</span><span>Menge</span><span>Einheit</span><span>Preis</span><span>Betrag</span><span /></div>
+          {inv.lines.map((l, n) => (
+            <div key={n} className="lrow" role="row">
+              <input aria-label={`Position ${n + 1} Beschreibung`} value={l.text} disabled={ro} onChange={(e) => setLine(n, { text: e.target.value })} placeholder="Beschreibung" />
+              <input aria-label={`Position ${n + 1} Menge`} inputMode="decimal" value={String(l.qty)} disabled={ro} onChange={(e) => setLine(n, { qty: numText(e.target.value) })} />
+              <input aria-label={`Position ${n + 1} Einheit`} list="iv-ul" value={l.unit} disabled={ro} onChange={(e) => setLine(n, { unit: e.target.value })} />
+              <input aria-label={`Position ${n + 1} Preis`} inputMode="decimal" value={String(l.price)} disabled={ro} onChange={(e) => setLine(n, { price: numText(e.target.value) })} />
+              <span className="lamt">{chf(lineAmount(l))}</span>
+              {!ro ? <button className="iconbtn" aria-label={`Position ${n + 1} entfernen`} onClick={() => set('lines', inv.lines.filter((_, k) => k !== n))}><Icon d="M6 6l12 12M18 6L6 18" size={16} /></button> : <span />}
+            </div>
+          ))}
+          <datalist id="iv-ul">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+        </div>
+        {!ro && (
+          <div className="row wrap mt">
+            <button className="btn sm" onClick={() => set('lines', [...inv.lines, blankLine()])}><Icon name="plus" size={16} />Position</button>
+            <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Arbeitszeit', qty: 1, unit: 'Std.', price: Number(st?.hourly_rate ?? 120) }])}>+ Arbeitszeit</button>
+            {Number(st?.travel_fee) > 0 && <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st!.travel_fee) }])}>+ Anfahrt</button>}
+            {stock.rows && stock.rows.length > 0 && <select aria-label="Material aus dem Lager" value="" onChange={(e) => addMaterial(e.target.value)} className="sm"><option value="">+ Material aus dem Lager</option>{stock.rows.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sale_price != null ? ` (${chf(Number(s.sale_price))})` : ''}</option>)}</select>}
+          </div>
+        )}
+        <div className="totals">
+          <span>Zwischentotal</span><b>{chf(t.net)}</b>
+          <span>MWST {Number(inv.vat_rate).toLocaleString('de-CH')} %</span><b>{chf(t.vat)}</b>
+          {t.rounding !== 0 && <><span>Rundung</span><b>{chf(t.rounding)}</b></>}
+          <span className="tt">Total</span><b className="tt">{chf(t.total)}</b>
+        </div>
+        <div className="fl mt"><label htmlFor="iv-n">Bemerkung auf dem Beleg</label><textarea id="iv-n" rows={2} value={inv.notes ?? ''} disabled={ro} onChange={(e) => set('notes', e.target.value)} placeholder={inv.kind === 'offerte' ? 'z. B. Preise gültig für 12 Kontrollen pro Jahr' : 'z. B. Leistung gemäss Rapport vom …'} /></div>
+        {inv.kind === 'rechnung' && !validIban(st?.iban) && <p className="warn small">Ohne gültige IBAN in den Einstellungen fehlt der QR-Zahlteil.{me.profile.role === 'admin' && <> <Link to="/einstellungen">Jetzt hinterlegen</Link></>}</p>}
+        <ErrorBox msg={err} />
+      </section>
+
+      {edit && (
+        <div className="actions row wrap">
+          {inv.status === 'entwurf' && <button className="btn" onClick={() => void save()} disabled={busy || (!dirty && !isNew)}>{isNew ? 'Entwurf speichern' : 'Speichern'}</button>}
+          {inv.status === 'entwurf' && <button className="btn pri" onClick={() => void status('versendet', { sent_at: today() }, `${label} als versendet markiert.`)} disabled={busy}>Als versendet markieren</button>}
+          {inv.kind === 'rechnung' && inv.status === 'versendet' && <button className="btn pri" onClick={() => setPay(true)} disabled={busy}>Zahlung erfassen</button>}
+          {isOverdue(inv) && <button className="btn" onClick={() => void pdf(true)} disabled={busy}>Zahlungserinnerung (PDF)</button>}
+          {inv.kind === 'rechnung' && inv.status === 'bezahlt' && <button className="btn" onClick={() => void status('versendet', { paid_at: null }, 'Zahlung zurückgenommen.')} disabled={busy}>Zahlung zurücknehmen</button>}
+          {inv.kind === 'offerte' && inv.status === 'versendet' && <><button className="btn pri" onClick={() => void status('angenommen', {}, 'Offerte angenommen.')} disabled={busy}>Angenommen</button><button className="btn" onClick={() => void status('abgelehnt', {}, 'Offerte abgelehnt.')} disabled={busy}>Abgelehnt</button></>}
+          {inv.kind === 'offerte' && (inv.status === 'angenommen' || inv.status === 'versendet') && <button className="btn" onClick={() => void toInvoice()} disabled={busy}>In Rechnung umwandeln</button>}
+          {inv.status !== 'entwurf' && inv.status !== 'bezahlt' && <button className="btn" onClick={() => void status('entwurf', { sent_at: null }, 'Zurück auf Entwurf.')} disabled={busy}>Wieder bearbeiten</button>}
+          {inv.status === 'entwurf' && !isNew && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
+        </div>
+      )}
+      {pay && <PayDialog inv={inv} total={t.total} onClose={() => setPay(false)} onDone={(d) => { setPay(false); void status('bezahlt', { paid_at: d }, `Zahlung von ${chf(t.total)} erfasst.`); }} />}
+      {dialog}
+    </AppShell>
+  );
+}
+
+function PayDialog({ inv, total, onClose, onDone }: { inv: Invoice; total: number; onClose: () => void; onDone: (date: string) => void }) {
+  const [d, setD] = useState(today());
+  const late = useMemo(() => (inv.due_date && d > inv.due_date ? Math.round((new Date(d).getTime() - new Date(inv.due_date).getTime()) / 864e5) : 0), [d, inv.due_date]);
+  return (
+    <Modal title={`Zahlung ${inv.number}`} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="pay">Als bezahlt markieren</button></>}>
+      <form id="pay" className="form" onSubmit={(e) => { e.preventDefault(); onDone(d); }}>
+        <p>Betrag: <b>{chf(total)}</b></p>
+        <div className="fl narrow"><label htmlFor="py-d">Zahlungseingang am</label><input id="py-d" type="date" value={d} max={today()} onChange={(e) => setD(e.target.value)} required /></div>
+        {late > 0 && <p className="muted small">{late} Tage nach Fälligkeit.</p>}
+      </form>
+    </Modal>
+  );
+}

@@ -1,0 +1,313 @@
+// Beispieldaten der Module für die Demo-Firma «Muster Schädlingsbekämpfung AG» (c1).
+// Alle Firmen, Personen und Adressen sind erfunden.
+import { localISO } from './format';
+import type { Row } from './data';
+
+const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+
+// Grundriss Bäckerei (1200 × 800)
+function floorPlan() {
+  const room = (x: number, y: number, w: number, h: number, name: string, fill = '#fff') =>
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="#1f2937" stroke-width="6"/>` +
+    `<text x="${x + w / 2}" y="${y + h / 2}" font-family="Arial" font-size="24" fill="#6b7280" text-anchor="middle">${name}</text>`;
+  const door = (x: number, y: number, w: number, h: number) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`;
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+<rect width="1200" height="800" fill="#f8fafc"/>
+<g stroke="#e5e7eb" stroke-width="1">${Array.from({ length: 24 }, (_, i) => `<line x1="${i * 50}" y1="0" x2="${i * 50}" y2="800"/>`).join('')}${Array.from({ length: 16 }, (_, i) => `<line x1="0" y1="${i * 50}" x2="1200" y2="${i * 50}"/>`).join('')}</g>
+${room(60, 60, 620, 420, 'Produktion')}${room(680, 60, 260, 220, 'Mehllager')}${room(940, 60, 200, 220, 'Kühlraum', '#eef6ff')}
+${room(680, 280, 460, 200, 'Anlieferung / Rampe')}${room(60, 480, 380, 260, 'Verkauf')}${room(440, 480, 240, 260, 'Büro')}
+${room(680, 480, 220, 260, 'Garderobe')}${room(900, 480, 240, 260, 'Abfall / Entsorgung')}
+${door(300, 474, 70, 12)}${door(674, 150, 12, 60)}${door(800, 274, 80, 12)}${door(934, 140, 12, 60)}${door(520, 474, 60, 12)}${door(740, 474, 70, 12)}${door(1134, 360, 12, 80)}${door(150, 734, 120, 12)}
+<rect x="100" y="110" width="240" height="80" fill="#e5e7eb" stroke="#9ca3af"/><text x="220" y="158" font-family="Arial" font-size="18" fill="#6b7280" text-anchor="middle">Backofen</text>
+<rect x="400" y="110" width="220" height="60" fill="#e5e7eb" stroke="#9ca3af"/><text x="510" y="146" font-family="Arial" font-size="18" fill="#6b7280" text-anchor="middle">Teigmaschine</text>
+<rect x="120" y="300" width="420" height="70" fill="#e5e7eb" stroke="#9ca3af"/><text x="330" y="342" font-family="Arial" font-size="18" fill="#6b7280" text-anchor="middle">Arbeitstisch</text>
+<text x="60" y="790" font-family="Arial" font-size="16" fill="#9ca3af">Bäckerei Frischknecht AG · Erdgeschoss · Massstab 1:100 (Beispiel)</text>
+</svg>`);
+}
+
+// Luftbild-ähnliche Karte eines Areals (1400 × 900)
+function areaMap() {
+  const trees = Array.from({ length: 46 }, (_, i) => {
+    const x = (i * 197) % 1380 + 10, y = i % 2 ? 40 + ((i * 53) % 120) : 760 + ((i * 37) % 120);
+    return `<circle cx="${x}" cy="${y}" r="${16 + (i % 4) * 4}" fill="#4d7c3a" opacity=".85"/>`;
+  }).join('');
+  const b = (x: number, y: number, w: number, h: number, c = '#b8b2a7') => `<rect x="${x + 8}" y="${y + 8}" width="${w}" height="${h}" fill="#000" opacity=".18"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" stroke="#8a8478" stroke-width="2"/>`;
+  const park = Array.from({ length: 14 }, (_, i) => `<line x1="${860 + i * 30}" y1="560" x2="${860 + i * 30}" y2="620" stroke="#fff" stroke-width="2"/>`).join('');
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900">
+<rect width="1400" height="900" fill="#a9c58f"/>
+<path d="M0 230 C300 210 500 260 1400 240 L1400 300 C500 320 300 270 0 290Z" fill="#8f8f8f"/>
+<path d="M0 260 C300 240 500 290 1400 270" stroke="#e8e8e8" stroke-width="3" stroke-dasharray="24 18" fill="none"/>
+<rect x="160" y="330" width="1100" height="380" fill="#c9c6bf"/>
+<path d="M1300 0 C1260 300 1340 600 1290 900" stroke="#6aa6c9" stroke-width="22" fill="none"/>
+${b(220, 380, 420, 240, '#c2b8a8')}${b(700, 380, 260, 140)}${b(1010, 380, 200, 140, '#a9a39a')}
+<rect x="840" y="550" width="420" height="80" fill="#9e9e9e"/>${park}
+${trees}
+<text x="430" y="505" font-family="Arial" font-size="26" fill="#3f3a33" text-anchor="middle">Lagerhalle A</text>
+<text x="830" y="455" font-family="Arial" font-size="22" fill="#3f3a33" text-anchor="middle">Halle B</text>
+<text x="1110" y="455" font-family="Arial" font-size="20" fill="#3f3a33" text-anchor="middle">Büro</text>
+<text x="20" y="885" font-family="Arial" font-size="16" fill="#1f2937">Logistikzentrum Nord AG · Areal (Beispielkarte)</text>
+</svg>`);
+}
+
+const docSvg = (title: string) => svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="380"><rect width="600" height="380" rx="18" fill="#fde8e8"/><rect x="24" y="24" width="552" height="60" rx="8" fill="#e11d48" opacity=".85"/><text x="44" y="64" font-family="Arial" font-size="24" fill="#fff">${title}</text><rect x="44" y="120" width="140" height="180" rx="8" fill="#cbd5e1"/><g fill="#94a3b8">${[130, 170, 210, 250].map((y) => `<rect x="210" y="${y}" width="${300 - y / 3}" height="16" rx="4"/>`).join('')}</g><text x="44" y="350" font-family="Arial" font-size="16" fill="#64748b">Beispieldokument · Demo</text></svg>`);
+
+export function seedModuleData(): { data: Record<string, Row[]>; files: Record<string, string> } {
+  const C = 'c1';
+  const now = new Date();
+  const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const day = (n: number) => { const d = new Date(mon); d.setDate(mon.getDate() + n); return localISO(d); };
+  const today = localISO(now);
+  const ts = (d: string, t = '08:00') => new Date(`${d}T${t}:00`).toISOString();
+  let n = 0;
+  const r = (o: Record<string, unknown>, created = ts(day(-7))): Row => ({ id: 'd' + ++n, company_id: C, created_at: created, ...o });
+
+  const customers = [
+    r({ name: 'Bäckerei Frischknecht AG', kind: 'firma', contact: 'Urs Frischknecht', street: 'Marktgasse 12', zip: '8400', city: 'Winterthur', email: 'info@baeckerei-frischknecht.example', phone: '052 555 01 10', notes: 'Monitoring nach HACCP, 12 Kontrollen pro Jahr' }),
+    r({ name: 'Hotel Seeblick AG', kind: 'firma', contact: 'Claudia Weber', street: 'Seestrasse 88', zip: '8002', city: 'Zürich', email: 'technik@hotel-seeblick.example', phone: '044 555 02 20', notes: null }),
+    r({ name: 'Wohnbaugenossenschaft Lindenhof', kind: 'liegenschaft', contact: 'Peter Graf', street: 'Lindenstrasse 5', zip: '8500', city: 'Frauenfeld', email: 'verwaltung@wbg-lindenhof.example', phone: '052 555 03 30', notes: 'Genossenschaft mit mehreren Liegenschaften' }),
+    r({ name: 'Restaurant Sonne GmbH', kind: 'firma', contact: 'Marco Rossi', street: 'Hauptstrasse 3', zip: '8472', city: 'Seuzach', email: 'kueche@sonne-seuzach.example', phone: '052 555 04 40', notes: null }),
+    r({ name: 'Schulgemeinde Hegi', kind: 'liegenschaft', contact: 'Hauswart Toni Kälin', street: 'Schulweg 1', zip: '8409', city: 'Winterthur', email: 'hauswart@schule-hegi.example', phone: '052 555 05 50', notes: null }),
+    r({ name: 'Logistikzentrum Nord AG', kind: 'firma', contact: 'Sabine Frei', street: 'Industriestrasse 40', zip: '8404', city: 'Winterthur', email: 'facility@lz-nord.example', phone: '052 555 06 60', notes: 'Areal mit Aussenbereich, Kontrollflächen' }),
+    r({ name: 'Immobilien Verwaltung Beispiel AG', kind: 'liegenschaft', contact: 'Sandra Keller, Bewirtschaftung', street: 'Bahnhofplatz 2', zip: '8400', city: 'Winterthur', email: 'bewirtschaftung@ivb.example', phone: '052 555 07 70', notes: 'Rechnungen immer an die Verwaltung, Einsatzort = Liegenschaft' }),
+    r({ name: 'Erika Beispiel', kind: 'privat', contact: null, street: 'Rosenweg 7', zip: '8405', city: 'Winterthur', email: 'erika.beispiel@mail.example', phone: '079 555 08 80', notes: null })
+  ];
+  const [cB, cH, cW, cR, cS, cL, cV, cP] = customers.map((c) => c.id);
+  const sites = [
+    r({ customer_id: cB, name: 'Produktion Marktgasse', street: 'Marktgasse 12', zip: '8400', city: 'Winterthur', contact_name: 'Urs Frischknecht', contact_phone: '079 555 11 10', contact_email: null, notes: 'Eingang Hinterhof, Schlüssel beim Verkauf' }),
+    r({ customer_id: cH, name: 'Hauptgebäude', street: 'Seestrasse 88', zip: '8002', city: 'Zürich', contact_name: 'Claudia Weber', contact_phone: '079 555 22 20', contact_email: 'technik@hotel-seeblick.example', notes: null }),
+    r({ customer_id: cH, name: 'Personalhaus', street: 'Seestrasse 90', zip: '8002', city: 'Zürich', contact_name: 'Hauswart Kurt Brun', contact_phone: '079 555 22 21', contact_email: null, notes: null }),
+    r({ customer_id: cW, name: 'Liegenschaft Lindenstrasse 5–9', street: 'Lindenstrasse 5', zip: '8500', city: 'Frauenfeld', contact_name: 'Peter Graf', contact_phone: '079 555 33 30', contact_email: null, notes: 'Keller und Tiefgarage' }),
+    r({ customer_id: cR, name: 'Restaurant Sonne', street: 'Hauptstrasse 3', zip: '8472', city: 'Seuzach', contact_name: 'Marco Rossi', contact_phone: '079 555 44 40', contact_email: null, notes: 'Nur vor 10 Uhr, danach Küchenbetrieb' }),
+    r({ customer_id: cS, name: 'Schulhaus Hegi', street: 'Schulweg 1', zip: '8409', city: 'Winterthur', contact_name: 'Toni Kälin', contact_phone: '079 555 55 50', contact_email: null, notes: null }),
+    r({ customer_id: cL, name: 'Areal Industriestrasse', street: 'Industriestrasse 40', zip: '8404', city: 'Winterthur', contact_name: 'Sabine Frei', contact_phone: '079 555 66 60', contact_email: 'facility@lz-nord.example', notes: 'Anmeldung beim Empfang Halle B' }),
+    r({ customer_id: cW, name: 'Liegenschaft Bachweg 3', street: 'Bachweg 3', zip: '8500', city: 'Frauenfeld', contact_name: 'Hauswart Ivo Lang', contact_phone: '079 555 33 31', contact_email: null, notes: null }),
+    r({ customer_id: cV, name: 'MFH Schaffhauserstrasse 120', street: 'Schaffhauserstrasse 120', zip: '8400', city: 'Winterthur', contact_name: 'Hauswart Beat Moser', contact_phone: '079 555 77 71', contact_email: null, notes: 'Schlüssel im Schlüsselsafe, Code bei der Verwaltung' }),
+    r({ customer_id: cV, name: 'Überbauung Wiesenpark', street: 'Wiesenstrasse 14', zip: '8406', city: 'Winterthur', contact_name: 'Hauswartung Clean AG', contact_phone: '079 555 77 72', contact_email: null, notes: 'Tiefgarage und Müllraum' }),
+    r({ customer_id: cV, name: 'Geschäftshaus Altstadt', street: 'Steinberggasse 9', zip: '8400', city: 'Winterthur', contact_name: 'Frau Huber (Mieterin EG)', contact_phone: '079 555 77 73', contact_email: null, notes: null }),
+    r({ customer_id: cP, name: 'Wohnadresse', street: 'Rosenweg 7', zip: '8405', city: 'Winterthur', contact_name: 'Erika Beispiel', contact_phone: '079 555 08 80', contact_email: null, notes: null })
+  ];
+  const [sB, sH, sP, sW, sR, sS, sL, , sV1, sV2, , sPr] = sites.map((s) => s.id);
+  const site = (id: string) => sites.find((s) => s.id === id)!;
+  const job = (title: string, cust: string, st: string, who: string, d: number, from: string, to: string, notes: string | null = null) => {
+    const s = site(st);
+    const status = day(d) < today ? 'erledigt' : 'geplant';
+    return r({ title, customer_id: cust, site_id: st, contact_name: s.contact_name, contact_email: s.contact_email, contact_phone: s.contact_phone, assignee_id: who, date: day(d), start_time: from, end_time: to, status, notes, report: status === 'erledigt' ? 'Kontrolle durchgeführt, keine Auffälligkeiten.' : null, billing: cust === cS ? 'ohne' : 'rechnung', done_at: status === 'erledigt' ? ts(day(d), to) : null, created_by: 'e1' });
+  };
+  const jobs = [
+    job('Monitoring-Kontrolle Köderboxen', cB, sB, 'e2', 0, '07:30', '09:00', 'Alle Boxen gemäss Plan kontrollieren'),
+    job('Schabenbekämpfung Küche', cR, sR, 'e2', 0, '09:30', '11:00', 'Gelbehandlung, Küche vorher informieren'),
+    job('Wespennest Dachrinne', cW, sW, 'e3', 0, '10:00', '11:00'),
+    job('Erstinspektion Mäuse', cH, sP, 'e4', 1, '08:00', '10:00'),
+    job('Kontrolle Kontrollflächen Areal', cL, sL, 'e5', 1, '13:00', '15:30', 'T-Rex und Tunnelfallen aussen'),
+    job('Monitoring Schulhaus', cS, sS, 'e3', 2, '07:00', '08:30', 'Vor Schulbeginn fertig'),
+    job('Taubenabwehr Montage', cH, sH, 'e2', 2, '09:00', '12:00', 'Hebebühne reserviert'),
+    job('Nachkontrolle Schaben', cR, sR, 'e2', 3, '08:00', '09:00'),
+    job('Mäusebekämpfung Lagerhalle', cL, sL, 'e4', 3, '10:00', '12:00'),
+    job('Monitoring-Kontrolle Köderboxen', cH, sH, 'e5', 4, '08:00', '10:00'),
+    job('Offertbesichtigung Keller', cW, sW, 'e1', 4, '14:00', '15:00'),
+    job('Monitoring-Kontrolle Köderboxen', cB, sB, 'e2', 7, '07:30', '09:00'),
+    job('Ameisen Spielplatz', cS, sS, 'e3', 8, '13:00', '14:30'),
+    job('Wespennest Balkon', cP, sPr, 'e3', 1, '16:00', '17:00', 'Balkon 2. OG, Zugang über Treppenhaus'),
+    job('Mäuse im Keller', cV, sV1, 'e4', 2, '13:30', '15:00'),
+    job('Schaben Müllraum', cV, sV2, 'e5', 3, '07:30', '08:30')
+  ];
+  // Rapporte der erledigten Einsätze liegen beim Kunden unter «Dokumente»
+  const done = jobs.filter((j) => j.status === 'erledigt');
+  const rapportFiles: Record<string, string> = {};
+  const customer_documents = done.map((j) => {
+    const s = site(j.site_id as string), d = String(j.date).split('-').reverse().join('.');
+    const path = `${C}/shared/demo-rapport-${j.id}.pdf`;
+    rapportFiles[path] = miniPdf(['Muster Schädlingsbekämpfung AG', '', 'ARBEITSRAPPORT', '', `Datum: ${d}, ${String(j.start_time)}–${String(j.end_time)}`,
+      `Einsatzort: ${String(s.street)}, ${String(s.zip)} ${String(s.city)}`, `Auftrag: ${String(j.title)}`, '', 'Ausgeführte Arbeiten:', String(j.report), '', '(Beispiel-Rapport der Demo)']);
+    return r({ customer_id: j.customer_id, site_id: j.site_id, job_id: j.id, kind: 'rapport', title: `Rapport ${String(s.street)} – ${d}`, file_path: path, file_name: `Rapport-${String(j.date)}.pdf`, created_by: j.assignee_id }, j.done_at as string);
+  });
+
+  // Pläne
+  const fp = `${C}/shared/demo-grundriss.svg`, mp = `${C}/shared/demo-areal.svg`;
+  const plans = [
+    r({ customer_id: cB, site_id: sB, name: 'Bäckerei Frischknecht – Erdgeschoss', kind: 'plan', file_path: fp, width: 1200, height: 800 }),
+    r({ customer_id: cL, site_id: sL, name: 'Logistikzentrum Nord – Areal', kind: 'karte', file_path: mp, width: 1400, height: 900 })
+  ];
+  const [pB, pL] = plans.map((p) => p.id);
+  const checked = ts(day(0), '08:10');
+  const it = (plan: string, article: string, code: string, x: number, y: number, lx: number, ly: number, status: string | null = 'ok', note: string | null = null) =>
+    r({ plan_id: plan, article, code, x, y, lx, ly, note, status, checked_at: status ? checked : null });
+  const plan_items = [
+    it(pB, 'kbk', 'KBK001', 80, 90, 30, 70), it(pB, 'kbk', 'KBK002', 660, 90, -150, 60), it(pB, 'kbk', 'KBK003', 80, 450, 40, -60),
+    it(pB, 'kbm', 'KBM001', 700, 90, 50, 90, 'befall', 'Frassspuren, Köder ersetzt'), it(pB, 'kbm', 'KBM002', 920, 250, -60, 60),
+    it(pB, 'tunnel', 'TF001', 965, 90, 20, 70), it(pB, 'trexk', 'TRK001', 1120, 300, -170, 40, 'ok'),
+    it(pB, 'kbg', 'KBG001', 1120, 720, -170, -40, 'defekt', 'Deckel gebrochen, neue Box mitnehmen'), it(pB, 'trexk', 'TRK002', 420, 720, 40, -50, null),
+    it(pL, 'kbg', 'KBG001', 215, 375, -60, -70), it(pL, 'kbg', 'KBG002', 645, 375, 40, -70), it(pL, 'kbg', 'KBG003', 215, 625, -40, 70),
+    it(pL, 'kbg', 'KBG004', 645, 625, 40, 70, 'befall', 'Ratte gesichtet'), it(pL, 'trexg', 'TRG001', 960, 380, 40, -80), it(pL, 'tunnel', 'TF001', 1210, 520, -160, 60)
+  ];
+  const plan_areas = [
+    r({ plan_id: pL, name: 'Kontrollfläche Rampe', color: '#2563EB', points: [[830, 540], [1270, 540], [1270, 640], [830, 640]], note: 'Wöchentlich kontrollieren' }),
+    r({ plan_id: pL, name: 'Bachufer Ost', color: '#c2410c', points: [[1240, 60], [1340, 60], [1360, 860], [1230, 860], [1250, 450]], note: 'Rattenbau-Verdacht, Köder nur in gesicherten Boxen' })
+  ];
+
+  // Zeiterfassung (Marco und Lea)
+  const time_entries: Row[] = [];
+  for (let d = -7; d < 5; d++) {
+    if (d === -2 || d === -1) continue;
+    if (day(d) >= today) break;
+    for (const who of ['e2', 'e3']) {
+      time_entries.push(r({ profile_id: who, date: day(d), start_time: '07:15', end_time: '12:00', break_min: 0, job_id: null, note: null }, ts(day(d), '12:00')));
+      time_entries.push(r({ profile_id: who, date: day(d), start_time: '12:45', end_time: who === 'e2' ? '17:10' : '16:30', break_min: 0, job_id: null, note: null }, ts(day(d), '17:00')));
+    }
+  }
+  // Marco ist seit gut zwei Stunden eingestempelt (nur wenn das noch heute war)
+  const st = new Date(Date.now() - 135 * 60e3); st.setMinutes(st.getMinutes() - (st.getMinutes() % 5));
+  if (localISO(st) === today) {
+    const hhmm = `${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')}`;
+    time_entries.push(r({ profile_id: 'e2', date: today, start_time: hhmm, end_time: null, break_min: 0, job_id: null, note: null }, st.toISOString()));
+  }
+
+  // Lager
+  const stock = (name: string, sku: string, unit: string, qty: number, min_qty: number, location: string, price: number | null) => r({ name, sku, unit, qty, min_qty, location, price, notes: null });
+  const stock_items = [
+    stock('Köderblock 25 ppm, 10 kg', 'KB-25-10', 'Eimer', 6, 4, 'Regal A1', 89),
+    stock('Köderbox klein', 'BOX-K', 'Stk.', 48, 30, 'Regal B1', 7.5),
+    stock('Köderbox mittel', 'BOX-M', 'Stk.', 22, 20, 'Regal B2', 11.9),
+    stock('Köderbox gross', 'BOX-G', 'Stk.', 6, 10, 'Regal B3', 24.5),
+    stock('Tunnelfalle', 'TF-01', 'Stk.', 14, 10, 'Regal B4', 18),
+    stock('T-Rex Schlagfalle klein', 'TR-K', 'Stk.', 35, 20, 'Regal C1', 4.9),
+    stock('T-Rex Schlagfalle gross', 'TR-G', 'Stk.', 8, 12, 'Regal C2', 9.8),
+    stock('Schabengel 30 g', 'SG-30', 'Tube', 17, 10, 'Giftschrank', 24),
+    stock('Wespenschaum 500 ml', 'WS-500', 'Dose', 3, 12, 'Regal D1', 14.5),
+    stock('Nitril-Handschuhe Gr. L', 'HS-L', 'Box', 9, 5, 'Regal E1', 12)
+  ];
+  const stock_moves = [
+    r({ item_id: stock_items[0].id, qty: -1, note: 'Einsatz Bäckerei Frischknecht', job_id: jobs[0].id, profile_id: 'e2' }, ts(day(0), '09:05')),
+    r({ item_id: stock_items[8].id, qty: -2, note: 'Wespennest Lindenhof', job_id: null, profile_id: 'e3' }, ts(day(-3), '11:00')),
+    r({ item_id: stock_items[1].id, qty: 50, note: 'Lieferung', job_id: null, profile_id: 'e1' }, ts(day(-5), '14:00'))
+  ];
+
+  // Fahrzeuge & Maschinen
+  const inDays = (k: number) => { const d = new Date(); d.setDate(d.getDate() + k); return localISO(d); };
+  const vehicles = [
+    r({ plate: 'ZH 555 101', make: 'VW', model: 'Crafter Kastenwagen', driver_id: 'e2', mfk_date: inDays(210), service_date: inDays(45), km: 84250, insurance: 'Flottenpolice 2026', notes: null, doc_path: `${C}/shared/demo-fahrzeugausweis.svg` }),
+    r({ plate: 'ZH 555 102', make: 'Renault', model: 'Kangoo E-Tech', driver_id: 'e3', mfk_date: inDays(24), service_date: inDays(12), km: 31800, insurance: 'Flottenpolice 2026', notes: 'Ladekabel im Kofferraum', doc_path: null }),
+    r({ plate: 'TG 555 103', make: 'Dacia', model: 'Duster 4x4', driver_id: 'e8', mfk_date: inDays(-5), service_date: inDays(80), km: 112400, insurance: 'Flottenpolice 2026', notes: 'Pikettfahrzeug', doc_path: null })
+  ];
+  const machines = [
+    r({ name: 'Kaltvernebler', kind: 'ULV-Gerät', serial: 'KV-2291-A', location: 'Werkstatt', assignee_id: null, service_date: inDays(60), interval_months: 12, notes: null, doc_path: null }),
+    r({ name: 'Rückensprühgerät 15 l', kind: 'Sprühgerät', serial: 'RS-15-0042', location: 'Fahrzeug ZH 555 101', assignee_id: 'e2', service_date: inDays(9), interval_months: 12, notes: 'Dichtungen prüfen', doc_path: null }),
+    r({ name: 'Hebebühne Teleskop', kind: 'Hebebühne', serial: 'HB-T12-77', location: 'Lager', assignee_id: null, service_date: inDays(-12), interval_months: 12, notes: 'Jährliche Prüfung durch Hersteller', doc_path: null }),
+    r({ name: 'Wärmebildkamera', kind: 'Messgerät', serial: 'WK-640-19', location: 'Büro', assignee_id: 'e5', service_date: null, interval_months: null, notes: null, doc_path: null })
+  ];
+  const [v1, v2, v3] = vehicles, [m1, , m3] = machines;
+  const service_logs = [
+    r({ vehicle_id: v1.id, kind: 'service', date: inDays(-320), km: 69800, cost: 680, note: 'Grosser Service, Bremsbeläge vorne' }),
+    r({ vehicle_id: v2.id, kind: 'service', date: inDays(-353), km: 18400, cost: 290, note: null }),
+    r({ vehicle_id: v2.id, kind: 'reparatur', date: inDays(-40), km: 30950, cost: 140, note: 'Winterreifen montiert' }),
+    r({ vehicle_id: v3.id, kind: 'mfk', date: inDays(-735), km: 88100, cost: 75, note: 'Ohne Beanstandung' }),
+    r({ machine_id: m1.id, kind: 'pruefung', date: inDays(-305), km: null, cost: 180, note: 'Düsen ersetzt' }),
+    r({ machine_id: m3.id, kind: 'pruefung', date: inDays(-377), km: null, cost: 420, note: 'Prüfprotokoll beim Hersteller' })
+  ];
+
+  // Mitarbeiterbereich
+  const dk = `${C}/personal/e2/demo-fuehrerausweis.svg`, ds = `${C}/personal/e2/demo-strafregister.svg`, ds3 = `${C}/personal/e3/demo-strafregister.svg`;
+  const documents = [
+    r({ profile_id: 'e2', kind: 'fuehrerausweis', file_path: dk, file_name: 'Fuehrerausweis.jpg', valid_until: null, note: 'Kat. B und BE' }),
+    r({ profile_id: 'e2', kind: 'strafregister', file_path: ds, file_name: 'Strafregisterauszug.pdf', valid_until: inDays(240), note: null }),
+    r({ profile_id: 'e3', kind: 'strafregister', file_path: ds3, file_name: 'Strafregisterauszug.pdf', valid_until: inDays(-20), note: null })
+  ];
+
+  // Nachrichten
+  const users = ['a1', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8'];
+  const chF = r({ kind: 'firma', name: 'Firmenchat', created_by: null });
+  const chA = r({ kind: 'gruppe', name: 'Aussendienst', created_by: 'a1' });
+  const chD = r({ kind: 'direkt', name: null, created_by: 'e1' });
+  const channels = [chF, chA, chD];
+  const ago = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
+  const old = ago(26 * 60);
+  const channel_members = [
+    ...users.map((u) => r({ channel_id: chF.id, profile_id: u, last_read: old })),
+    ...['a1', 'e1', 'e2', 'e3', 'e4', 'e5'].map((u) => r({ channel_id: chA.id, profile_id: u, last_read: old })),
+    ...['e1', 'e2'].map((u) => r({ channel_id: chD.id, profile_id: u, last_read: old }))
+  ];
+  const msg = (ch: string, who: string, body: string, at: string) => r({ channel_id: ch, sender_id: who, body }, at);
+  const messages = [
+    msg(chF.id, 'a1', 'Guten Morgen zusammen! Ab heute läuft die Einsatzplanung über Trick2. Bitte Status der Aufträge direkt in der App melden.', ago(190)),
+    msg(chF.id, 'e7', 'Rechnungen für November sind alle raus.', ago(145)),
+    msg(chA.id, 'e1', 'Marco, bitte heute noch 2 grosse Köderboxen für die Bäckerei mitnehmen, KBG001 ist defekt.', ago(180)),
+    msg(chA.id, 'e2', 'Alles klar, nehme ich mit 👍', ago(173)),
+    msg(chA.id, 'e5', 'Wespenschaum ist fast leer im Lager. Wer bestellt?', ago(155)),
+    msg(chD.id, 'e1', 'Kannst du morgen um 8 die Erstinspektion im Hotel übernehmen falls Daniel ausfällt?', ago(35))
+  ];
+
+  // Buchhaltung
+  const L = (text: string, qty: number, unit: string, price: number) => ({ text, qty, unit, price });
+  const invoices = [
+    r({ kind: 'rechnung', number: 'R-2026-041', title: 'Schädlingsmonitoring Oktober', customer_id: cH, job_id: null, date: day(-30), due_date: day(0), status: 'bezahlt', lines: [L('Monitoring-Kontrolle Hauptgebäude', 1, 'Pauschal', 380), L('Köderbox mittel inkl. Montage', 4, 'Stk.', 32)], vat_rate: 8.1, notes: null, sent_at: day(-30), paid_at: day(-6) }),
+    r({ kind: 'rechnung', number: 'R-2026-042', title: 'Monitoring HACCP November', customer_id: cB, job_id: null, date: day(-8), due_date: day(22), status: 'versendet', lines: [L('Monitoring-Kontrolle gemäss Plan', 1, 'Pauschal', 290), L('Köderblock Nachfüllung', 1.5, 'kg', 28)], vat_rate: 8.1, notes: null, sent_at: day(-8) }),
+    r({ kind: 'rechnung', number: 'R-2026-038', title: 'Wespenbekämpfung', customer_id: cW, job_id: null, date: day(-45), due_date: day(-15), status: 'versendet', lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 220)], vat_rate: 8.1, notes: null, sent_at: day(-45) }),
+    r({ kind: 'offerte', number: 'O-2026-017', title: 'Schädlingsmonitoring Areal 2027', customer_id: cL, job_id: null, date: day(-2), due_date: day(28), status: 'entwurf', lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], vat_rate: 8.1, notes: 'Gültig 30 Tage' })
+  ];
+  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1 })];
+
+  // Personalplanung: Sandra Meier leitet Gruppe A, Lea Brunner Gruppe B
+  const brk = (start: string, minutes: number) => ({ start, minutes });
+  const shift_types = [
+    r({ name: 'Frühschicht', code: 'F', start_time: '06:00', end_time: '14:30', color: '#2563EB', breaks: [brk('10:00', 30)] }),
+    r({ name: 'Spätschicht', code: 'S', start_time: '13:30', end_time: '22:00', color: '#F59E0B', breaks: [brk('18:00', 30)] }),
+    r({ name: 'Nachtschicht', code: 'N', start_time: '22:00', end_time: '06:00', color: '#12294A', breaks: [brk('02:00', 30)] }),
+    r({ name: 'Tagdienst', code: 'T', start_time: '07:30', end_time: '17:00', color: '#16A34A', breaks: [brk('09:30', 15), brk('12:00', 45)] })
+  ];
+  const [tF, tS, tN, tT] = shift_types;
+  const shift_groups = [
+    r({ name: 'Gruppe A', color: '#2563EB', leader_id: 'e1' }),
+    r({ name: 'Gruppe B', color: '#F59E0B', leader_id: 'e3' })
+  ];
+  const [gA, gB] = shift_groups.map((g) => g.id);
+  const shift_group_members = [
+    ...['e2', 'e4', 'e5'].map((p) => r({ group_id: gA, profile_id: p })),
+    ...['e3', 'e6', 'e7'].map((p) => r({ group_id: gB, profile_id: p }))
+  ];
+  const sh = (p: string, d: number, t: Row | null, by: string, extra: Record<string, unknown> = {}) =>
+    r({ profile_id: p, type_id: t?.id ?? null, date: day(d), start_time: t?.start_time, end_time: t?.end_time, label: null, note: null, breaks: t?.breaks ?? [], created_by: by, ...extra });
+  const shifts = [
+    // diese Woche (Mo–Fr) und nächste Woche mit Wechsel Früh/Spät
+    ...[0, 1, 2, 3, 4].flatMap((d) => [sh('e2', d, tF, 'e1'), sh('e4', d, tF, 'e1'), sh('e5', d, tS, 'e1'), sh('e3', d, tT, 'e3')]),
+    ...[7, 8, 9, 10, 11].flatMap((d) => [sh('e2', d, tS, 'e1'), sh('e4', d, tS, 'e1'), sh('e5', d, tF, 'e1'), sh('e3', d, tT, 'e3')]),
+    ...[0, 1, 2, 3, 7, 8, 9, 10].map((d) => sh('e6', d, tT, 'e3', { note: d === 0 || d === 7 ? 'Freitag Berufsschule' : null })),
+    ...[0, 1, 2, 7, 8, 9].map((d) => sh('e7', d, tT, 'e3')),
+    sh('e4', 5, tN, 'e1', { note: 'Wochenend-Pikett Logistikzentrum' }),
+    sh('e3', 5, null, 'e3', { start_time: '08:00', end_time: '12:00', label: 'Pikett', breaks: [] })
+  ];
+
+  return {
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts },
+    files: {
+      ...rapportFiles,
+      [fp]: floorPlan(), [mp]: areaMap(),
+      [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
+      [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')
+    }
+  };
+}
+
+/** Kleines, gültiges PDF (eine Seite, Helvetica) für Beispiel-Rapporte */
+function miniPdf(lines: string[]) {
+  const esc = (t: string) => Array.from(t).map((ch) => {
+    const c = ch.charCodeAt(0);
+    if (ch === '(' || ch === ')' || ch === '\\') return '\\' + ch;
+    if (ch === '–') return '-';
+    return c > 126 ? (c < 256 ? '\\' + c.toString(8).padStart(3, '0') : '?') : ch;
+  }).join('');
+  const text = lines.map((l, i) => `BT /F1 ${i === 2 ? 16 : 11} Tf 56 ${780 - i * 18} Td (${esc(l)}) Tj ET`).join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`
+  ];
+  let out = '%PDF-1.4\n';
+  const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return 'data:application/pdf;base64,' + btoa(out);
+}

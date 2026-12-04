@@ -1,0 +1,206 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ErrorBox, Modal } from '../../components/ui';
+import { backend } from '../../lib/backend';
+import type { CompanySettings, Customer, Job, Site } from '../../lib/data';
+import { useRows } from '../../lib/hooks';
+import type { Employee } from '../../lib/types';
+import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
+import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, toMin, today } from '../shared';
+import { addr } from '../../components/kit';
+
+export interface JobDraft { customer_id?: string; assignee_id?: string; date?: string; start_time?: string }
+const OWN = '__own', NEW = '__new';
+
+/**
+ * Neuer Auftrag / Auftrag bearbeiten.
+ * Rechnungsnehmer suchen oder direkt neu erfassen (wird beim Speichern als Kunde abgelegt, ohne Doppel),
+ * Einsatzort wählen oder neu anlegen, Abrechnung mit oder ohne Rechnung.
+ */
+export function JobDialog({ initial, draft, customers, sites, people, jobs, onClose, onSaved, onData }: {
+  initial?: Job; draft?: JobDraft; customers: Customer[]; sites: Site[]; people: Employee[]; jobs: Job[];
+  onClose: () => void; onSaved: (j: Job, note?: string) => void; onData: () => void;
+}) {
+  const settings = useRows<CompanySettings>('company_settings');
+  const [f, setF] = useState(() => ({
+    title: initial?.title ?? '', contact_name: initial?.contact_name ?? '', contact_email: initial?.contact_email ?? '', contact_phone: initial?.contact_phone ?? '',
+    assignee_id: initial?.assignee_id ?? draft?.assignee_id ?? '', date: initial?.date ?? draft?.date ?? today(),
+    start_time: initial?.start_time ?? draft?.start_time ?? '08:00', end_time: initial?.end_time ?? '', notes: initial?.notes ?? ''
+  }));
+  const [custId, setCustId] = useState(initial?.customer_id ?? draft?.customer_id ?? '');
+  const [newC, setNewC] = useState<CustomerDraft | null>(null);
+  const [q, setQ] = useState('');
+  const [siteSel, setSiteSel] = useState(initial?.site_id ?? '');
+  const [newS, setNewS] = useState<SiteDraft>(blankSite());
+  const [billing, setBilling] = useState<'' | 'rechnung' | 'ohne'>(initial?.billing ?? '');
+  const [force, setForce] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const qRef = useRef<HTMLInputElement>(null);
+
+  const cust = customers.find((c) => c.id === custId);
+  const kind = newC?.kind ?? cust?.kind ?? 'firma';
+  const custSites = useMemo(() => sites.filter((s) => s.customer_id === custId).sort((a, b) => a.name.localeCompare(b.name)), [sites, custId]);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((o) => ({ ...o, [k]: e.target.value }));
+  const defBilling = settings.rows?.[0]?.report_invoice === false ? 'ohne' : 'rechnung';
+  const bill = billing || defBilling;
+
+  // Treffer beim Suchen (Name, Ort, Ansprechperson)
+  const matches = useMemo(() => {
+    const n = norm(q);
+    if (!n) return [];
+    return customers.filter((c) => norm(`${c.name} ${c.city ?? ''} ${c.contact ?? ''} ${c.street ?? ''}`).includes(n)).slice(0, 6);
+  }, [q, customers]);
+  const similar = useMemo(() => (newC && newC.name.trim().length >= 3 && !force ? similarCustomers(customers, newC) : []), [newC, customers, force]);
+
+  // Kontaktperson vor Ort aus dem Einsatzort übernehmen
+  function chooseSite(v: string, c = cust, draftC = newC) {
+    setSiteSel(v);
+    const s = sites.find((x) => x.id === v);
+    if (s) setF((o) => ({ ...o, contact_name: s.contact_name ?? '', contact_phone: s.contact_phone ?? '', contact_email: s.contact_email ?? '' }));
+    else if (v === OWN) {
+      const src = draftC ?? c;
+      if (src) setF((o) => ({ ...o, contact_name: src.kind === 'privat' ? src.name : src.contact ?? '', contact_phone: src.phone ?? '', contact_email: src.email ?? '' }));
+    } else if (v === NEW) setF((o) => ({ ...o, contact_name: '', contact_phone: '', contact_email: '' }));
+  }
+  function pickCustomer(c: Customer) {
+    setCustId(c.id); setNewC(null); setQ(''); setForce(false);
+    const list = sites.filter((s) => s.customer_id === c.id);
+    chooseSite(list.length === 1 ? list[0].id : list.length ? '' : c.kind === 'liegenschaft' ? NEW : OWN, c, null);
+  }
+  function startNew(name: string) {
+    const d = blankCustomer(name.trim(), 'firma');
+    setNewC(d); setCustId(''); setQ(''); setForce(false); chooseSite(OWN, undefined, d);
+  }
+  // Kundenart gewechselt: Liegenschaftskunden haben immer eine eigene Liegenschaft als Einsatzort
+  useEffect(() => { if (newC?.kind === 'liegenschaft' && siteSel === OWN) setSiteSel(NEW); }, [newC?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ende: standardmässig 1 Stunde nach Beginn
+  const end = f.end_time || (() => { const m = toMin(f.start_time) + 60; return `${String(Math.min(23, Math.floor(m / 60))).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; })();
+  const clash = f.assignee_id && jobs.filter((j) => j.id !== initial?.id && j.assignee_id === f.assignee_id && j.date === f.date && j.status !== 'abgesagt'
+    && toMin(j.start_time) < toMin(end) && toMin(f.start_time) < toMin(j.end_time));
+
+  async function save() {
+    setErr(null);
+    if (toMin(end) <= toMin(f.start_time)) { setErr('Das Ende muss nach dem Beginn liegen.'); return; }
+    if (newC && !newC.name.trim()) { setErr('Bitte den Namen des neuen Kunden eingeben.'); return; }
+    if (newC && similar.length && !force) { setErr('Bitte oben wählen: bestehenden Kunden verwenden oder trotzdem neu anlegen.'); return; }
+    if (siteSel === NEW && !newS.street.trim()) { setErr('Bitte die Strasse des Einsatzorts eingeben.'); return; }
+    setBusy(true);
+    try {
+      // 1. Kunde: bestehend, oder neu in die Kundendatenbank (nie doppelt)
+      let c: Customer | undefined = cust;
+      let note = '';
+      if (newC) {
+        const found = await findExisting(newC);
+        if (found.exact) { c = found.exact; note = `«${c.name}» gab es schon, der bestehende Kunde wird verwendet.`; }
+        else { c = await backend.insert<Customer>('customers', customerRow(newC)); note = `${CUSTOMER_KIND[c.kind]} «${c.name}» in der Kundendatenbank gespeichert.`; }
+      }
+      // 2. Einsatzort: bestehend, Kundenadresse oder neu (gleiche Adresse wird wiederverwendet)
+      let siteId: string | null = siteSel && siteSel !== OWN && siteSel !== NEW ? siteSel : null;
+      if (c && (siteSel === OWN || siteSel === NEW)) {
+        const src: SiteDraft = siteSel === OWN
+          ? { ...blankSite(), name: c.kind === 'privat' ? 'Wohnadresse' : 'Hauptadresse', street: c.street ?? '', zip: c.zip ?? '', city: c.city ?? '', contact_name: f.contact_name, contact_phone: f.contact_phone, contact_email: f.contact_email }
+          : { ...newS, contact_name: f.contact_name, contact_phone: f.contact_phone, contact_email: f.contact_email };
+        if (src.street.trim()) {
+          const exist = (await backend.list<Site>('sites', { eq: { customer_id: c.id } })).find((s) => sameAddress(s, src));
+          siteId = exist?.id ?? (await backend.insert<Site>('sites', { ...siteRow(src), customer_id: c.id })).id;
+        }
+      }
+      if (newC || siteSel === OWN || siteSel === NEW) onData();
+      // 3. Auftrag
+      const row = clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: f.assignee_id || null, billing: bill });
+      if (initial) { await backend.update('jobs', initial.id, row); onSaved({ ...initial, ...row } as Job, note); }
+      else onSaved(await backend.insert<Job>('jobs', row), note);
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  }
+
+  return (
+    <Modal title={initial ? 'Auftrag bearbeiten' : 'Neuer Auftrag'} onClose={onClose} wide
+      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="job" disabled={busy}>{initial ? 'Speichern' : 'Auftrag erfassen'}</button></>}>
+      <form id="job" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }} autoComplete="off">
+        <div className="fl"><label htmlFor="j-t">Arbeit / Auftrag *</label><input id="j-t" required value={f.title} onChange={set('title')} placeholder="z. B. Monitoring-Kontrolle, Wespennest entfernen" list="j-tl" />
+          <datalist id="j-tl">{['Monitoring-Kontrolle Köderboxen', 'Erstinspektion', 'Nachkontrolle', 'Wespennest entfernen', 'Mäusebekämpfung', 'Rattenbekämpfung', 'Schabenbekämpfung', 'Taubenabwehr Montage', 'Kontrollgang'].map((t) => <option key={t} value={t} />)}</datalist></div>
+
+        {/* ---------- Rechnungsnehmer ---------- */}
+        {cust ? (
+          <div className="fl"><span className="flab">Rechnungsnehmer</span>
+            <div className="ccard">
+              <span className="lmain"><b>{cust.name}</b><span className="muted small">{CUSTOMER_KIND[cust.kind] ?? ''}{addr(cust) ? ` · ${addr(cust)}` : ''}</span></span>
+              <button type="button" className="btn sm" onClick={() => { setCustId(''); setSiteSel(''); setTimeout(() => qRef.current?.focus(), 0); }}>Ändern</button>
+            </div>
+          </div>
+        ) : newC ? (
+          <fieldset className="box newc"><legend>Neuer Kunde (wird in der Kundendatenbank gespeichert)</legend>
+            <CustomerFields f={newC} set={(p) => { setNewC((o) => ({ ...o!, ...p })); if ('name' in p || 'phone' in p || 'email' in p) setForce(false); }} idp="jc" notes={false} />
+            <DupHint similar={similar} onUse={pickCustomer} onForce={() => setForce(true)} />
+            <button type="button" className="linkbtn small" onClick={() => { setNewC(null); setSiteSel(''); }}>Doch bestehenden Kunden suchen</button>
+          </fieldset>
+        ) : (
+          <div className="fl"><label htmlFor="j-cq">Rechnungsnehmer</label>
+            <input id="j-cq" ref={qRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kunde suchen: Name, Ort, Ansprechperson" role="combobox" aria-expanded={!!q} aria-controls="j-cl"
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (matches[0]) pickCustomer(matches[0]); else if (q.trim()) startNew(q); } }} />
+            {q.trim() && (
+              <div className="cpick" id="j-cl" role="listbox">
+                {matches.map((c) => (
+                  <button type="button" role="option" aria-selected="false" key={c.id} onClick={() => pickCustomer(c)}>
+                    <b>{c.name}</b><span className="muted small">{CUSTOMER_KIND[c.kind] ?? ''}{addr(c) ? ` · ${addr(c)}` : ''}</span>
+                  </button>
+                ))}
+                <button type="button" role="option" aria-selected="false" className="new" onClick={() => startNew(q)}>+ Neuer Kunde «{q.trim()}»</button>
+              </div>
+            )}
+            {!q.trim() && <button type="button" className="linkbtn small" onClick={() => startNew('')}>+ Neuen Kunden erfassen</button>}
+          </div>
+        )}
+
+        {/* ---------- Einsatzort ---------- */}
+        {(cust || newC) && (
+          <div className="fl"><label htmlFor="j-s">{kind === 'liegenschaft' ? 'Liegenschaft (Einsatzort)' : 'Einsatzort'}</label>
+            <select id="j-s" value={siteSel} onChange={(e) => chooseSite(e.target.value)}>
+              {cust && custSites.length > 0 && <option value="">– Einsatzort wählen –</option>}
+              {custSites.map((s) => <option key={s.id} value={s.id}>{s.name}{addr(s) && addr(s) !== s.name ? ` – ${addr(s)}` : ''}</option>)}
+              {kind !== 'liegenschaft' && !custSites.some((s) => sameAddress(s, newC ?? cust ?? {})) && <option value={OWN}>An der Kundenadresse{addr(newC ?? cust) ? ` (${addr(newC ?? cust)})` : ''}</option>}
+              <option value={NEW}>{kind === 'liegenschaft' ? '+ Neue Liegenschaft' : '+ Anderer / neuer Einsatzort'}</option>
+            </select>
+            {kind === 'liegenschaft' && cust && <span className="muted small">Die Verwaltung bleibt Rechnungsnehmer. Neue Liegenschaften werden ihr zugeordnet.</span>}
+          </div>
+        )}
+        {(cust || newC) && siteSel === NEW && (
+          <fieldset className="box"><legend>{kind === 'liegenschaft' ? 'Neue Liegenschaft' : 'Neuer Einsatzort'}</legend>
+            <SiteFields f={newS} set={(p) => setNewS((o) => ({ ...o, ...p }))} idp="js" liegenschaft={kind === 'liegenschaft'} contact={false} />
+          </fieldset>
+        )}
+
+        <fieldset className="box"><legend>Kontaktperson vor Ort</legend>
+          <div className="row2">
+            <div className="fl"><label htmlFor="j-cn">Name</label><input id="j-cn" value={f.contact_name} onChange={set('contact_name')} /></div>
+            <div className="fl"><label htmlFor="j-cp">Telefon</label><input id="j-cp" type="tel" value={f.contact_phone} onChange={set('contact_phone')} /></div>
+          </div>
+          <div className="fl"><label htmlFor="j-ce">E-Mail</label><input id="j-ce" type="email" value={f.contact_email} onChange={set('contact_email')} /></div>
+        </fieldset>
+
+        <div className="row2">
+          <div className="fl"><label htmlFor="j-a">Mitarbeiter/in</label>
+            <select id="j-a" value={f.assignee_id} onChange={set('assignee_id')}><option value="">– noch nicht zugeteilt –</option>{people.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.job_title ? ` (${p.job_title})` : ''}</option>)}</select></div>
+          <div className="fl"><label htmlFor="j-d">Datum *</label><input id="j-d" type="date" required value={f.date} onChange={set('date')} /><span className="muted small">{f.date && dayLabel(f.date, true)}</span></div>
+        </div>
+        <div className="row2">
+          <div className="fl"><label htmlFor="j-f">Von *</label><input id="j-f" type="time" required step={900} value={f.start_time} onChange={set('start_time')} /></div>
+          <div className="fl"><label htmlFor="j-u">Bis *</label><input id="j-u" type="time" required step={900} value={end} onChange={set('end_time')} /></div>
+        </div>
+        {clash && clash.length > 0 && <p className="warn">Achtung: {people.find((p) => p.id === f.assignee_id)?.full_name} hat zur selben Zeit schon «{clash[0].title}» ({clash[0].start_time}–{clash[0].end_time}).</p>}
+
+        <div className="fl"><span className="flab" id="j-bl">Nach dem Einsatz</span>
+          <div className="seg" role="radiogroup" aria-labelledby="j-bl">
+            <button type="button" role="radio" aria-checked={bill === 'rechnung'} className={bill === 'rechnung' ? 'on' : ''} onClick={() => setBilling('rechnung')}>Rapport mit Rechnung</button>
+            <button type="button" role="radio" aria-checked={bill === 'ohne'} className={bill === 'ohne' ? 'on' : ''} onClick={() => setBilling('ohne')}>Rapport ohne Rechnung</button>
+          </div>
+          <span className="muted small">{bill === 'rechnung' ? 'Nach «Erledigt» entsteht automatisch ein Rechnungsentwurf in der Buchhaltung.' : 'Nur der Rapport wird beim Kunden abgelegt (z. B. Abo, Garantie).'}{!billing && !initial ? ' Standard aus den Firmeneinstellungen.' : ''}</span>
+        </div>
+
+        <div className="fl"><label htmlFor="j-n">Bemerkung für den Einsatz</label><textarea id="j-n" rows={3} value={f.notes} onChange={set('notes')} placeholder="Zugang, Material, Besonderes" /></div>
+        <ErrorBox msg={err} />
+      </form>
+    </Modal>
+  );
+}

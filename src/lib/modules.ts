@@ -1,0 +1,31 @@
+import type { Me, ModuleKey } from './types';
+
+export interface ModuleDef { key: ModuleKey; label: string; short: string; icon: string; desc: string }
+
+// Reihenfolge = Reihenfolge der Kacheln. Icons: 24×24, Strich.
+export const MODULES: ModuleDef[] = [
+  { key: 'einsatzplanung', label: 'Einsatzplanung', short: 'Einsatz­planung', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', desc: 'Routenplaner, Termine und neue Aufträge' },
+  { key: 'monitoring', label: 'Monitoringpläne & Karten', short: 'Monitoring', icon: 'M3 6h11v14H3zM3 12.5h6V20M18 3.2a2.6 2.6 0 0 1 2.6 2.6c0 2.1-2.6 4.6-2.6 4.6s-2.6-2.5-2.6-4.6A2.6 2.6 0 0 1 18 3.2z', desc: 'Gebäudepläne mit Fallen, Karten mit Kontrollflächen' },
+  { key: 'kunden', label: 'Kunden', short: 'Kunden', icon: 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', desc: 'Rechnungsnehmer, Einsatzorte, Kontakte' },
+  { key: 'zeiterfassung', label: 'Zeiterfassung', short: 'Zeit­erfassung', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', desc: 'Stempeln und Wochenübersicht' },
+  { key: 'personalplanung', label: 'Personalplanung', short: 'Personal­planung', icon: 'M3 4h18v16H3zM3 9h18M3 14.5h18M9 4v16M15 4v16', desc: 'Gruppen, Schichten und Pausen planen' },
+  { key: 'lager', label: 'Lagerverwaltung', short: 'Lager', icon: 'M3 8l9-5 9 5v10l-9 5-9-5zM3 8l9 5 9-5M12 13v10', desc: 'Bestände, Mindestmengen, Buchungen' },
+  { key: 'fahrzeuge', label: 'Fahrzeugverwaltung', short: 'Fahrzeuge', icon: 'M3 16V9l3-4h9l4 4h2v7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4', desc: 'Flotte, MFK, Fahrzeugausweise' },
+  { key: 'maschinen', label: 'Maschinenverwaltung', short: 'Maschinen', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12h2M3 12h2M12 3v2M12 19v2', desc: 'Geräte, Standorte, Wartung' },
+  { key: 'nachrichten', label: 'Interne Nachrichten', short: 'Nachrichten', icon: 'M21 12a8 8 0 0 1-12 7l-6 2 2-6A8 8 0 1 1 21 12', desc: 'Direktnachrichten, Gruppen, Firmenchat' },
+  { key: 'mitarbeiterbereich', label: 'Mitarbeiterbereich', short: 'Meine Dokumente', icon: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6', desc: 'Ausweise, Auszüge und Verträge hochladen' },
+  { key: 'buchhaltung', label: 'Buchhaltung', short: 'Buchhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', desc: 'Offerten, Rechnungen, Schnittstellen zu bexio & Co.' }
+];
+export const moduleByKey = (k: string) => MODULES.find((m) => m.key === k);
+export const ICON_SETTINGS = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
+export const ICON_ADMIN = 'M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6zM9 12l2.2 2.2L15.5 10';
+
+/** Darf der Benutzer das Modul sehen (bzw. bearbeiten)? Admin: alle gebuchten Module. */
+export function canUse(me: Me | null, key: ModuleKey, needEdit = false): boolean {
+  if (!me || !me.company) return false;
+  if (!me.company.modules.includes(key)) return false;
+  if (me.profile.role === 'admin') return true;
+  const p = me.perms[key];
+  return !!p && (!needEdit || p.edit);
+}
+export const visibleModules = (me: Me | null) => MODULES.filter((m) => canUse(me, m.key));
