@@ -83,5 +83,18 @@ await as(T1, `select complete_job('${J2}', 'ok', '10:00', '11:00', null, null)`)
 const l2 = (await db.query(`select lines->0 as l from invoices where job_id='${J2}'`)).rows[0].l;
 ok(Number(l2.qty) === 1 && !/Mitarbeitende/.test(l2.text), 'Allein 1 Std.: 1 Std. auf der Rechnung');
 
+// Login löschen (z. B. im Supabase-Dashboard): Person verschwindet aus den Teams, Aufträge bleiben bearbeitbar
+const J3 = id('73');
+await db.exec(`insert into jobs(id,company_id,title,date,start_time,end_time,assignee_id,team_ids) values ('${J3}','${C1}','Zu dritt','2026-12-09','08:00','09:00','${T1}',array['${T2}','${T3}']::uuid[])`);
+await db.exec(`delete from auth.users where id='${T3}'`);
+r = await team(J3);
+ok(r.assignee_id === T1 && r.team_ids.join() === T2, 'Login einer weiteren Person gelöscht: sie verschwindet aus dem Team');
+await db.exec(`delete from auth.users where id='${T1}'`);
+r = await team(J3);
+ok(r.assignee_id === T2 && r.team_ids.length === 0, 'Login der verantwortlichen Person gelöscht: die nächste Person übernimmt');
+ok((await rows(T2, `update jobs set status='unterwegs' where id='${J3}' returning id`)).length === 1, 'Danach meldet Lea den Status wie gewohnt');
+await db.exec(`alter table jobs disable trigger jobs_team_norm; update jobs set team_ids = array['${id('99')}']::uuid[] where id='${J3}'; alter table jobs enable trigger jobs_team_norm;`);
+ok((await rows(T2, `update jobs set status='geplant' where id='${J3}' returning team_ids`))[0]?.team_ids.length === 0, 'Unbekannte Person im Team wird beim nächsten Speichern entfernt');
+
 console.log(fails ? `\n${fails} Fehler` : '\nAlle Regeln für mehrere Mitarbeitende bestanden.');
 process.exit(fails ? 1 : 0);

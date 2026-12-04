@@ -53,7 +53,7 @@ function Planner({ edit }: ModProps) {
   const nav = useNavigate();
   const narrow = useNarrow();
   const [sp, setSp] = useSearchParams();
-  const { people, active, name } = usePeople();
+  const { people, active, name, byId } = usePeople();
   const [view, setView] = useState<'dispo' | 'meine'>(edit ? 'dispo' : 'meine');
   const [mode, setMode] = useState<'woche' | 'tag'>(narrow ? 'tag' : 'woche');
   const [day, setDay] = useState(today());
@@ -102,8 +102,8 @@ function Planner({ edit }: ModProps) {
   const routePeople: RoutePerson[] = rows.map((r) => ({ id: r.id, label: r.label, color: colorOf(r.id) }));
 
   const names = (ids: string[]) => ids.map((x) => firstName(name(x))).join(', ');
-  /** «mit Lea, Daniel»: die anderen Mitarbeitenden eines Auftrags, von dieser Zeile aus gesehen */
-  const withText = (j: Job, rowId: string) => { const o = crewOf(j).filter((x) => x !== rowId); return rowId && o.length ? `mit ${names(o)}` : ''; };
+  /** «mit Lea, Daniel»: die anderen Mitarbeitenden eines Auftrags, von dieser Zeile aus gesehen (erst wenn die Namen geladen sind) */
+  const withText = (j: Job, rowId: string) => { const o = crewOf(j).filter((x) => x !== rowId && byId.has(x)); return rowId && o.length ? `mit ${names(o)}` : ''; };
   /**
    * Einteilung nach dem Ziehen: Die Person, aus deren Zeile der Auftrag gezogen wird, wird durch die Zielperson ersetzt.
    * Die übrigen Mitarbeitenden bleiben. Ist die Zielperson schon dabei, fällt nur die bisherige weg.

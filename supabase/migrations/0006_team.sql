@@ -14,15 +14,16 @@ alter table public.jobs drop constraint if exists jobs_team_size;
 alter table public.jobs add constraint jobs_team_size check (cardinality(team_ids) <= 20);
 create index if not exists jobs_team_idx on public.jobs using gin (team_ids);
 
--- Aufräumen: ohne Doppelte, verantwortliche Person nicht nochmals in der Liste,
--- ohne verantwortliche Person wird die erste weitere Person verantwortlich.
+-- Aufräumen: ohne Doppelte und ohne gelöschte Personen, verantwortliche Person nicht nochmals
+-- in der Liste, ohne verantwortliche Person wird die erste weitere Person verantwortlich.
 -- Alle müssen zur Firma des Auftrags gehören.
 create or replace function public.jobs_team_norm() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   new.team_ids := coalesce(array(
     select x from unnest(coalesce(new.team_ids, '{}')) with ordinality u(x, n)
-    where x is not null group by x order by min(n)), '{}');
+    where x is not null and exists (select 1 from profiles p where p.id = x)
+    group by x order by min(n)), '{}');
   if new.assignee_id is null and cardinality(new.team_ids) > 0 then
     new.assignee_id := new.team_ids[1];
   end if;
@@ -37,17 +38,30 @@ drop trigger if exists jobs_team_norm on public.jobs;
 create trigger jobs_team_norm before insert or update on public.jobs
   for each row execute function public.jobs_team_norm();
 
+-- Wird ein Login gelöscht (z. B. im Supabase-Dashboard), verschwindet die Person aus allen Teams
+create or replace function public.jobs_team_forget() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update jobs set team_ids = array_remove(team_ids, old.id) where old.id = any(team_ids);
+  return old;
+end $$;
+drop trigger if exists jobs_team_forget on public.profiles;
+create trigger jobs_team_forget before delete on public.profiles
+  for each row execute function public.jobs_team_forget();
+
 -- Bearbeiten: Disposition wie bisher; eingeteilte Personen (verantwortlich oder weitere) melden Status und Rapport
 drop policy if exists jobs_upd on public.jobs;
 create policy jobs_upd on public.jobs for update to authenticated using (company_id = my_company() and
   (has_module('einsatzplanung', true) or ((assignee_id = auth.uid() or auth.uid() = any(team_ids)) and has_module('einsatzplanung'))))
   with check (company_id = my_company() and (assignee_id is null or in_my_company(assignee_id)));
 
--- Ohne «bearbeiten» nur Status und Rapport ändern, auch nicht die Einteilung
+-- Ohne «bearbeiten» nur Status und Rapport ändern, auch nicht die Einteilung.
+-- Ohne angemeldete Person (Wartung im Dashboard, Login gelöscht) gilt die Sperre nicht;
+-- über die App ist immer jemand angemeldet, und ohne Anmeldung gibt es keinen Zugriff auf Aufträge.
 create or replace function public.jobs_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.has_module('einsatzplanung', true) then
+  if auth.uid() is not null and not public.has_module('einsatzplanung', true) then
     if (new.title, new.customer_id, new.site_id, new.contact_name, new.contact_email, new.contact_phone, new.assignee_id, new.team_ids,
         new.date, new.start_time, new.end_time, new.notes, new.billing, new.created_by)
        is distinct from
