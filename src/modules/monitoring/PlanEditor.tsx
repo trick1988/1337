@@ -81,11 +81,22 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   // Ganzer Plan samt allen Beschriftungen (auch denen neben dem Plan) und etwas Rand zum Hinausziehen
   const fit = useCallback((list: PlanItem[] = items) => {
     const el = svg.current, r = el?.getBoundingClientRect();
-    const kk = r && r.width > 1 ? Math.max(W / r.width, H / r.height) : 1;
-    let x0 = 0, y0 = 0, x1 = W, y1 = H;
-    for (const i of list) { const b = labelBox(i, label(i), kk); x0 = Math.min(x0, b.rx); x1 = Math.max(x1, b.rx + b.tw); y0 = Math.min(y0, b.by - b.th / 2); y1 = Math.max(y1, b.by + b.th / 2); }
-    const m = Math.max(x1 - x0, y1 - y0) * 0.05;
-    setVb({ x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m });
+    const has = !!r && r.width > 1 && r.height > 1;
+    // Beschriftungen haben eine feste Grösse am Bildschirm: je weiter die Ansicht, desto grösser sind sie in Bildpunkten.
+    // Darum den Ausschnitt einige Male nachrechnen, bis auch weit aussen liegende Beschriftungen ganz hineinpassen.
+    let kk = has ? Math.max(W / r.width, H / r.height) : 1;
+    let v: VB = { x: 0, y: 0, w: W, h: H };
+    for (let n = 0; n < 8; n++) {
+      let x0 = 0, y0 = 0, x1 = W, y1 = H;
+      for (const i of list) { const b = labelBox(i, label(i), kk); x0 = Math.min(x0, b.rx); x1 = Math.max(x1, b.rx + b.tw); y0 = Math.min(y0, b.by - b.th / 2); y1 = Math.max(y1, b.by + b.th / 2); }
+      const m = Math.max(x1 - x0, y1 - y0) * 0.05;
+      v = { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
+      if (!has || !list.length) break;
+      const next = Math.max(v.w / r.width, v.h / r.height);
+      if (next <= kk * 1.005) break;
+      kk = next;
+    }
+    setVb(v);
   }, [W, H, items, label]);
   const fitted = useRef(false);
   useEffect(() => { if (itemsQ.rows && arts.loaded && !fitted.current) { fitted.current = true; fit(itemsQ.rows); } }, [itemsQ.rows, arts.loaded, fit]);

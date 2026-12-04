@@ -95,6 +95,8 @@ async function pdfText(buf) {
   await p.reload(); await p.waitForSelector('.canvas svg image'); await p.waitForTimeout(500);
   const imgR = await p.locator('.canvas svg image').boundingBox(), lb = await lbl(p, 'Köderbox mittel (KBM001)').boundingBox(), cvR = await p.locator('.canvas').boundingBox();
   ok(lb.y + lb.height < imgR.y + 2 && lb.y > cvR.y, 'Nach dem Neuladen: ganze Ansicht zeigt auch die Beschriftung über dem Plan');
+  const cut = await p.evaluate(() => { const c = document.querySelector('.canvas').getBoundingClientRect(); return [...document.querySelectorAll('.canvas g.lbl')].filter((g) => { const b = g.getBoundingClientRect(); return b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1; }).map((g) => g.textContent); });
+  ok(cut.length === 0, `Nach dem Neuladen: keine Beschriftung abgeschnitten, auch seitlich ${cut.length ? '(' + cut.join(', ') + ')' : ''}`);
   await p.screenshot({ path: S + 'mon-3-neu-geladen.png' });
 
   // ---------- 2. Eigene Artikel ----------
