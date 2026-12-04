@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Tabs, useConfirm } from '../../components/kit';
 import { Avatar, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Job, TimeEntry } from '../../lib/data';
+import { onJob, type CompanySettings, type Job, type TimeEntry } from '../../lib/data';
 import { useRows, usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
@@ -90,7 +90,9 @@ function Clock({ ver, onChange }: { ver: number; onChange: () => void }) {
   const open = useRows<TimeEntry>('time_entries', { eq: { profile_id: uid, end_time: null } });
   const todays = useRows<TimeEntry>('time_entries', { eq: { profile_id: uid, date: today() } });
   const seeJobs = canUse(me, 'einsatzplanung');
-  const jobs = useRows<Job>('jobs', { eq: { assignee_id: uid, date: today() }, order: ['start_time', 'asc'] }, seeJobs);
+  // Eigene Aufträge von heute (verantwortlich oder als weitere Person eingeteilt)
+  const dayJobs = useRows<Job>('jobs', { eq: { date: today() }, order: ['start_time', 'asc'] }, seeJobs);
+  const jobs = { rows: dayJobs.rows && dayJobs.rows.filter((j) => onJob(j, uid)) };
   const [job, setJob] = useState('');
   const [busy, setBusy] = useState(false);
   const [fix, setFix] = useState<TimeEntry | null>(null);
@@ -216,7 +218,8 @@ function EntryDialog({ pid, initial, date, others = [], onClose, onSaved }: { pi
     break_min: String(initial?.break_min ?? 0), job_id: initial?.job_id ?? '', note: initial?.note ?? ''
   });
   const seeJobs = canUse(me, 'einsatzplanung');
-  const jobs = useRows<Job>('jobs', { eq: { assignee_id: pid, date: f.date }, order: ['start_time', 'asc'] }, seeJobs);
+  const dayJobs = useRows<Job>('jobs', { eq: { date: f.date }, order: ['start_time', 'asc'] }, seeJobs);
+  const jobs = { rows: dayJobs.rows && dayJobs.rows.filter((j) => onJob(j, pid)) };
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();

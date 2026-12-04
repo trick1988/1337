@@ -15,7 +15,9 @@ export function eatClick() {
 //   data-t0 und data-ppm (Zeitleiste: Minute am linken Rand, Pixel pro Minute → neue Uhrzeit im 15-Minuten-Takt),
 //   data-axis="x" für die waagrechte Zeitleiste (sonst senkrecht).
 
-export interface DropTarget { assignee?: string; date?: string; start?: number }
+//   Die Terminkarte selbst trägt data-from: die Person, aus deren Zeile sie gezogen wird (bei mehreren Mitarbeitenden).
+
+export interface DropTarget { assignee?: string; date?: string; start?: number; from?: string }
 
 const HOLD_MS = 380;     // so lange gedrückt halten, bis der Termin am Finger hängt
 const TOUCH_SLOP = 10;   // bewegt sich der Finger vorher weiter, wird geblättert
@@ -60,7 +62,7 @@ export function useJobDrag(enabled: boolean, onDrop: (job: Job, t: DropTarget) =
     if (hit !== s.over) { s.over?.classList.remove('over'); hit?.classList.add('over'); s.over = hit; }
     let t: DropTarget | null = null;
     if (hit) {
-      t = {};
+      t = s.el.dataset.from !== undefined ? { from: s.el.dataset.from } : {};
       if (hit.dataset.dropAssignee !== undefined) t.assignee = hit.dataset.dropAssignee;
       if (hit.dataset.dropDate) t.date = hit.dataset.dropDate;
       if (hit.dataset.t0 && hit.dataset.ppm) {

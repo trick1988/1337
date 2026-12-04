@@ -13,13 +13,15 @@ const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
+/** Ein Auftrag zu zweit erscheint bei jeder eingeteilten Person (Zeile, Route) */
+const seats = (j) => Math.max(1, [j.assignee_id, ...(j.team_ids || [])].filter(Boolean).length);
 
 async function prepare(ctx) {
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => { tiles++; return r.fulfill({ status: 200, contentType: 'image/png', body: TILE }); });
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
 }
 let tiles = 0;
-const store = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v7')).data);
+const store = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v8')).data);
 const todayOf = (p) => p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
 const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Pausen eines Tages wie in der App (Nachtschicht: nur vor Mitternacht) */
@@ -62,7 +64,7 @@ const prefsOf = (data) => (data.planner_prefs || []).map((x) => x.people_order);
   await p.goto(URL + '#/m/einsatzplanung'); await p.waitForSelector('.board');
   const route = p.locator('#tagesroute');
   ok(await seen(route.locator('.mk-stop')), 'Unter dem Wochenplan erscheint die Tageskarte mit Terminpunkten');
-  ok(await route.locator('.mk-stop').count() === todayJobs.filter((j) => j.site_id).length, `Alle ${todayJobs.length} Termine von heute als Punkte auf der Karte`);
+  ok(await route.locator('.mk-stop').count() === todayJobs.filter((j) => j.site_id).reduce((n, j) => n + seats(j), 0), `Alle ${todayJobs.length} Termine von heute als Punkte auf der Karte (Aufträge zu zweit in beiden Routen)`);
   ok(await route.locator('.mk-home').count() === 1, 'Startpunkt Firmenadresse auf der Karte');
   ok(tiles > 0 && await route.locator('.leaflet-control-attribution', { hasText: 'swisstopo' }).count() === 1, 'Landeskarte von swisstopo mit Quellenangabe');
   ok(await route.locator('.leaflet-overlay-pane path').count() > 0, 'Route als Linie zwischen den Terminen');
@@ -148,7 +150,7 @@ const prefsOf = (data) => (data.planner_prefs || []).map((x) => x.people_order);
   ok(nb0.x < lb0.x && Math.abs(nb0.y - lb0.y) < 2, 'Name links, Termine in derselben Zeile rechts');
   data = await store(p);
   ok(await p.locator('.tl-break').count() === breaksOn(data, today).length, `Pausen aus der Personalplanung in der Zeitachse (${breaksOn(data, today).length})`);
-  ok(await p.locator('.tl-card').count() === data.jobs.filter((j) => j.date === today).length, 'Alle Termine des Tages in der Zeitachse');
+  ok(await p.locator('.tl-card').count() === data.jobs.filter((j) => j.date === today).reduce((n, j) => n + seats(j), 0), 'Alle Termine des Tages in der Zeitachse (Aufträge zu zweit bei beiden Personen)');
   const col = (n) => p.locator(`.tl-lane[aria-label="Zeitleiste ${n}"]`);
   ok(await p.evaluate(() => { const w = document.querySelector('.tl-wrap'); return w.scrollWidth <= w.clientWidth + 1; }), 'Am Computer passt der ganze Tag in die Breite');
   // Zeitachse neu messen: sie passt sich nach jedem Verschieben an den frühesten und spätesten Termin an

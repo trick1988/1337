@@ -28,7 +28,14 @@ export interface Job extends Row {
   assignee_id: string | null; date: string; start_time: string; end_time: string;
   status: JobStatus; notes: string | null; report: string | null;
   billing: 'rechnung' | 'ohne'; done_at: string | null;
+  /** weitere Mitarbeitende neben der verantwortlichen Person (assignee_id) */
+  team_ids: string[];
 }
+/** Alle Mitarbeitenden eines Auftrags: die verantwortliche Person zuerst, dann die weiteren */
+export const crewOf = (j: Pick<Job, 'assignee_id' | 'team_ids'>): string[] =>
+  [...(j.assignee_id ? [j.assignee_id] : []), ...(j.team_ids ?? []).filter((x) => x && x !== j.assignee_id)];
+/** Ist diese Person am Auftrag eingeteilt? Leere ID = Auftrag ohne Mitarbeitende («Nicht zugeteilt») */
+export const onJob = (j: Pick<Job, 'assignee_id' | 'team_ids'>, id: string) => (id ? crewOf(j).includes(id) : crewOf(j).length === 0);
 export type CustomerDocKind = 'rapport' | 'vertrag' | 'offerte' | 'rechnung' | 'andere';
 export interface CustomerDoc extends Row { customer_id: string; site_id: string | null; job_id: string | null; kind: CustomerDocKind; title: string; file_path: string; file_name: string; created_by: string | null }
 export interface Plan extends Row { customer_id: string | null; site_id: string | null; name: string; kind: 'plan' | 'karte'; file_path: string; width: number; height: number }

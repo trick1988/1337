@@ -88,10 +88,10 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   ];
   const [sB, sH, sP, sW, sR, sS, sL, sW2, sV1, sV2, sV3, sPr] = sites.map((s) => s.id);
   const site = (id: string) => sites.find((s) => s.id === id)!;
-  const job = (title: string, cust: string, st: string, who: string, d: number, from: string, to: string, notes: string | null = null) => {
+  const job = (title: string, cust: string, st: string, who: string, d: number, from: string, to: string, notes: string | null = null, team: string[] = []) => {
     const s = site(st);
     const status = day(d) < today ? 'erledigt' : 'geplant';
-    return r({ title, customer_id: cust, site_id: st, contact_name: s.contact_name, contact_email: s.contact_email, contact_phone: s.contact_phone, assignee_id: who, date: day(d), start_time: from, end_time: to, status, notes, report: status === 'erledigt' ? 'Kontrolle durchgeführt, keine Auffälligkeiten.' : null, billing: cust === cS ? 'ohne' : 'rechnung', done_at: status === 'erledigt' ? ts(day(d), to) : null, created_by: 'e1' });
+    return r({ title, customer_id: cust, site_id: st, contact_name: s.contact_name, contact_email: s.contact_email, contact_phone: s.contact_phone, assignee_id: who, team_ids: team, date: day(d), start_time: from, end_time: to, status, notes, report: status === 'erledigt' ? 'Kontrolle durchgeführt, keine Auffälligkeiten.' : null, billing: cust === cS ? 'ohne' : 'rechnung', done_at: status === 'erledigt' ? ts(day(d), to) : null, created_by: 'e1' });
   };
   const jobs = [
     job('Monitoring-Kontrolle Köderboxen', cB, sB, 'e2', 0, '07:30', '09:00', 'Alle Boxen gemäss Plan kontrollieren'),
@@ -100,7 +100,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     job('Erstinspektion Mäuse', cH, sP, 'e4', 1, '08:00', '10:00'),
     job('Kontrolle Kontrollflächen Areal', cL, sL, 'e5', 1, '13:00', '15:30', 'T-Rex und Tunnelfallen aussen'),
     job('Monitoring Schulhaus', cS, sS, 'e3', 2, '07:00', '08:30', 'Vor Schulbeginn fertig'),
-    job('Taubenabwehr Montage', cH, sH, 'e2', 2, '09:00', '12:00', 'Hebebühne reserviert'),
+    job('Taubenabwehr Montage', cH, sH, 'e2', 2, '09:00', '12:00', 'Hebebühne reserviert, Montage zu zweit', ['e4']),
     job('Nachkontrolle Schaben', cR, sR, 'e2', 3, '08:00', '09:00'),
     job('Mäusebekämpfung Lagerhalle', cL, sL, 'e4', 3, '10:00', '12:00'),
     job('Monitoring-Kontrolle Köderboxen', cH, sH, 'e5', 4, '08:00', '10:00'),
@@ -279,7 +279,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   // Tageskarte: heute eine volle Tour für Marco Keller (Frühschicht, Pause 10:00) und Lea Brunner (Tagdienst, Pausen 9:30 und 12:00).
   // Nur Termine, die sich am heutigen Wochentag nicht mit den Aufträgen oben überschneiden. Am Schluss, damit die IDs oben gleich bleiben.
   const ti = (now.getDay() + 6) % 7;
-  const tour: [string, string, string, string, string, string, string][] = [
+  const tour: [string, string, string, string, string, string, string, string[]?][] = [
     ['Kontrolle Köderboxen Küche', cR, sR, 'e2', '06:30', '07:15', 'Vor dem Küchenbetrieb'],
     ['Monitoring-Kontrolle Köderboxen', cV, sV3, 'e2', '09:00', '09:45', ''],
     ['Mäuse im Keller, Nachkontrolle', cV, sV1, 'e2', '10:45', '11:45', ''],
@@ -288,13 +288,13 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     ['Monitoring Schulhaus', cS, sS, 'e3', '08:00', '09:15', ''],
     ['Wespennest Gartenhaus', cP, sPr, 'e3', '09:45', '10:45', ''],
     ['Kontrolle Keller und Tiefgarage', cW, sW2, 'e3', '11:00', '11:45', ''],
-    ['Mäusebekämpfung Waschküche', cW, sW, 'e3', '13:00', '14:00', ''],
+    ['Mäusebekämpfung Waschküche', cW, sW, 'e3', '13:00', '14:00', 'Zu zweit: Daniel hilft', ['e4']],
     ['Offertbesichtigung Dachstock', cH, sH, 'e3', '14:45', '15:45', '']
   ];
   const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-  for (const [title, cust, st, who, from, to, note] of tour) {
-    const busy = jobs.some((j) => j.assignee_id === who && j.date === day(ti) && mins(String(j.start_time)) < mins(to) && mins(from) < mins(String(j.end_time)));
-    if (!busy) jobs.push(job(title, cust, st, who, ti, from, to, note || null));
+  for (const [title, cust, st, who, from, to, note, team = []] of tour) {
+    const busy = jobs.some((j) => [who, ...team].some((p) => j.assignee_id === p || (j.team_ids as string[]).includes(p)) && j.date === day(ti) && mins(String(j.start_time)) < mins(to) && mins(from) < mins(String(j.end_time)));
+    if (!busy) jobs.push(job(title, cust, st, who, ti, from, to, note || null, team));
   }
 
   return {

@@ -37,7 +37,7 @@ export const DEMO_GEO: Record<string, GeoPoint> = {
 const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
-  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', done_at: null },
+  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', done_at: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
   plan_areas: { color: '#2563EB', note: null },
@@ -98,6 +98,8 @@ export function demoData(ctx: Ctx): DataApi {
   const groupHere = (g: unknown) => rowsOf('shift_groups').some((x) => x.id === g && x.company_id === myCo());
   const member = (ch: unknown) => rowsOf('channel_members').some((x) => x.channel_id === ch && x.profile_id === uid());
   const chKind = (ch: unknown) => rowsOf('channels').find((x) => x.id === ch)?.kind;
+  /** verantwortlich oder als weitere Person am Auftrag eingeteilt */
+  const onCrew = (x: Row) => x.assignee_id === uid() || (Array.isArray(x.team_ids) && x.team_ids.includes(uid()));
 
   type Op = 'r' | 'i' | 'u' | 'd';
   function allowed(t: Table, op: Op, x: Row): boolean {
@@ -111,7 +113,7 @@ export function demoData(ctx: Ctx): DataApi {
         return has('kunden', true);
       case 'jobs':
         if (op === 'r') return has('einsatzplanung') || has('buchhaltung');
-        if (op === 'u') return has('einsatzplanung', true) || (x.assignee_id === uid() && has('einsatzplanung'));
+        if (op === 'u') return has('einsatzplanung', true) || (onCrew(x) && has('einsatzplanung'));
         return has('einsatzplanung', true);
       case 'plans': case 'plan_items': case 'plan_areas': return has('monitoring', w);
       case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true);
@@ -186,17 +188,26 @@ export function demoData(ctx: Ctx): DataApi {
     if (!['liegenschaft', 'privat', 'firma'].includes(String(x.kind))) fail('Unbekannte Kundenart.');
   };
   // wie jobs_guard: ohne «bearbeiten» nur Status und Rapport ändern
-  const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'date', 'start_time', 'end_time', 'notes', 'billing', 'created_by'];
+  const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'team_ids', 'date', 'start_time', 'end_time', 'notes', 'billing', 'created_by'];
   const toMin = (t: unknown) => { const [h, m] = String(t ?? '0:0').split(':').map(Number); return h * 60 + (m || 0); };
   // wie jobs_quarter_hour und sites_coords_check in 0005_karte_takt.sql
   const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
   function mapGuard(t: Table, x: Row, old?: Row) {
     if (t === 'jobs' && (!QUARTER.test(String(x.start_time)) || !QUARTER.test(String(x.end_time)))) fail('Termine beginnen und enden auf einer Viertelstunde (z. B. 15:00, 15:15, 15:30, 15:45).');
+    if (t === 'jobs') teamGuard(x);
     if (t !== 'sites') return;
     // Neue Adresse ohne neue Koordinaten: alte Koordinaten passen nicht mehr
     if (old && ['street', 'zip', 'city'].some((k) => (x[k] ?? null) !== (old[k] ?? null)) && x.lat === old.lat && x.lng === old.lng) Object.assign(x, { lat: null, lng: null, geo_approx: false });
     const la = x.lat ?? null, ln = x.lng ?? null;
     if ((la === null) !== (ln === null) || (la !== null && (Math.abs(Number(la)) > 90 || Math.abs(Number(ln)) > 180))) fail('Ungültige Koordinaten.');
+  }
+  // wie jobs_team_norm in 0006_team.sql: ohne Doppelte, verantwortliche Person nicht nochmals; ohne Verantwortliche wird die erste Person verantwortlich
+  function teamGuard(x: Row) {
+    const ids = [...new Set((Array.isArray(x.team_ids) ? x.team_ids : []).filter(Boolean).map(String))];
+    if (!x.assignee_id && ids.length) x.assignee_id = ids[0];
+    x.team_ids = ids.filter((i) => i !== x.assignee_id);
+    if ((x.team_ids as string[]).length > 20) fail('Höchstens 20 weitere Mitarbeitende pro Auftrag.');
+    if ((x.team_ids as string[]).some((i) => !ctx.people().some((p) => p.id === i && p.company_id === x.company_id))) fail('Mitarbeitende gehören nicht zu dieser Firma.');
   }
   // wie die Prüfungen und shifts_guard in 0003_personalplanung.sql
   const COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -280,7 +291,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (fn === 'complete_job') {
         const co = myCo() ?? fail('Nicht erlaubt.');
         const jb = rowsOf('jobs').find((y) => y.id === args.j && y.company_id === co) ?? fail('Auftrag nicht gefunden.');
-        if (!(has('einsatzplanung', true) || (jb.assignee_id === uid() && has('einsatzplanung')))) fail('Nicht erlaubt.');
+        if (!(has('einsatzplanung', true) || (onCrew(jb) && has('einsatzplanung')))) fail('Nicht erlaubt.');
         const path = args.path as string | null;
         if (path && path.split('/')[0] !== co) fail('Ungültige Datei.');
         const now = new Date().toISOString();
@@ -296,8 +307,10 @@ export function demoData(ctx: Ctx): DataApi {
         if (jb.billing === 'rechnung' && jb.customer_id && !rowsOf('invoices').some((y) => y.job_id === jb.id && y.kind === 'rechnung')) {
           const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
           const mins = Math.max(15, toMin(args.t_end) - toMin(args.t_start) || 60);
+          // Arbeitszeit pro Person: zu zweit doppelt so viele Stunden
+          const n = 1 + (Array.isArray(jb.team_ids) ? jb.team_ids.length : 0);
           const lines: { text: string; qty: number; unit: string; price: number }[] = [
-            { text: `Arbeitszeit ${String(jb.title)} (${String(args.t_start)}–${String(args.t_end)})`, qty: Math.round(mins / 60 * 100) / 100, unit: 'Std.', price: Number(st.hourly_rate) }
+            { text: `Arbeitszeit ${String(jb.title)} (${String(args.t_start)}–${String(args.t_end)}${n > 1 ? `, ${n} Mitarbeitende` : ''})`, qty: Math.round(mins / 60 * n * 100) / 100, unit: 'Std.', price: Number(st.hourly_rate) }
           ];
           if (Number(st.travel_fee) > 0) lines.push({ text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st.travel_fee) });
           const used = new Map<string, number>();

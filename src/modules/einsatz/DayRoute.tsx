@@ -3,7 +3,7 @@ import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
 import { addr, routeUrl } from '../../components/kit';
 import { backend } from '../../lib/backend';
-import type { Job, Shift, Site } from '../../lib/data';
+import { crewOf, onJob, type Job, type Shift, type Site } from '../../lib/data';
 import { parsePlace } from '../../lib/geo';
 import { canUse } from '../../lib/modules';
 import { RouteMap, type MapData } from './RouteMap';
@@ -12,6 +12,8 @@ import { breaksOf, hhmm, minutesText, planDay, shiftSpan, type Pt } from './rout
 export interface RoutePerson { id: string; label: string; color: string }
 
 export const CUP_ICON = 'M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M7 3v2M11 3v2';
+/** Symbol für Aufträge mit mehreren Mitarbeitenden */
+export const TEAM_ICON = 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 21v-2a3.5 3.5 0 0 0-2.5-3.4M16.5 3.3a4 4 0 0 1 0 7.4';
 const HOUSE_ICON = 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z';
 const where = (s: Site | undefined) => (s ? { street: s.street, zip: s.zip, city: s.city } : null);
 const placeOf = (s: Site) => `${s.id}|${addr(s)}`;
@@ -34,9 +36,12 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
   const [busy, setBusy] = useState(0);
   const tried = useRef(new Set<string>());
 
-  const open = useMemo(() => jobs.filter((j) => j.date === date && j.status !== 'abgesagt' && (!only || j.assignee_id === only)), [jobs, date, only]);
+  const open = useMemo(() => jobs.filter((j) => j.date === date && j.status !== 'abgesagt' && (!only || onJob(j, only))), [jobs, date, only]);
   const siteById = useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites]);
-  const persons = useMemo(() => people.filter((p) => open.some((j) => (j.assignee_id ?? '') === p.id)), [people, open]);
+  const persons = useMemo(() => people.filter((p) => open.some((j) => onJob(j, p.id))), [people, open]);
+  // Ein Auftrag zu zweit steht in der Route jeder Person: Punkte und Listeneinträge pro Person unterscheiden
+  const stopKey = (pid: string, jid: string) => `${pid}|${jid}`;
+  const labelOf = (pid: string) => people.find((x) => x.id === pid)?.label ?? '';
   const shown = sel && persons.some((p) => p.id === sel) ? persons.filter((p) => p.id === sel) : persons;
 
   // Koordinaten: gespeichert am Einsatzort, sonst über die amtliche Adresssuche suchen (und speichern, wenn erlaubt)
@@ -71,7 +76,7 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
 
   const plans = useMemo(() => shown.map((p) => {
     const ps = p.id ? shifts.filter((s) => s.profile_id === p.id && s.date === date) : [];
-    return { p, shift: shiftSpan(ps), plan: planDay(open.filter((j) => (j.assignee_id ?? '') === p.id), breaksOf(ps), ptOf, home) };
+    return { p, shift: shiftSpan(ps), plan: planDay(open.filter((j) => onJob(j, p.id)), breaksOf(ps), ptOf, home) };
   }), [shown, shifts, date, open, ptOf, home]);
 
   const data = useMemo<MapData>(() => ({
@@ -80,7 +85,7 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
     // Pausen auf der Karte nur bei einer Person, sonst überdecken sich die Beschriftungen (in der Liste stehen sie immer)
     breaks: plans.length !== 1 ? [] : plans.flatMap(({ p, plan }) => plan.breaks.filter((b) => b.pt).map((b) => ({ id: `${p.id}-${b.from}`, lat: b.pt!.lat, lng: b.pt!.lng, color: p.color, label: `Pause ${hhmm(b.from)}–${hhmm(b.to)}` }))),
     stops: plans.flatMap(({ p, plan }) => plan.jobs.filter((x) => x.pt).map((x) => ({
-      id: x.job.id, lat: x.pt!.lat, lng: x.pt!.lng, n: x.n, color: p.color, title: x.job.title, approx: x.pt!.approx,
+      id: stopKey(p.id, x.job.id), lat: x.pt!.lat, lng: x.pt!.lng, n: x.n, color: p.color, title: x.job.title, approx: x.pt!.approx,
       lines: [`${x.job.start_time}–${x.job.end_time}${only ? '' : ' · ' + p.label}`, cName(x.job.customer_id), addr(x.job.site_id ? siteById.get(x.job.site_id) : null)].filter(Boolean)
     })))
   }), [plans, home, origin, only, cName, siteById]);
@@ -100,7 +105,7 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
             <button type="button" aria-pressed={!sel} className={!sel ? 'on' : ''} onClick={() => setSel(null)}>Alle <span className="cnt">{open.length}</span></button>
             {persons.map((p) => (
               <button key={p.id || 'none'} type="button" aria-pressed={sel === p.id} className={sel === p.id ? 'on' : ''} onClick={() => setSel(sel === p.id ? null : p.id)}>
-                <span className="pdot" style={{ background: p.color }} />{p.label}<span className="cnt">{open.filter((j) => (j.assignee_id ?? '') === p.id).length}</span>
+                <span className="pdot" style={{ background: p.color }} />{p.label}<span className="cnt">{open.filter((j) => onJob(j, p.id)).length}</span>
               </button>
             ))}
           </div>
@@ -109,7 +114,7 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
       {!open.length ? <p className="muted">Keine Termine an diesem Tag.</p> : (
         <>
           <div className={'dr-body' + (showList ? ' two' : '')}>
-            <RouteMap data={data} focus={focus} onPick={setFocus} onOpen={onOpen} label={`Karte der Termine, ${typeof title === 'string' ? title : ''}`} />
+            <RouteMap data={data} focus={focus} onPick={setFocus} onOpen={(sid) => onOpen(sid.split('|').pop()!)} label={`Karte der Termine, ${typeof title === 'string' ? title : ''}`} />
             {showList && (
               <div className="dr-list">
                 {plans.map(({ p, plan, shift }) => {
@@ -125,12 +130,13 @@ export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, onl
                       <ol className="rlist">
                         {origin && <li className="r-start"><span className="rno home"><Icon d={HOUSE_ICON} size={14} /></span><span className="muted small">Start: {origin}</span></li>}
                         {plan.stops.map((x) => x.kind === 'job' ? (
-                          <li key={x.job.id} className={'r-job' + (focus === x.job.id ? ' on' : '')}>
-                            <button type="button" className="r-main" onClick={() => setFocus(x.job.id)} disabled={!x.pt} title={x.pt ? 'Auf der Karte zeigen' : undefined}>
+                          <li key={x.job.id} className={'r-job' + (focus === stopKey(p.id, x.job.id) ? ' on' : '')}>
+                            <button type="button" className="r-main" onClick={() => setFocus(stopKey(p.id, x.job.id))} disabled={!x.pt} title={x.pt ? 'Auf der Karte zeigen' : undefined}>
                               <span className="rno" style={{ background: p.color }}>{x.n}</span>
                               <span className="r-txt">
                                 <span><span className="jt">{x.job.start_time}–{x.job.end_time}</span> <b>{x.job.title}</b></span>
                                 <span className="muted small">{[cName(x.job.customer_id), addr(x.job.site_id ? siteById.get(x.job.site_id) : null)].filter(Boolean).join(' · ') || 'Ohne Einsatzort'}</span>
+                                {crewOf(x.job).length > 1 && <span className="small tm"><Icon d={TEAM_ICON} size={13} />mit {crewOf(x.job).filter((o) => o !== p.id).map(labelOf).filter(Boolean).join(', ')}</span>}
                                 {(!x.pt || x.pt.approx || x.clash || x.inBreak) && (
                                   <span className="r-tags">
                                     {!x.pt && <span className="pill">{x.job.site_id && searching ? 'Adresse wird gesucht …' : 'Nicht auf der Karte'}</span>}

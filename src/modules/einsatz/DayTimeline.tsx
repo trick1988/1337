@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { Avatar } from '../../components/ui';
-import type { Job, Shift } from '../../lib/data';
-import { CUP_ICON } from './DayRoute';
+import { crewOf, onJob, type Job, type Shift } from '../../lib/data';
+import { CUP_ICON, TEAM_ICON } from './DayRoute';
 import { breaksOf, hhmm, lanes, mins, shiftSpan } from './route';
 
 const LANE = 48;   // Höhe eines Termins in der Zeile; überschneiden sich Termine, liegen sie untereinander
@@ -16,10 +16,10 @@ export interface TimelineRow { id: string; label: string; sub: string }
  * oder Person ziehen; ein Klick in eine freie Stelle erfasst einen Auftrag. Die Reihenfolge der Personen ändert man,
  * indem man den Namen gedrückt hält und nach oben oder unten zieht.
  */
-export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, onNew, routeOf, sub, today, narrow }: {
+export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, onNew, routeOf, sub, today, narrow, withText }: {
   date: string; rows: TimelineRow[]; jobs: Job[]; shifts: Shift[]; edit: boolean; today: boolean; narrow: boolean;
   bind: (j: Job) => object; sortBind: (id: string) => object; onNew: (assignee: string, time: string) => void;
-  routeOf: (rowId: string, list: Job[]) => string | null; sub: (j: Job) => ReactNode;
+  routeOf: (rowId: string, list: Job[]) => string | null; sub: (j: Job) => ReactNode; withText: (j: Job, rowId: string) => string;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -33,7 +33,7 @@ export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, on
   }, []);
 
   const day = jobs.filter((j) => j.date === date);
-  const cols = rows.filter((r) => r.id || day.some((j) => !j.assignee_id));
+  const cols = rows.filter((r) => r.id || day.some((j) => !crewOf(j).length));
   const dayShifts = shifts.filter((s) => s.date === date);
   // Zeitachse: mindestens 07:00–18:00, sonst so weit wie Termine und Pausen reichen (Arbeitszeit ausserhalb wird abgeschnitten)
   const spans = [...day.map((j) => [mins(j.start_time), mins(j.end_time)]), ...breaksOf(dayShifts).map((b) => [b.from, b.to])];
@@ -60,7 +60,7 @@ export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, on
           <div className="tlx-scale">{Array.from({ length: hours }, (_, i) => <span key={i} style={{ left: i * hourW }}>{hhmm(t0 + i * 60)}</span>)}</div>
         </div>
         {cols.map((r) => {
-          const list = day.filter((j) => (j.assignee_id ?? '') === r.id);
+          const list = day.filter((j) => onJob(j, r.id));
           const open = list.filter((j) => j.status !== 'abgesagt');
           const url = routeOf(r.id, open);
           const own = r.id ? dayShifts.filter((s) => s.profile_id === r.id) : [];
@@ -80,7 +80,7 @@ export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, on
                   </div>
                 )}
               </div>
-              <Lane row={r} date={date} t0={t0} ppm={ppm} width={hours * hourW} edit={edit} onNew={onNew} bind={bind} sub={sub} narrow={narrow}
+              <Lane row={r} date={date} t0={t0} ppm={ppm} width={hours * hourW} edit={edit} onNew={onNew} bind={bind} sub={sub} narrow={narrow} withText={withText}
                 jobs={list} shifts={own} now={today && nowMin >= t0 && nowMin <= t1 ? nowMin : null} />
             </div>
           );
@@ -90,9 +90,9 @@ export function DayTimeline({ date, rows, jobs, shifts, edit, bind, sortBind, on
   );
 }
 
-function Lane({ row, date, t0, ppm, width, edit, onNew, bind, jobs, shifts, now, sub, narrow }: {
+function Lane({ row, date, t0, ppm, width, edit, onNew, bind, jobs, shifts, now, sub, narrow, withText }: {
   row: TimelineRow; date: string; t0: number; ppm: number; width: number; edit: boolean; narrow: boolean; onNew: (assignee: string, time: string) => void;
-  bind: (j: Job) => object; jobs: Job[]; shifts: Shift[]; now: number | null; sub: (j: Job) => ReactNode;
+  bind: (j: Job) => object; jobs: Job[]; shifts: Shift[]; now: number | null; sub: (j: Job) => ReactNode; withText: (j: Job, rowId: string) => string;
 }) {
   const hint = useRef<HTMLDivElement>(null);
   const items = jobs.map((j) => ({ id: j.id, j, from: mins(j.start_time), to: Math.max(mins(j.end_time), mins(j.start_time) + 15) }));
@@ -130,13 +130,17 @@ function Lane({ row, date, t0, ppm, width, edit, onNew, bind, jobs, shifts, now,
       {now !== null && <div className="tl-now" style={{ left: x(now) }} aria-hidden="true" />}
       {items.map(({ j, from, to }) => {
         const l = lane.get(j.id)!, cw = (to - from) * ppm - 2, ch = (height - 8) / depth - 4;
-        const text = `${j.start_time}–${j.end_time} ${j.title}`;
+        const w = withText(j, row.id), others = crewOf(j).length - 1;
+        // Team-Marke «+1» in der Zeitzeile nur, wenn sie ganz hineinpasst; sonst ein kleines Symbol vor dem Titel
+        const pill = !!w && cw >= 98, long = cw >= (w ? 145 : 92);
+        const team = <svg className="ic" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><path d={TEAM_ICON} /></svg>;
+        const text = `${j.start_time}–${j.end_time} ${j.title}${w ? ` (${w})` : ''}`;
         return (
-          <Link key={j.id} to={`auftrag/${j.id}`} className={'jcard tl-card s-' + j.status + (cw < 92 ? ' tiny' : '')} {...bind(j)} aria-label={text}
+          <Link key={j.id} to={`auftrag/${j.id}`} className={'jcard tl-card s-' + j.status + (cw < 92 ? ' tiny' : '')} {...bind(j)} data-from={row.id} aria-label={text}
             title={`${text}\n${String(sub(j) ?? '')}`}
             style={{ left: x(from) + 1, width: cw, top: 4 + l.lane * (ch + 4), height: ch }}>
-            <span className="jt">{cw < 92 ? j.start_time : `${j.start_time}–${j.end_time}`}</span>
-            <b>{j.title}</b>
+            <span className="jt">{long ? `${j.start_time}–${j.end_time}` : j.start_time}{pill && <span className="tmark" aria-hidden="true">{team}+{others}</span>}</span>
+            <b>{w && !pill && <span className="tmi" aria-hidden="true">{team}</span>}{j.title}</b>
             {ch >= 52 && cw >= 140 && <span className="small">{sub(j)}</span>}
           </Link>
         );

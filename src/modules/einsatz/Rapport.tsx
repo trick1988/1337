@@ -3,7 +3,7 @@ import { useMe } from '../../auth/AuthContext';
 import { addr } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { ARTICLES, type Customer, type Job, type Plan, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
+import { ARTICLES, crewOf, type Customer, type Job, type Plan, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { companyLogo, fitLogo, type Logo } from '../../lib/logo';
 import { usePeople } from '../../lib/hooks';
@@ -161,7 +161,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
       let path: string | null = null, fname: string | null = null;
       if (job.customer_id && ctx) {
         setBusy('Rapport wird erstellt …');
-        const blob = await buildPdf(job, ctx, r, { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, name(job.assignee_id ?? me.profile.id), await companyLogo());
+        const blob = await buildPdf(job, ctx, r, { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, (crewOf(job).length ? crewOf(job) : [me.profile.id]).map(name).join(', '), await companyLogo());
         const street = (ctx.site?.street ?? ctx.site?.name ?? job.title).replace(/[^\wäöüÄÖÜ -]+/g, '').trim().replace(/\s+/g, '-');
         fname = `Rapport-${job.date}-${street}.pdf`;
         setBusy('Wird beim Kunden abgelegt …');

@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, addr, mapsUrl, tel, useConfirm } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Customer, CustomerKind, Job, Plan, Site } from '../../lib/data';
+import { crewOf, type Customer, type CustomerKind, type Job, type Plan, type Site } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
 import { canUse, moduleByKey } from '../../lib/modules';
@@ -124,7 +124,7 @@ function Detail({ edit }: ModProps) {
           {[...upcoming, ...past].map((j) => (
             <Link key={j.id} to={`/m/einsatzplanung/auftrag/${j.id}`} className="jrow">
               <span className="jdate">{dateCH(j.date)}<br /><span className="muted small">{j.start_time}–{j.end_time}</span></span>
-              <span className="lmain"><b>{j.title}</b><span className="muted small">{name(j.assignee_id)}</span></span>
+              <span className="lmain"><b>{j.title}</b><span className="muted small">{crewOf(j).map(name).join(', ')}</span></span>
               <span className={'pill ' + JOB_STATUS[j.status][1]}>{JOB_STATUS[j.status][0]}</span>
             </Link>
           ))}

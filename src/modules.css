@@ -184,6 +184,7 @@ body.dragmode, body.dragmode * { cursor: grabbing !important; -webkit-user-selec
 .tl-break span { display: inline-flex; align-items: center; gap: 3px; }
 .tl-break small { font-size: 10.5px; font-weight: 500; }
 .tl-card { position: absolute; z-index: 2; align-content: center; gap: 0; overflow: hidden; padding: 3px 7px 3px 9px; font-size: 12.5px; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 2px rgba(18, 41, 74, .08); }
+.tl-card { grid-template-columns: minmax(0, 1fr); }
 .tl-card b, .tl-card .small { overflow: hidden; text-overflow: ellipsis; }
 .tl-card.tiny { padding-left: 6px; padding-right: 4px; font-size: 11.5px; }
 .tl-now { position: absolute; top: 0; bottom: 0; z-index: 3; width: 2px; margin-left: -1px; background: #dc2626; pointer-events: none; }
@@ -202,6 +203,16 @@ body.dragmode, body.dragmode * { cursor: grabbing !important; -webkit-user-selec
 .dr-chips button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
 .dr-chips .cnt { margin-left: 2px; padding: 0 6px; border-radius: 999px; background: var(--sky); color: var(--blue-d); font-size: 11.5px; }
 .dr-chips button.on .cnt { background: rgba(255, 255, 255, .18); color: #fff; }
+/* Mehrere Mitarbeitende pro Auftrag */
+.teampick { display: flex; flex-wrap: wrap; gap: 6px; }
+.teampick button { display: inline-flex; align-items: center; gap: 4px; min-height: 38px; padding: 5px 13px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted-2); font-size: 14px; font-weight: 600; }
+.teampick button:hover { border-color: #b9cdf6; }
+.teampick button.on { background: var(--sky); border-color: var(--blue); color: var(--blue-d); }
+.tm { display: inline-flex; align-items: center; gap: 4px; color: var(--blue-d) !important; font-weight: 600; }
+.tm .ic { flex: none; }
+.tmi { margin-right: 3px; color: var(--blue-d); }
+.tmi .ic { vertical-align: -1px; }
+.tmark { display: inline-flex; align-items: center; gap: 2px; margin-left: 5px; padding: 0 5px; border-radius: 999px; background: #fff; color: var(--blue-d); font-size: 10.5px; font-weight: 700; line-height: 15px; vertical-align: 1px; }
 .dr-body { display: grid; gap: 14px; }
 .dr-body.two { grid-template-columns: minmax(0, 1.45fr) minmax(290px, 1fr); align-items: start; }
 .rmap-box { position: relative; }

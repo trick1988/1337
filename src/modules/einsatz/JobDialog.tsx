@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBox, Modal } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Customer, Job, Site } from '../../lib/data';
+import { onJob, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
 import type { Employee } from '../../lib/types';
 import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
@@ -33,6 +34,8 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const [siteSel, setSiteSel] = useState(initial?.site_id ?? '');
   const [newS, setNewS] = useState<SiteDraft>(blankSite());
   const [billing, setBilling] = useState<'' | 'rechnung' | 'ohne'>(initial?.billing ?? '');
+  // Weitere Mitarbeitende (z. B. Arbeiten zu zweit)
+  const [team, setTeam] = useState<string[]>(initial?.team_ids ?? []);
   const [force, setForce] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,8 +92,11 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const opts = (v: string, list: string[]) => (list.includes(v) || !v ? list : [...list, v].sort());
   const startOpts = opts(f.start_time, QUARTERS.filter((t) => toMin(t) < LAST_QUARTER));
   const endOpts = opts(end, QUARTERS.filter((t) => toMin(t) > toMin(f.start_time)));
-  const clash = f.assignee_id && jobs.filter((j) => j.id !== initial?.id && j.assignee_id === f.assignee_id && j.date === f.date && j.status !== 'abgesagt'
-    && toMin(j.start_time) < toMin(end) && toMin(f.start_time) < toMin(j.end_time));
+  const crew = [...(f.assignee_id ? [f.assignee_id] : []), ...team.filter((x) => x !== f.assignee_id)];
+  const toggle = (id: string) => setTeam((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  // Überschneidungen für alle eingeteilten Personen
+  const clash = crew.flatMap((p) => jobs.filter((j) => j.id !== initial?.id && onJob(j, p) && j.date === f.date && j.status !== 'abgesagt'
+    && toMin(j.start_time) < toMin(end) && toMin(f.start_time) < toMin(j.end_time)).slice(0, 1).map((j) => ({ p, j })));
 
   async function save() {
     setErr(null);
@@ -122,7 +128,7 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
       }
       if (newC || siteSel === OWN || siteSel === NEW) onData();
       // 3. Auftrag
-      const row = clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: f.assignee_id || null, billing: bill });
+      const row = { ...clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: crew[0] ?? null, billing: bill }), team_ids: crew.slice(1) };
       if (initial) { await backend.update('jobs', initial.id, row); onSaved({ ...initial, ...row } as Job, note); }
       else onSaved(await backend.insert<Job>('jobs', row), note);
     } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -198,12 +204,22 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
             <select id="j-a" value={f.assignee_id} onChange={set('assignee_id')}><option value="">– noch nicht zugeteilt –</option>{people.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.job_title ? ` (${p.job_title})` : ''}</option>)}</select></div>
           <div className="fl"><label htmlFor="j-d">Datum *</label><input id="j-d" type="date" required value={f.date} onChange={set('date')} /><span className="muted small">{f.date && dayLabel(f.date, true)}</span></div>
         </div>
+        <div className="fl"><span className="flab" id="j-tl2">Weitere Mitarbeitende</span>
+          <div className="teampick" role="group" aria-labelledby="j-tl2">
+            {people.filter((p) => p.active && p.id !== f.assignee_id).map((p) => (
+              <button key={p.id} type="button" aria-pressed={team.includes(p.id)} className={team.includes(p.id) ? 'on' : ''} onClick={() => toggle(p.id)}>
+                {team.includes(p.id) && <Icon name="check" size={14} />}{p.full_name}
+              </button>
+            ))}
+          </div>
+          <span className="muted small">Für Arbeiten zu zweit oder im Team: Der Auftrag erscheint bei allen im Plan und unter «Meine Einsätze».</span>
+        </div>
         <div className="row2">
           <div className="fl"><label htmlFor="j-f">Von *</label><select id="j-f" required value={f.start_time} onChange={(e) => setStart(e.target.value)}>{startOpts.map((t) => <option key={t} value={t}>{t} Uhr</option>)}</select></div>
           <div className="fl"><label htmlFor="j-u">Bis *</label><select id="j-u" required value={end} onChange={set('end_time')}>{endOpts.map((t) => <option key={t} value={t}>{t} Uhr</option>)}</select></div>
         </div>
         <span className="muted small tickhint">Termine im 15-Minuten-Takt: volle Stunde, Viertel nach, halb, Viertel vor.</span>
-        {clash && clash.length > 0 && <p className="warn">Achtung: {people.find((p) => p.id === f.assignee_id)?.full_name} hat zur selben Zeit schon «{clash[0].title}» ({clash[0].start_time}–{clash[0].end_time}).</p>}
+        {clash.map(({ p, j }) => <p key={p} className="warn">Achtung: {people.find((x) => x.id === p)?.full_name} hat zur selben Zeit schon «{j.title}» ({j.start_time}–{j.end_time}).</p>)}
 
         <div className="fl"><span className="flab" id="j-bl">Nach dem Einsatz</span>
           <div className="seg" role="radiogroup" aria-labelledby="j-bl">
