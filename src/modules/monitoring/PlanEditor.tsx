@@ -84,17 +84,28 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     const has = !!r && r.width > 1 && r.height > 1;
     // Beschriftungen haben eine feste Grösse am Bildschirm: je weiter die Ansicht, desto grösser sind sie in Bildpunkten.
     // Darum den Ausschnitt einige Male nachrechnen, bis auch weit aussen liegende Beschriftungen ganz hineinpassen.
+    // Der Plan selbst bleibt dabei gut sichtbar (Handy: mindestens 85 % der Breite, Computer: mindestens 300 px bzw. 60 % der Fläche);
+    // was dann nicht mehr passt, erreicht man durch Verschieben.
     let kk = has ? Math.max(W / r.width, H / r.height) : 1;
-    let v: VB = { x: 0, y: 0, w: W, h: H };
-    for (let n = 0; n < 8; n++) {
+    const kMax = !has ? Infinity : r.width < 640 ? kk / 0.85 : Math.max(W, H) / Math.min(300, 0.6 * Math.min(r.width, r.height));
+    const box = (k: number) => {
       let x0 = 0, y0 = 0, x1 = W, y1 = H;
-      for (const i of list) { const b = labelBox(i, label(i), kk); x0 = Math.min(x0, b.rx); x1 = Math.max(x1, b.rx + b.tw); y0 = Math.min(y0, b.by - b.th / 2); y1 = Math.max(y1, b.by + b.th / 2); }
+      for (const i of list) { const b = labelBox(i, label(i), k); x0 = Math.min(x0, b.rx); x1 = Math.max(x1, b.rx + b.tw); y0 = Math.min(y0, b.by - b.th / 2); y1 = Math.max(y1, b.by + b.th / 2); }
       const m = Math.max(x1 - x0, y1 - y0) * 0.05;
-      v = { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
-      if (!has || !list.length) break;
+      return { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
+    };
+    let v: VB = box(kk);
+    for (let n = 0; has && list.length && n < 12; n++) {
       const next = Math.max(v.w / r.width, v.h / r.height);
       if (next <= kk * 1.005) break;
-      kk = next;
+      if (next >= kMax) {
+        // Nicht weiter verkleinern: Ausschnitt in Richtung der Beschriftungen schieben, der Plan bleibt ganz im Bild
+        const b = box(kMax), w = r.width * kMax, h = r.height * kMax;
+        const cx = Math.min(w / 2, Math.max(W - w / 2, b.x + b.w / 2)), cy = Math.min(h / 2, Math.max(H - h / 2, b.y + b.h / 2));
+        v = { x: cx - w / 2, y: cy - h / 2, w, h };
+        break;
+      }
+      kk = next; v = box(kk);
     }
     setVb(v);
   }, [W, H, items, label]);

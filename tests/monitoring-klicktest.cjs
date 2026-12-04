@@ -220,6 +220,8 @@ async function pdfText(buf) {
   await login(q, 'Firmen-Admin');
   await openPlan(q);
   await q.screenshot({ path: S + 'mon-8-handy.png' });
+  const qi = await q.locator('.canvas svg image').boundingBox(), qc = await q.locator('.canvas').boundingBox();
+  ok(qi.width >= qc.width * 0.84 && qi.x >= qc.x - 1 && qi.x + qi.width <= qc.x + qc.width + 1, `Handy: Plan bleibt trotz Beschriftungen neben dem Plan gross und ganz im Bild (${Math.round(qi.width)} von ${Math.round(qc.width)} px)`);
   const c = await q.locator('.canvas').boundingBox(), lt = await lbl(q, 'Tunnelfalle (TF001)').boundingBox();
   const k0 = (await db(q)).data.plan_items.find((i) => i.code === 'TF001' && i.plan_id === PLAN);
   let x = lt.x + Math.min(40, lt.width / 4), y = lt.y + lt.height / 2;
