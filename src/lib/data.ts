@@ -53,7 +53,7 @@ export interface ShiftGroup extends Row { name: string; color: string; leader_id
 export interface ShiftGroupMember extends Row { group_id: string; profile_id: string }
 export interface ShiftType extends Row { name: string; code: string; start_time: string; end_time: string; color: string; breaks: ShiftBreak[] }
 export interface Shift extends Row { profile_id: string; type_id: string | null; date: string; start_time: string; end_time: string; label: string | null; note: string | null; breaks: ShiftBreak[]; created_by: string | null }
-export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number }
+export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null }
 
 // Artikel im Monitoringplan
 export const ARTICLES = [

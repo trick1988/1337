@@ -104,6 +104,7 @@ fieldset.box legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: 
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .pinfo { display: grid; gap: 4px; padding: 12px 14px; }
 .drop { display: grid; justify-items: center; gap: 10px; padding: 16px; border: 1.5px dashed #b9cdf6; border-radius: 14px; background: #f7faff; text-align: center; }
+.drop.over { border-color: var(--blue); background: var(--sky); }
 .drop img { max-width: 100%; max-height: 240px; border-radius: 8px; box-shadow: var(--shadow); }
 
 /* Monitoring: Plan-Editor */
@@ -331,6 +332,10 @@ ul.plain { margin: 0; padding-left: 18px; }
 .settings { display: grid; gap: 18px; }
 .settings .card { display: grid; gap: 12px; }
 .settings h2 { margin: 0; }
+.logoset { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; }
+.logobox { width: 260px; max-width: 100%; height: 104px; display: grid; place-items: center; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.logobox.none { border-style: dashed; background: var(--ground); }
+.logobox img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .setrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border-radius: 12px; background: var(--ground); }
 .setrow > span { display: grid; gap: 2px; }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

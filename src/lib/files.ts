@@ -27,7 +27,7 @@ async function fromPdf(file: File): Promise<PreparedImage> {
 async function fromImage(file: File): Promise<PreparedImage> {
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden.')); i.src = url; });
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Dieses Bild lässt sich nicht lesen. Bitte als JPG oder PNG speichern und nochmals wählen.')); i.src = url; });
     const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
@@ -38,11 +38,34 @@ async function fromImage(file: File): Promise<PreparedImage> {
   } finally { URL.revokeObjectURL(url); }
 }
 
+/** Bild? Manche Handys und Dateimanager liefern keinen Dateityp, dann zählt die Endung */
+const isImage = (f: File) => f.type.startsWith('image/') || (!f.type && /\.(jpe?g|png|webp|gif|bmp|heic|heif|svg)$/i.test(f.name));
+
 /** Plan oder Karte: Bild (JPG/PNG/…) oder PDF → verkleinertes JPG */
 export function prepareImage(file: File): Promise<PreparedImage> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return fromPdf(file);
-  if (file.type.startsWith('image/')) return fromImage(file);
+  if (isImage(file)) return fromImage(file);
   return Promise.reject(new Error('Bitte ein Bild (JPG, PNG) oder ein PDF wählen.'));
+}
+
+/** Firmenlogo: PNG (Transparenz bleibt), höchstens 900 × 360 Pixel. SVG wird scharf in diese Grösse gerechnet. */
+export async function prepareLogo(file: File): Promise<PreparedImage> {
+  if (!isImage(file)) throw new Error('Bitte das Logo als Bild wählen (PNG, JPG oder SVG).');
+  if (file.size > 5e6) throw new Error('Das Logo ist grösser als 5 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Dieses Bild lässt sich nicht lesen. Bitte das Logo als PNG oder JPG hochladen.')); i.src = url; });
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h) throw new Error('Dieses Bild lässt sich nicht lesen. Bitte das Logo als PNG oder JPG hochladen.');
+    const fit = Math.min(900 / w, 360 / h);
+    const k = file.type === 'image/svg+xml' ? fit : Math.min(1, fit); // Fotos nicht vergrössern
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return { blob: await canvasToBlob(c, 'image/png'), width: c.width, height: c.height, name: 'firmenlogo.png' };
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /** Dokument (Ausweis, Auszug): Fotos verkleinern, PDFs unverändert */

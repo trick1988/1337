@@ -20,7 +20,7 @@ export default function Buchhaltung(p: ModProps) {
     <Routes>
       <Route index element={<List {...p} />} />
       <Route path="neu/:kind" element={<Editor {...p} />} />
-      <Route path=":id" element={<Editor {...p} />} />
+      <Route path=":id" element={<EditorById {...p} />} />
     </Routes>
   );
 }
@@ -109,6 +109,12 @@ function List({ edit }: ModProps) {
 
 const blankLine = (): InvoiceLine => ({ text: '', qty: 1, unit: 'Stk.', price: 0 });
 const UNITS = ['Stk.', 'Std.', 'Pauschal', 'Besuch', 'km', 'kg', 'l', 'm', 'm²'];
+
+/** Ein anderer Beleg (z. B. zurück zur Offerte) beginnt mit frischem Formular statt mit dem vorherigen */
+function EditorById(p: ModProps) {
+  const { id } = useParams();
+  return <Editor key={id} {...p} />;
+}
 
 function Editor({ edit }: ModProps) {
   const { id, kind: newKind } = useParams();
@@ -210,8 +216,8 @@ function Editor({ edit }: ModProps) {
     if (isNew || dirty) { if (!edit || inv.status !== 'entwurf') return; cur = await save({}, 'Gespeichert.'); if (!cur) return; }
     const doc = cur;
     await openBlob(async () => {
-      const { buildInvoicePdf } = await import('./pdf');
-      return buildInvoicePdf({ inv: doc, customer: cust, site, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder });
+      const [{ buildInvoicePdf }, { loadLogo }] = await Promise.all([import('./pdf'), import('../../lib/logo')]);
+      return buildInvoicePdf({ inv: doc, customer: cust, site, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
     }, `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
   }
   function addMaterial(itemId: string) {

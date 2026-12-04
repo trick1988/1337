@@ -70,7 +70,7 @@ function List({ edit }: ModProps) {
           );
         })}
       </div>
-      {up && customers.rows && sites.rows && <UploadDialog customers={customers.rows} sites={sites.rows} onClose={() => setUp(false)} onDone={(p) => { setUp(false); toast('Plan hochgeladen. Jetzt Fallen setzen.'); nav(p.id); }} />}
+      {up && <UploadDialog customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setUp(false)} onDone={(p) => { setUp(false); toast('Plan hochgeladen. Jetzt Fallen setzen.'); nav(p.id); }} />}
     </AppShell>
   );
 }
@@ -81,6 +81,7 @@ function UploadDialog({ customers, sites, onClose, onDone, initial }: { customer
   const [f, setF] = useState({ name: initial?.name ?? '', kind: initial?.kind ?? 'plan', customer_id: initial?.customer_id ?? '', site_id: initial?.site_id ?? '' });
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value, ...(k === 'customer_id' ? { site_id: '' } : {}) });
 
   async function pick(file: File) {
@@ -106,8 +107,9 @@ function UploadDialog({ customers, sites, onClose, onDone, initial }: { customer
       footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="plan" disabled={!!busy}>{busy ?? 'Speichern'}</button></>}>
       <form id="plan" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {!initial && (
-          <div className="drop">
-            {preview ? <img src={preview} alt="Vorschau" /> : <p className="muted">Gebäudeplan oder Karte als Bild (JPG, PNG) oder PDF. Bei PDFs wird die erste Seite verwendet. Für Karten z. B. einen Screenshot aus Google Earth oder map.geo.admin.ch.</p>}
+          <div className={'drop' + (over ? ' over' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file && !busy) void pick(file); }}>
+            {preview ? <img src={preview} alt="Vorschau" /> : <p className="muted">Gebäudeplan oder Karte als Bild (JPG, PNG) oder PDF. Bei PDFs wird die erste Seite verwendet. Für Karten z. B. einen Screenshot aus Google Earth oder map.geo.admin.ch. Am Computer können Sie die Datei auch hierher ziehen.</p>}
             <FileButton accept="image/*,application/pdf" onFile={(file) => void pick(file)} disabled={!!busy}>{img ? 'Andere Datei wählen' : 'Datei wählen'}</FileButton>
             {img && <span className="muted small">{img.width} × {img.height} Pixel</span>}
           </div>

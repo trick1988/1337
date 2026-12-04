@@ -5,6 +5,7 @@ import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { ARTICLES, type Customer, type Job, type Plan, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
 import { dateCH } from '../../lib/format';
+import { companyLogo, fitLogo, type Logo } from '../../lib/logo';
 import { usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
@@ -77,7 +78,7 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void
 interface Rep { work: string; finding: string; start: string; end: string; signer: string; sig: string | null }
 
 /** Rapport als PDF (A4) erstellen. jsPDF wird erst hier geladen. */
-async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string) {
+async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string, logo: Logo | null) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const L = 18, W = 174, navy = [18, 41, 74] as const, blue = [37, 99, 235] as const;
@@ -89,6 +90,9 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
     lines.forEach((l) => { need(size * 0.45); doc.text(l, L, y); y += size * 0.45; });
   };
   const head = (t: string) => { y += 4; need(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(blue[0], blue[1], blue[2]); doc.text(t.toUpperCase(), L, y); y += 6; };
+
+  // Firmenlogo oben links (höchstens 55 × 18 mm), der Kopf rückt darunter
+  if (logo) { const s = fitLogo(logo, 55, 18); doc.addImage(logo.data, logo.fmt, L, 12, s.w, s.h); y = 12 + s.h + 7; }
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(company.name, L, y);
   doc.setFontSize(18); doc.text('Arbeitsrapport', L + W, y, { align: 'right' });
@@ -157,7 +161,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
       let path: string | null = null, fname: string | null = null;
       if (job.customer_id && ctx) {
         setBusy('Rapport wird erstellt …');
-        const blob = await buildPdf(job, ctx, r, { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, name(job.assignee_id ?? me.profile.id));
+        const blob = await buildPdf(job, ctx, r, { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, name(job.assignee_id ?? me.profile.id), await companyLogo());
         const street = (ctx.site?.street ?? ctx.site?.name ?? job.title).replace(/[^\wäöüÄÖÜ -]+/g, '').trim().replace(/\s+/g, '-');
         fname = `Rapport-${job.date}-${street}.pdf`;
         setBusy('Wird beim Kunden abgelegt …');

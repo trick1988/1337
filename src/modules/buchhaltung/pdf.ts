@@ -2,12 +2,14 @@
 import type { jsPDF as JsPDF } from 'jspdf';
 import type { CompanySettings, Customer, Invoice, Site } from '../../lib/data';
 import { dateCH, localISO } from '../../lib/format';
+import { fitLogo, type Logo } from '../../lib/logo';
 import { type Addr, customerAddr, formatIban, formatRef, lineAmount, qrBill, qrPayload, splitAddress, totals, validIban } from './invoice';
 
 export interface PdfInput {
   inv: Invoice; customer: Customer | null; site?: Site | null;
   company: { name: string; address: string | null }; settings: CompanySettings | null;
   reminder?: boolean;
+  logo?: Logo | null;
 }
 
 const money = (n: number) => { const [i, f] = Math.abs(n).toFixed(2).split('.'); return `${n < 0 ? '-' : ''}${i.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}.${f}`; };
@@ -29,6 +31,8 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const contact = [o.company.address, [st?.phone, st?.email].filter(Boolean).join(' · '), st?.website].filter(Boolean) as string[];
   contact.forEach((line, k) => doc.text(line, L, 28 + k * 4.4));
   doc.setDrawColor(...BLUE); doc.setLineWidth(0.8); doc.line(L, 42, L + 14, 42);
+  // Firmenlogo oben rechts (höchstens 62 × 24 mm), darunter beginnt das Adressfenster
+  if (o.logo) { const s = fitLogo(o.logo, 62, 24); doc.addImage(o.logo.data, o.logo.fmt, R - s.w, 12, s.w, s.h); }
 
   // Empfänger (Fenster rechts)
   doc.setTextColor(...NAVY); doc.setFontSize(10.5);

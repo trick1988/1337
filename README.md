@@ -16,7 +16,7 @@ React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supab
 | Kacheln | Startseite zeigt nur freigegebene Module, auf dem Handy 3 Kacheln pro Reihe. Nicht freigegebene Module erscheinen nirgends |
 | Superadmin | Kennzahlen (Firmen, Lizenzen, Monatsumsatz, Verlängerungen), alle Firmen und Benutzer, Firma sperren, Protokoll. **Weitere Superadmins** anlegen (Stellvertretung), deaktivieren und ihnen ein neues Passwort setzen. Die Datenbank lässt den letzten aktiven Superadmin nie deaktivieren oder löschen, damit der Zugang nicht verloren geht |
 | Protokoll | Jede Änderung an Firmen, Lizenzen, Benutzern und Rechten wird mit Name und Zeit festgehalten |
-| Einstellungen | Nur Firmen-Admin: Standard «Rapport mit Rechnung» oder «ohne Rechnung», Stundenansatz, Anfahrtspauschale, MWST, Angaben für Rechnungen (IBAN, MWST-Nr., Zahlungsfrist), Sollzeit pro Woche |
+| Einstellungen | Nur Firmen-Admin: **Firmenlogo** (PNG, JPG oder SVG; erscheint automatisch oben rechts auf Rechnungen, Offerten und Zahlungserinnerungen und oben links auf Rapporten), Standard «Rapport mit Rechnung» oder «ohne Rechnung», Stundenansatz, Anfahrtspauschale, MWST, Angaben für Rechnungen (IBAN, MWST-Nr., Zahlungsfrist), Sollzeit pro Woche |
 
 ### Module (Etappe 3)
 
@@ -45,13 +45,14 @@ Alle Regeln gelten **in der Datenbank**, nicht nur in der Oberfläche. Wer an de
 - `supabase/functions/trick2-admin/`: Logins anlegen und Passwörter setzen. Das braucht den geheimen Service-Schlüssel, deshalb läuft es auf dem Server von Supabase und nie im Browser.
 - `supabase/migrations/0002_module.sql`: Tabellen und Regeln der Module, z. B. «nur mit Recht auf das Modul», «persönliche Dokumente sieht nur die Person selbst und wer im Mitarbeiterbereich bearbeiten darf», private Dateiablage pro Firma.
 - `supabase/migrations/0003_personalplanung.sql`: Gruppen, Schichtarten, Schichten mit Pausen. Teamleiter sehen und planen nur die Mitglieder ihrer Gruppen, Mitarbeitende nur ihre eigenen Schichten; Pausen müssen in der Schicht liegen, niemand wird doppelt eingeplant. Dazu der Schutz «mindestens ein aktiver Superadmin».
-- `npm run test:db` prüft 36 Regeln des Grundgerüsts, 68 der Module und 55 der Personalplanung und des Superadmins gegen eine echte Postgres-Datenbank (PGlite), z. B. «Admin kann niemanden zum Superadmin machen», «Gesperrte Firma: Admin hat keine Rechte mehr» oder «Teamleiterin sieht keine Schichten fremder Gruppen».
+- `supabase/migrations/0004_firmenlogo.sql`: Firmenlogo in den Einstellungen. Das Logo liegt im eigenen Firmenordner (`<firma>/shared/`), alle der Firma dürfen es laden (für Rapporte und Rechnungen), ändern und löschen darf es nur ein Admin.
+- `npm run test:db` prüft 36 Regeln des Grundgerüsts, 68 der Module und 55 der Personalplanung und des Superadmins sowie 17 des Firmenlogos gegen eine echte Postgres-Datenbank (PGlite), z. B. «Admin kann niemanden zum Superadmin machen», «Gesperrte Firma: Admin hat keine Rechte mehr» oder «Teamleiterin sieht keine Schichten fremder Gruppen».
 
 ## Einrichten (einmalig, ca. 20 Minuten, kostenlos)
 
 ### 1. Supabase-Projekt
 1. Auf [supabase.com](https://supabase.com) ein Konto und ein Projekt anlegen (Free Plan, Region *Central EU (Zürich)* oder *Frankfurt*).
-2. **SQL Editor** → Inhalt von `supabase/migrations/0001_grundgeruest.sql` einfügen → *Run*. Danach gleich mit `0002_module.sql` (Tabellen der Module, Regeln, Dateiablage) und `0003_personalplanung.sql` (Personalplanung, Superadmin-Schutz). Bei einer bestehenden Installation genügt `0003_personalplanung.sql`: alle Firmen erhalten das Modul automatisch.
+2. **SQL Editor** → Inhalt von `supabase/migrations/0001_grundgeruest.sql` einfügen → *Run*. Danach gleich mit `0002_module.sql` (Tabellen der Module, Regeln, Dateiablage), `0003_personalplanung.sql` (Personalplanung, Superadmin-Schutz) und `0004_firmenlogo.sql` (Firmenlogo). Bei einer bestehenden Installation genügen die noch fehlenden Dateien, z. B. nur `0004_firmenlogo.sql`.
    Der private Speicher-Bucket `files` wird von `0002_module.sql` angelegt (Gebäudepläne, Dokumente).
 3. **Authentication → Sign In / Providers → Email**: *Allow new users to sign up* **ausschalten**. Logins entstehen nur über Trick2.
 4. **Authentication → URL Configuration**: *Site URL* auf die Adresse der App setzen (zuerst `http://localhost:5173`, später die echte Adresse) und dieselbe Adresse unter *Redirect URLs* eintragen. Dorthin führt der Link aus der E-Mail «Passwort vergessen»; Trick2 fragt dann nach einem neuen Passwort.
@@ -111,11 +112,11 @@ npm run build:demo        # Ordner dist-demo/, öffnet auch als einzelne Datei
 ## Prüfen
 ```bash
 npm run typecheck         # TypeScript
-npm run test:db           # Datenbank-Regeln (Grundgerüst, Module, Personalplanung, Superadmin-Skript) gegen PGlite
+npm run test:db           # Datenbank-Regeln (Grundgerüst, Module, Personalplanung, Superadmin-Skript, Firmenlogo) gegen PGlite
 npm run test:unit         # Rechnungslogik (Beträge, Rundung, IBAN, QR-Code) und Schichtlogik (Pausen, Mitternacht, Kalender)
 npm run test:demo         # Klicktests im Browser (braucht: npm i -D playwright && npx playwright install chromium)
 ```
-Klicktests: `demo-klicktest` (Grundgerüst, Rechte), `module-klicktest` (Kunden, Einsatzplanung, Monitoring), `block2-klicktest` (Zeit, Lager, Nachrichten), `rapport-klicktest` (Kundenarten, Kunde im Auftrag, Doppel-Schutz, Rapport mit Unterschrift auf dem Handy, PDF beim Kunden, Rechnungsentwurf, Einstellungen), `block3-klicktest` (Fahrzeuge, Maschinen, Mitarbeiterbereich, Buchhaltung mit QR-Rechnung, Zahlungserinnerung, Offerte → Rechnung, CSV), `planung-klicktest` (Personalplanung als Teamleiterin, Admin und Mitarbeiter auf dem Handy: Schicht mit Pausen, Überschneidung über Mitternacht, Tag/Woche/Monat, Einteilen, Vorwoche übernehmen, Gruppen, Schichtarten), `konto-klicktest` (Superadmin-Stellvertretung, deaktivieren, Passwort setzen und ändern), `handy-breite-klicktest` (jede Seite für Admin, Mitarbeiter und Superadmin passt auf den Handy-Bildschirm, ohne Herauszoomen). Mit der Umgebungsvariable `SHOTS=<ordner>` speichern die Tests Bildschirmfotos und PDFs.
+Klicktests: `demo-klicktest` (Grundgerüst, Rechte), `module-klicktest` (Kunden, Einsatzplanung, Monitoring), `block2-klicktest` (Zeit, Lager, Nachrichten), `rapport-klicktest` (Kundenarten, Kunde im Auftrag, Doppel-Schutz, Rapport mit Unterschrift auf dem Handy, PDF beim Kunden, Rechnungsentwurf, Einstellungen), `block3-klicktest` (Fahrzeuge, Maschinen, Mitarbeiterbereich, Buchhaltung mit QR-Rechnung, Zahlungserinnerung, Offerte → Rechnung, CSV), `planung-klicktest` (Personalplanung als Teamleiterin, Admin und Mitarbeiter auf dem Handy: Schicht mit Pausen, Überschneidung über Mitternacht, Tag/Woche/Monat, Einteilen, Vorwoche übernehmen, Gruppen, Schichtarten), `konto-klicktest` (Superadmin-Stellvertretung, deaktivieren, Passwort setzen und ändern), `handy-breite-klicktest` (jede Seite für Admin, Mitarbeiter und Superadmin passt auf den Handy-Bildschirm, ohne Herauszoomen), `logo-klicktest` (Firmenlogo hochladen, ersetzen, entfernen; Logo auf Rechnung, Offerte und Rapport des Technikers), `datei-klicktest` (Dateiauswahl öffnet sich auch in Browsern, die einen Klick per Skript blockieren, z. B. Firefox oder Samsung Internet auf Android; Tastatur, Ziehen und Ablegen, Bilder ohne Dateityp). Mit der Umgebungsvariable `SHOTS=<ordner>` speichern die Tests Bildschirmfotos und PDFs.
 
 ## Grenzen der Gratis-Stufen
 - Supabase Free (Stand 2025, aktuell auf supabase.com/pricing prüfen): 500 MB Datenbank, 1 GB Dateien, 50'000 aktive Benutzer pro Monat. **Ein Projekt pausiert nach 7 Tagen ohne Zugriff**; im Dashboard mit einem Klick wieder starten. Für den echten Betrieb mit Kunden später auf *Pro* wechseln.

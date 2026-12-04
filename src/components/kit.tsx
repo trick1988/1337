@@ -38,11 +38,15 @@ export function SearchBox({ value, onChange, placeholder, id }: { value: string;
 /** Datei wählen (Knopf) */
 export function FileButton({ accept, onFile, children, className = 'btn', disabled }: { accept: string; onFile: (f: File) => void; children: ReactNode; className?: string; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
+  // Das unsichtbare Dateifeld liegt über dem ganzen Knopf: Der Finger trifft direkt das Dateifeld, ohne Umweg über ein Skript.
+  // So öffnet sich die Auswahl auch in Firefox, Samsung Internet und App-Browsern (dort blockiert ein per Skript ausgelöster Klick oft).
   return (
-    <>
-      <button type="button" className={className} onClick={() => ref.current?.click()} disabled={disabled}>{children}</button>
-      <input ref={ref} type="file" accept={accept} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-    </>
+    <label className={className + ' filebtn'} role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined}
+      onKeyDown={(e) => { if (!disabled && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ref.current?.click(); } }}>
+      {children}
+      <input ref={ref} type="file" accept={accept} className="filein" tabIndex={-1} aria-hidden="true" disabled={disabled}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+    </label>
   );
 }
 

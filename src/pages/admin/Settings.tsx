@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
+import { FileButton } from '../../components/kit';
 import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { CompanySettings } from '../../lib/data';
+import { prepareLogo } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
 
 const num = (s: string) => Number(String(s).replace(',', '.'));
 
-/** Firmeneinstellungen (nur Admin): Rapport & Rechnung, Ansätze, Angaben für Rechnungen, Arbeitszeit */
+/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Ansätze, Angaben für Rechnungen, Arbeitszeit */
 export default function Settings() {
   const me = useMe();
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
@@ -17,8 +19,11 @@ export default function Settings() {
   const [inv, setInv] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const filled = useRef(false);
   useEffect(() => {
-    if (!rows) return;
+    // Nur beim ersten Laden füllen: ein neues Logo lädt die Einstellungen neu, ohne Eingaben zu überschreiben
+    if (!rows || filled.current) return;
+    filled.current = true;
     const c = rows[0];
     setInv(c?.report_invoice ?? true);
     setF({
@@ -47,6 +52,7 @@ export default function Settings() {
       <ErrorBox msg={err} />
       {!f ? <Spinner /> : (
         <form className="settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <LogoCard cur={cur} reload={reload} />
           <section className="card">
             <h2>Rapport und Rechnung nach dem Einsatz</h2>
             <p className="muted">Wenn ein Einsatz erledigt ist, legt Trick2 den Rapport als PDF beim Kunden unter «Dokumente» ab (mit Strasse und Datum). Hier bestimmen Sie, ob dazu automatisch ein Rechnungsentwurf entsteht.</p>
@@ -86,5 +92,68 @@ export default function Settings() {
         </form>
       )}
     </AppShell>
+  );
+}
+
+/** Firmenlogo: wird sofort gespeichert und erscheint auf Rechnungen, Offerten, Zahlungserinnerungen und Rapporten */
+function LogoCard({ cur, reload }: { cur: CompanySettings | undefined; reload: () => Promise<unknown> | void }) {
+  const path = cur?.logo_path ?? null;
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (path) backend.fileUrl(path).then((u) => live && setUrl(u)).catch(() => live && setErr('Das Logo konnte nicht geladen werden.'));
+    return () => { live = false; };
+  }, [path]);
+
+  async function put(next: string | null) {
+    if (cur) await backend.update('company_settings', cur.id, { logo_path: next });
+    else await backend.insert('company_settings', { logo_path: next });
+  }
+  async function upload(file: File) {
+    setBusy(true); setErr(null);
+    let fresh: string | null = null;
+    try {
+      const p = await prepareLogo(file);
+      fresh = await backend.upload(p.blob, p.name);
+      await put(fresh);
+      if (path) await backend.removeFile(path).catch(() => undefined);
+      toast('Logo gespeichert. Es erscheint ab sofort auf Rechnungen, Offerten und Rapporten.');
+      await reload();
+    } catch (e) {
+      if (fresh) await backend.removeFile(fresh).catch(() => undefined);
+      setErr((e as Error).message);
+    } finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!path) return;
+    setBusy(true); setErr(null);
+    try {
+      await put(null);
+      await backend.removeFile(path).catch(() => undefined);
+      toast('Logo entfernt. Neue PDFs entstehen ohne Logo.');
+      await reload();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="card" aria-label="Firmenlogo">
+      <h2>Firmenlogo</h2>
+      <p className="muted">Erscheint automatisch auf Rechnungen, Offerten, Zahlungserinnerungen und Rapporten. Am besten als PNG mit transparentem Hintergrund, JPG oder SVG geht auch.</p>
+      <div className="logoset">
+        <div className={'logobox' + (path ? '' : ' none')}>
+          {path ? (url ? <img src={url} alt="Firmenlogo" /> : <Spinner />) : <span className="muted small">Noch kein Logo</span>}
+        </div>
+        <div className="row wrap">
+          <FileButton accept="image/png,image/jpeg,image/webp,image/svg+xml" onFile={(file) => void upload(file)} disabled={busy} className={'btn' + (path ? '' : ' pri')}>
+            {busy ? 'Wird gespeichert …' : path ? 'Anderes Logo wählen' : 'Logo hochladen'}
+          </FileButton>
+          {path && <button type="button" className="btn" onClick={() => void remove()} disabled={busy}>Entfernen</button>}
+        </div>
+      </div>
+      <ErrorBox msg={err} />
+    </section>
   );
 }
