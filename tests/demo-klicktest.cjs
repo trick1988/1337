@@ -117,7 +117,7 @@ async function login(p, label) {
   await mp.locator('.avbtn').click(); await mp.getByRole('button', { name: 'Abmelden' }).click();
   await mp.getByRole('button', { name: /^Superadmin/ }).click(); await mp.waitForSelector('.kpi');
   await mp.screenshot({ path: S + 'm5-super.png', fullPage: true });
-  const ow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const ow = await mp.evaluate(() => document.documentElement.scrollWidth > screen.width);
   ok(!ow, 'Kein horizontales Überlaufen auf dem Handy');
 
   console.log('\nERRORS:\n' + (errors.join('\n') || 'keine'));

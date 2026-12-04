@@ -157,11 +157,11 @@ const num = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
   ok(true, 'Handy: zurück zur Chatliste');
   await go(mp, '/m/zeiterfassung'); await mp.waitForSelector('.clock');
   await mp.screenshot({ path: S + 'b2-m-zeit.png', fullPage: true });
-  let ow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  let ow = await mp.evaluate(() => document.documentElement.scrollWidth > screen.width);
   ok(!ow, 'Handy: Zeiterfassung ohne seitliches Überlaufen');
   await go(mp, '/m/lager'); await mp.waitForSelector('.stock .li');
   await mp.screenshot({ path: S + 'b2-m-lager.png', fullPage: true });
-  ow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  ow = await mp.evaluate(() => document.documentElement.scrollWidth > screen.width);
   ok(!ow, 'Handy: Lager ohne seitliches Überlaufen');
 
   console.log('\nERRORS:\n' + (errors.join('\n') || 'keine'));

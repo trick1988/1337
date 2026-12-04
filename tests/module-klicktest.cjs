@@ -149,7 +149,7 @@ async function login(p, label, reset = true) {
   await mp.screenshot({ path: S + 'm3-plan.png', fullPage: true });
   await mp.goto('http://localhost:4998/index.html#/m/kunden'); await mp.waitForTimeout(400);
   ok(await mp.getByText('Kein Zugriff').count() === 1, 'Techniker ohne Kundenmodul: kein Zugriff');
-  const ow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const ow = await mp.evaluate(() => document.documentElement.scrollWidth > screen.width);
   ok(!ow, 'Kein seitliches Überlaufen auf dem Handy');
   console.log('\nERRORS:\n' + (errors.join('\n') || 'keine'));
   await b.close(); srv.close();

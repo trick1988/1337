@@ -126,7 +126,7 @@ const err = (p, want) => seen(p.locator('.err', { hasText: want }));
   await logout(mp);
   await form(mp, 'marco.keller@muster-sb.ch', 'Techniker-2027');
   ok(await seen(mp.locator('.tiles')), 'Mitarbeiter meldet sich mit neuem Passwort an');
-  ok(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Handy: kein seitliches Scrollen');
+  ok(await mp.evaluate(() => document.documentElement.scrollWidth <= screen.width + 1), 'Handy: kein seitliches Scrollen');
 
   await b.close(); srv.close();
   console.log(errors.length ? '\n' + errors.join('\n') : '\nAlles ok');

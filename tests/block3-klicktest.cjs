@@ -130,7 +130,7 @@ async function grabPdf(ctx, click) {
   ok(await mp.getByRole('button', { name: /Neues Fahrzeug/ }).count() === 0, 'Techniker (nur sehen) legt keine Fahrzeuge an');
   ok(await mp.getByRole('tab', { name: /Mein Fahrzeug/ }).count() === 1, 'Techniker: Filter «Mein Fahrzeug»');
   ok(!(await mp.locator('.remind').innerText().catch(() => '')).includes('ZH 555 102'), 'Techniker (nur sehen): «Bald fällig» ohne fremde Fahrzeuge');
-  const over = await mp.evaluate(() => [...document.querySelectorAll('.fleet *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  const over = await mp.evaluate(() => [...document.querySelectorAll('.fleet *')].filter((e) => e.getBoundingClientRect().right > screen.width + 1).length);
   ok(over === 0, 'Handy: Fahrzeugliste passt in die Breite');
   await mp.screenshot({ path: S + 'b3-6-fahrzeuge-handy.png', fullPage: true });
   await m.close();

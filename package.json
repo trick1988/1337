@@ -15,7 +15,7 @@
     "typecheck": "tsc -b",
     "test:db": "node tests/db-regeln.test.mjs && node tests/db-module.test.mjs && node tests/db-planung.test.mjs",
     "test:unit": "node tests/invoice.test.mjs && node tests/planung.test.mjs",
-    "test:demo": "npm run build:demo && node tests/demo-klicktest.cjs && node tests/module-klicktest.cjs && node tests/block2-klicktest.cjs && node tests/rapport-klicktest.cjs && node tests/block3-klicktest.cjs && node tests/planung-klicktest.cjs && node tests/konto-klicktest.cjs"
+    "test:demo": "npm run build:demo && node tests/demo-klicktest.cjs && node tests/module-klicktest.cjs && node tests/block2-klicktest.cjs && node tests/rapport-klicktest.cjs && node tests/block3-klicktest.cjs && node tests/planung-klicktest.cjs && node tests/konto-klicktest.cjs && node tests/handy-breite-klicktest.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

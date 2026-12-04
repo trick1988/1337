@@ -148,7 +148,7 @@ async function customer(p, name) {
   for (let i = 1; i <= 12; i++) await mp.mouse.move(bb.x + 20 + i * 15, bb.y + bb.height * (0.6 - Math.sin(i / 2) * 0.25));
   await mp.mouse.up();
   ok(!!box, 'Unterschriftsfeld vorhanden');
-  const over = await mp.evaluate(() => [...document.querySelectorAll('.modal *')].filter((e) => (e.getBoundingClientRect().right > window.innerWidth + 1 || e.getBoundingClientRect().left < -1)).map((e) => e.tagName + '.' + e.className).slice(0, 3));
+  const over = await mp.evaluate(() => [...document.querySelectorAll('.modal *')].filter((e) => (e.getBoundingClientRect().right > screen.width + 1 || e.getBoundingClientRect().left < -1)).map((e) => e.tagName + '.' + e.className).slice(0, 3));
   ok(over.length === 0, 'Handy: Rapport-Dialog passt in die Bildschirmbreite' + (over.length ? ' (' + over.join(', ') + ')' : ''));
   await mp.screenshot({ path: S + 'r4-rapport-handy.png', fullPage: true });
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();

@@ -129,7 +129,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mh span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: none; text-align: left; }
 .menu button:hover { background: var(--sky); }
-.content { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px; padding-bottom: max(32px, env(safe-area-inset-bottom)); display: grid; gap: 18px; align-content: start; }
+.content { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px; padding-bottom: max(32px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
 .content.full { max-width: 1400px; }
 
 /* ---------- Start: Kacheln ---------- */
