@@ -188,7 +188,7 @@ async function pdfText(buf) {
   ok(await seen(p.locator('.toast.on', { hasText: 'Foto vom' }), 15000), 'Foto bei KBK001 hochgeladen');
   const fpath = (await db(p)).data.plan_item_photos.find((x) => x.taken_on === yesterday && (x.file_path || '').includes('KBK001')).file_path;
   await p.locator('.epanel').getByRole('button', { name: 'Entfernen' }).click();
-  ok(await seen(p.locator('.modal', { hasText: 'Fotos dieser Falle werden ebenfalls gelöscht' })), 'Rückfrage nennt die Fotos');
+  ok(await seen(p.locator('.modal', { hasText: 'Das Foto dieser Falle wird ebenfalls gelöscht' })), 'Rückfrage nennt das Foto (Einzahl)');
   await p.locator('.modal').last().getByRole('button', { name: 'Entfernen' }).click();
   await p.waitForTimeout(500);
   const st = await db(p);

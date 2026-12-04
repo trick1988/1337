@@ -58,6 +58,15 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   const vbRef = useRef(vb); vbRef.current = vb;
   const [tool, setTool] = useState<Tool>('select');
   const [sel, setSel] = useState<Sel>(null);
+  // Beim Antippen einer Falle deren Fotos frisch holen (neue Fotos von Kolleginnen und Kollegen erscheinen sofort)
+  const selItemId = sel?.t === 'item' && !sel.id.startsWith('tmp') ? sel.id : null;
+  useEffect(() => {
+    if (!selItemId) return;
+    let live = true;
+    backend.list<PlanPhoto>('plan_item_photos', { eq: { item_id: selItemId } })
+      .then((rows) => { if (live) setPhotos((l) => [...l.filter((p) => p.item_id !== selItemId), ...rows]); }, () => undefined);
+    return () => { live = false; };
+  }, [selItemId]);
   const [draft, setDraft] = useState<[number, number][]>([]);
   const [naming, setNaming] = useState<[number, number][] | null>(null);
   const { confirm, dialog } = useConfirm();
@@ -272,8 +281,10 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     toast('Kontrolle erfasst.');
   }
   async function delItem(i: PlanItem) {
-    const mine = photos.filter((p) => p.item_id === i.id);
-    if (!(await confirm(`${label(i)} aus dem Plan entfernen?${mine.length ? ` Die ${mine.length} Fotos dieser Falle werden ebenfalls gelöscht.` : ''}`, 'Entfernen'))) return;
+    // Frisch laden: auch Fotos, die eine Kollegin inzwischen hochgeladen hat, samt Datei entfernen
+    const mine = await backend.list<PlanPhoto>('plan_item_photos', { eq: { item_id: i.id } }).catch(() => photos.filter((p) => p.item_id === i.id));
+    const note = mine.length === 1 ? ' Das Foto dieser Falle wird ebenfalls gelöscht.' : mine.length ? ` Die ${mine.length} Fotos dieser Falle werden ebenfalls gelöscht.` : '';
+    if (!(await confirm(`${label(i)} aus dem Plan entfernen?${note}`, 'Entfernen'))) return;
     setItems((l) => l.filter((x) => x.id !== i.id)); setSel(null);
     try {
       await backend.remove('plan_items', i.id);
