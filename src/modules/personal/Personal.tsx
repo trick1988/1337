@@ -23,13 +23,13 @@ export default function Personal(p: ModProps) {
   );
 }
 
-const REQUIRED = DOC_KINDS.filter((k) => k.required);
+const CARDS = DOC_KINDS.filter((k) => k.card);
 const kindLabel = (k: DocKind) => DOC_KINDS.find((x) => x.key === k)?.label ?? 'Dokument';
 
-/** Stand eines Pflichtdokuments: neuestes Dokument dieser Art */
+/** Stand eines Dokuments mit eigener Karte: neuestes Dokument dieser Art. Fehlt es, ist das kein Mangel (freiwillig). */
 export function docState(kind: DocKind, docs: Doc[]) {
   const doc = docs.filter((d) => d.kind === kind).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  if (!doc) return { level: 3, cls: 'red', short: 'Fehlt', text: 'Fehlt', doc };
+  if (!doc) return { level: 0, cls: '', short: 'Nicht hochgeladen', text: 'Freiwillig, bei Bedarf selbst hochladen', doc };
   if (!doc.valid_until) return { level: 1, cls: 'green', short: 'Vorhanden', text: `Vorhanden seit ${dateCH(doc.created_at)}`, doc };
   const d = due(doc.valid_until);
   if (d.level === 3) return { level: 3, cls: 'red', short: 'Abgelaufen', text: `Abgelaufen am ${dateCH(doc.valid_until)}`, doc };
@@ -61,7 +61,7 @@ function Person({ edit }: ModProps) {
   );
 }
 
-/** Dokumente einer Person: Pflichtdokumente mit Status, alle Dateien, Hochladen */
+/** Dokumente einer Person: Karten für häufige Dokumente mit Status, alle Dateien, Hochladen */
 function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boolean; canEdit: boolean }) {
   const docs = useRows<Doc>('documents', { eq: { profile_id: profileId }, order: ['created_at', 'desc'] });
   const [up, setUp] = useState<DocKind | 'neu' | null>(null);
@@ -78,13 +78,13 @@ function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boo
     <>
       <p className="muted small privacy"><Icon d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" size={16} />{self ? 'Ihre Dokumente sehen nur Sie und die Personalverantwortlichen Ihrer Firma.' : 'Vertraulich: nur die Person selbst und Personalverantwortliche sehen diese Dokumente.'}</p>
       <div className="reqdocs">
-        {REQUIRED.map((k) => {
+        {CARDS.map((k) => {
           const st = docState(k.key, list);
           return (
             <section key={k.key} className={'card reqdoc l' + st.level}>
               <span className={'pill ' + st.cls}>{st.short}</span>
               <h3>{k.label}</h3>
-              <span className="muted small">{st.text}{k.validMonths ? ` · erneuern alle ${k.validMonths} Monate` : ''}</span>
+              <span className="muted small">{st.text}</span>
               <div className="row wrap">
                 {st.doc && <button className="btn sm" onClick={() => open(st.doc!)}>Ansehen</button>}
                 {canEdit && <button className={'btn sm' + (st.level >= 2 ? ' pri' : '')} onClick={() => setUp(k.key)}>{st.doc ? 'Neue Version' : 'Hochladen'}</button>}
@@ -98,7 +98,7 @@ function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boo
         {!list.length && <p className="muted">Noch keine Dokumente.</p>}
         <div className="docs">
           {list.map((d) => {
-            const old = list.some((x) => x.kind === d.kind && x.created_at > d.created_at && DOC_KINDS.find((k) => k.key === d.kind)?.required);
+            const old = list.some((x) => x.kind === d.kind && x.created_at > d.created_at && DOC_KINDS.find((k) => k.key === d.kind)?.card);
             return (
               <div key={d.id} className={'doc' + (old ? ' old' : '')}>
                 <button className="lmain linkish" onClick={() => open(d)}><b>{kindLabel(d.kind)}</b>
@@ -153,18 +153,18 @@ function UploadDoc({ profileId, self, kind, onClose, onDone }: { profileId: stri
   );
 }
 
-/** Übersicht für Personalverantwortliche: wer hat welche Pflichtdokumente */
+/** Übersicht für Personalverantwortliche: wer hat welche Dokumente hochgeladen (freiwillig) */
 function Team() {
   const { active } = usePeople();
   const docs = useRows<Doc>('documents', { order: ['created_at', 'desc'] });
   const [only, setOnly] = useState(false);
   const rows = useMemo(() => active.map((p) => {
     const mine = (docs.rows ?? []).filter((d) => d.profile_id === p.id);
-    const st = REQUIRED.map((k) => docState(k.key, mine));
-    return { p, st, worst: Math.max(...st.map((s) => s.level)), others: mine.filter((d) => !REQUIRED.some((k) => k.key === d.kind)).length };
+    const st = CARDS.map((k) => docState(k.key, mine));
+    return { p, st, worst: Math.max(...st.map((s) => s.level)), others: mine.filter((d) => !CARDS.some((k) => k.key === d.kind)).length };
   }).sort((a, b) => b.worst - a.worst || a.p.full_name.localeCompare(b.p.full_name)), [active, docs.rows]);
   if (!docs.rows) return <><ErrorBox msg={docs.err} />{!docs.err && <Spinner />}</>;
-  const missing = rows.reduce((s, r) => s + r.st.filter((x) => x.short === 'Fehlt').length, 0);
+  const uploaded = rows.reduce((s, r) => s + r.st.filter((x) => x.doc).length, 0);
   const expired = rows.reduce((s, r) => s + r.st.filter((x) => x.short === 'Abgelaufen').length, 0);
   const soon = rows.reduce((s, r) => s + r.st.filter((x) => x.level === 2).length, 0);
   const shown = only ? rows.filter((r) => r.worst >= 2) : rows;
@@ -172,27 +172,27 @@ function Team() {
     <>
       <div className="kpis">
         <div className="kpi"><span className="muted small">Mitarbeitende</span><b>{rows.length}</b></div>
-        <div className={'kpi' + (missing ? ' bad' : '')}><span className="muted small">Dokumente fehlen</span><b>{missing}</b></div>
+        <div className="kpi"><span className="muted small">Hochgeladen</span><b>{uploaded}</b></div>
         <div className={'kpi' + (expired ? ' bad' : '')}><span className="muted small">Abgelaufen</span><b>{expired}</b></div>
         <div className={'kpi' + (soon ? ' warnk' : '')}><span className="muted small">Laufen in 30 Tagen ab</span><b>{soon}</b></div>
       </div>
       <label className="row small onlychk"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Nur mit Handlungsbedarf</label>
       <div className="tw">
         <table className="t stack matrix">
-          <thead><tr><th>Mitarbeiter/in</th>{REQUIRED.map((k) => <th key={k.key}>{k.label.replace('registerauszug', 'register')}</th>)}<th>Weitere</th></tr></thead>
+          <thead><tr><th>Mitarbeiter/in</th>{CARDS.map((k) => <th key={k.key}>{k.label.replace('registerauszug', 'register')}</th>)}<th>Weitere</th></tr></thead>
           <tbody>
             {shown.map(({ p, st, others }) => (
               <tr key={p.id}>
                 <td><Link to={`p/${p.id}`} className="row who"><Avatar name={p.full_name} small /><span><b>{p.full_name}</b><span className="muted small">{p.job_title ?? ''}</span></span></Link></td>
-                {st.map((s, i) => <td key={i} data-l={REQUIRED[i].label}><span className={'pill ' + s.cls} title={s.text}>{s.short}</span></td>)}
+                {st.map((s, i) => <td key={i} data-l={CARDS[i].label}><span className={'pill ' + s.cls} title={s.text}>{s.short}</span></td>)}
                 <td className="muted" data-l="Weitere">{others || '–'}</td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan={REQUIRED.length + 2} className="muted">Alle Dokumente sind vollständig und gültig.</td></tr>}
+            {!shown.length && <tr><td colSpan={CARDS.length + 2} className="muted">Kein hochgeladenes Dokument ist abgelaufen oder läuft bald ab.</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="muted small">Betreibungs- und Strafregisterauszug alle 12 Monate erneuern. Mitarbeitende laden ihre Dokumente selbst hoch (auch per Handy-Foto); Sie können es hier für sie tun.</p>
+      <p className="muted small">Das Hochladen ist freiwillig. Mitarbeitende laden ihre Dokumente unter «Meine Dokumente» selbst hoch (auch per Handy-Foto); Sie können es hier für sie tun. Bei hochgeladenen Dokumenten mit Ablaufdatum erinnert Trick2 30 Tage vorher.</p>
     </>
   );
 }

@@ -102,7 +102,8 @@ async function grabPdf(ctx, click) {
   const lea = await p.locator('.matrix tr', { hasText: 'Lea Brunner' }).innerText();
   ok(lea.includes('Abgelaufen'), 'Lea: Strafregisterauszug abgelaufen');
   const marco = await p.locator('.matrix tr', { hasText: 'Marco Keller' }).innerText();
-  ok(marco.includes('Fehlt') && marco.includes('Vorhanden'), 'Marco: Betreibung fehlt, Führerausweis vorhanden');
+  ok(marco.includes('Nicht hochgeladen') && marco.includes('Vorhanden') && !marco.includes('Fehlt'), 'Marco: Betreibung nicht hochgeladen (freiwillig, kein «Fehlt»), Führerausweis vorhanden');
+  ok(!(await p.locator('.kpis').innerText()).includes('fehlen'), 'Team-Übersicht zählt fehlende Dokumente nicht als Mangel');
   await p.screenshot({ path: S + 'b3-4-team.png' });
   await p.locator('.matrix a', { hasText: 'Marco Keller' }).click(); await p.waitForSelector('.reqdocs');
   await p.locator('.reqdoc', { hasText: 'Betreibungsregisterauszug' }).getByRole('button', { name: 'Hochladen' }).click();
@@ -121,6 +122,8 @@ async function grabPdf(ctx, click) {
   await mp.goto(URL); await mp.evaluate((s) => { const o = JSON.parse(s); for (const k in o) localStorage.setItem(k, o[k]); }, store);
   await login(mp, 'Techniker', false);
   ok(await mp.locator('a.tile[href$="buchhaltung"]').count() === 0, 'Techniker: keine Buchhaltung');
+  const homeRem = (await mp.locator('.remind').count()) ? await mp.locator('.remind').innerText() : '';
+  ok(!/fehlt|bitte hochladen/i.test(homeRem), 'Startseite: keine Meldung «Dokument fehlt» (Hochladen ist freiwillig)');
   await mp.locator('a.tile[href$="mitarbeiterbereich"]').click(); await mp.waitForSelector('.reqdocs');
   ok(await mp.getByRole('tab', { name: 'Team-Übersicht' }).count() === 0, 'Techniker sieht keine Team-Übersicht');
   ok((await mp.locator('.reqdoc', { hasText: 'Betreibungsregisterauszug' }).innerText()).includes('Gültig bis'), 'Techniker sieht den Auszug, den die Personalverantwortliche hochgeladen hat');

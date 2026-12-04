@@ -67,10 +67,11 @@ export const ARTICLES = [
 export type ArticleKey = (typeof ARTICLES)[number]['key'];
 export const articleOf = (k: string) => ARTICLES.find((a) => a.key === k) ?? ARTICLES[0];
 
-export const DOC_KINDS: { key: DocKind; label: string; required: boolean; validMonths?: number }[] = [
-  { key: 'betreibung', label: 'Betreibungsregisterauszug', required: true, validMonths: 12 },
-  { key: 'strafregister', label: 'Strafregisterauszug', required: true, validMonths: 12 },
-  { key: 'fuehrerausweis', label: 'Führerausweis', required: true },
-  { key: 'vertrag', label: 'Arbeitsvertrag', required: false },
-  { key: 'andere', label: 'Anderes Dokument', required: false }
+// Alle Dokumente sind freiwillig. card: eigene Karte unter «Meine Dokumente» zum schnellen Hochladen
+export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number }[] = [
+  { key: 'betreibung', label: 'Betreibungsregisterauszug', card: true, validMonths: 12 },
+  { key: 'strafregister', label: 'Strafregisterauszug', card: true, validMonths: 12 },
+  { key: 'fuehrerausweis', label: 'Führerausweis', card: true },
+  { key: 'vertrag', label: 'Arbeitsvertrag', card: false },
+  { key: 'andere', label: 'Anderes Dokument', card: false }
 ];

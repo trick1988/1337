@@ -1,4 +1,5 @@
-// Erinnerungen für die Startseite: MFK, Service, Wartung, eigene Dokumente, überfällige Rechnungen.
+// Erinnerungen für die Startseite: MFK, Service, Wartung, Ablauf eigener Dokumente, überfällige Rechnungen.
+// Fehlende Dokumente erscheinen nicht: Hochladen ist freiwillig.
 // Jede Person sieht nur, was zu ihren freigegebenen Modulen gehört.
 import { useEffect, useState } from 'react';
 import { backend } from './backend';
@@ -31,10 +32,9 @@ export async function loadReminders(me: Me): Promise<Reminder[]> {
   const mEdit = canUse(me, 'maschinen', true);
   for (const m of mach.filter((x) => mEdit || x.assignee_id === me.profile.id)) if (m.service_date) add('m' + m.id, `Wartung ${m.name}`, m.service_date, `/m/maschinen/${m.id}`);
   if (canUse(me, 'mitarbeiterbereich')) {
-    for (const k of DOC_KINDS.filter((x) => x.required)) {
+    for (const k of DOC_KINDS.filter((x) => x.card)) {
       const d = docs.filter((x) => x.kind === k.key).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-      if (!d) out.push({ key: 'doc' + k.key, text: `${k.label} fehlt`, when: 'bitte hochladen', to: '/m/mitarbeiterbereich', level: 2 });
-      else if (d.valid_until) add('doc' + k.key, `${k.label} läuft ab`, d.valid_until, '/m/mitarbeiterbereich');
+      if (d?.valid_until) add('doc' + k.key, `${k.label} läuft ab`, d.valid_until, '/m/mitarbeiterbereich');
     }
   }
   const overdue = invs.filter((i) => i.kind === 'rechnung' && i.due_date && daysUntil(i.due_date) < 0);
