@@ -94,7 +94,8 @@ export function parseLine(line: string, strict = false): ImportRow | null {
     if (lead && lead.bare && lead.n === 1) t.shift(); // vorne stand die Positionsnummer
   }
   if (!sku && t.length > 1 && isSku(t[0], t[1])) sku = t.shift()!; // «5 Stk 10234 Köderblock»
-  const name = t.join(' ').replace(/^[-–:;,.*•]+\s*/, '').replace(/\s*[-–:;,*•]+$/, '').trim();
+  // «400 mi» aus der Texterkennung ist «400 ml»
+  const name = t.join(' ').replace(/^[-–:;,.*•]+\s*/, '').replace(/\s*[-–:;,*•]+$/, '').replace(/(\d)\s?mi\b/g, '$1 ml').trim();
   if (name.replace(/[^a-zäöüéè]/gi, '').length < 2) return null;
   const qty = q?.qty ?? 1;
   if (!(qty > 0) || qty > 100000) return null;

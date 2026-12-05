@@ -28,6 +28,7 @@ eq(pick(m.parseLine('Köderbox gross')), { qty: 1, unit: null, sku: null, name: 
 eq(pick(m.parseLine('Tunnelfalle Typ 2')), { qty: 1, unit: null, sku: null, name: 'Tunnelfalle Typ 2', price: null }, '«Typ 2» ist keine Menge');
 eq(pick(m.parseLine('Wespenschaum 500 ml 12')), { qty: 12, unit: null, sku: null, name: 'Wespenschaum 500 ml', price: null }, 'Füllmenge in der Bezeichnung, Menge hinten');
 eq(pick(m.parseLine('5 BOX-K Köderbox klein')), { qty: 5, unit: null, sku: 'BOX-K', name: 'Köderbox klein', price: null }, 'Zahl vor der Artikelnummer ohne weitere Menge: das ist die Menge');
+eq(m.parseLine('IS-400 Insektenspray Universal 400 mi 6 8.90 53.40', true)?.name, 'Insektenspray Universal 400 ml', 'Lesefehler «400 mi» wird zu «400 ml»');
 eq(m.parseLine('Köderbox gross', true), null, 'Streng (Foto): Zeile ohne Zahl wird übergangen');
 eq(pick(m.parseLine('TR-K T-Rex Schlagfalle klein 20')), { qty: 20, unit: null, sku: 'TR-K', name: 'T-Rex Schlagfalle klein', price: null }, 'Artikelnummer vorne, Menge hinten ohne Preis');
 for (const line of ['Total CHF 120.00', 'Zwischensumme 508.00', 'MWST 8.1% 41.15', 'Bezeichnung Menge Preis Betrag', 'Tössfeldstrasse 30', '8406 Winterthur', 'info@lieferant.ch', 'Rechnung Nr. 2026-041', 'Datum 04.12.2026', 'Seite 1 von 2', 'Muster Handel AG, Industriestrasse 4, 8400 Winterthur', 'Postfach 120, 8401 Winterthur', '---------', 'CH93 0076 2011 6238 5295 7', 'IBAN CH93 0076 2011 6238 5295 7'])
