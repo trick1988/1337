@@ -234,7 +234,14 @@ function Editor({ edit }: ModProps) {
     const doc = cur;
     await openBlob(async () => {
       const [{ buildInvoicePdf }, { loadLogo }] = await Promise.all([import('./pdf'), import('../../lib/logo')]);
-      return buildInvoicePdf({ inv: doc, customer: cust, site, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
+      // Kunde und Einsatzort direkt laden, falls die Listen noch nicht da sind (PDF gleich nach dem Öffnen angeklickt)
+      const customer = doc.customer_id ? cust ?? (await backend.list<Customer>('customers', { eq: { id: doc.customer_id } }).catch(() => [] as Customer[]))[0] ?? null : null;
+      let where = site;
+      if (!where && doc.job_id) {
+        const j = (await backend.list<Job>('jobs', { eq: { id: doc.job_id } }).catch(() => [] as Job[]))[0];
+        if (j?.site_id) where = (await backend.list<Site>('sites', { eq: { id: j.site_id } }).catch(() => [] as Site[]))[0] ?? null;
+      }
+      return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
     }, `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
   }
   function addMaterial(itemId: string) {
