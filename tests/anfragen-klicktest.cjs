@@ -216,6 +216,26 @@ async function mouseDrag(p, from, toCol, where = 'end', key) {
   await p.waitForSelector('.lboard');
   ok((await colNames(p, 'gewonnen')).includes('Garage Huber'), 'Brett: «Garage Huber» in «Gewonnen»');
 
+  // Karte von weit unten waagrecht in eine kürzere Spalte ziehen: auch unter einer kurzen Spalte darf man ablegen
+  const geo = await p.evaluate(() => [...document.querySelectorAll('[data-col]')].map((c) => {
+    const r = c.getBoundingClientRect(), cs = c.querySelectorAll('.lcard'), l = cs[cs.length - 1];
+    return { k: c.dataset.col, bottom: r.bottom, x: r.left + r.width / 2, last: l ? { name: l.querySelector('b').textContent, x: l.getBoundingClientRect().left + 30, y: l.getBoundingClientRect().top + 14 } : null };
+  }));
+  const open4 = geo.filter((g) => ['neu', 'kontaktiert', 'besichtigung', 'offerte'].includes(g.k));
+  const src = open4.filter((g) => g.last).sort((a, b) => b.last.y - a.last.y)[0];
+  const dst = open4.filter((g) => g.k !== src.k && g.bottom < src.last.y - 10).sort((a, b) => Math.abs(a.x - src.x) - Math.abs(b.x - src.x))[0];
+  ok(!!dst, `Testlage: «${src.last.name}» liegt tiefer als das Ende der Spalte «${dst?.k}»`);
+  if (dst) {
+    await p.mouse.move(src.last.x, src.last.y); await p.mouse.down();
+    await p.mouse.move(src.last.x + 12, src.last.y, { steps: 3 });
+    await p.mouse.move(dst.x, src.last.y, { steps: 12 });
+    await p.waitForTimeout(120);
+    const t2 = await p.locator('.dragghost .dragtag').innerText().catch(() => '');
+    await p.mouse.up();
+    await p.waitForTimeout(400);
+    ok(!/nicht ablegen/.test(t2) && (await leadOf(p, src.last.name)).status === dst.k, `Unter der kurzen Spalte abgelegt: «${src.last.name}» → ${dst.k} (${t2})`);
+  }
+
   // ---------- Auswertung ----------
   await p.getByRole('tab', { name: 'Auswertung' }).click();
   await p.waitForSelector('.ltbl');

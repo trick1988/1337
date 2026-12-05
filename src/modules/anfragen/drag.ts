@@ -43,9 +43,21 @@ export function useCardDrag(enabled: boolean, onDrop: (lead: Lead, status: LeadS
       window.removeEventListener('blur', cancel);
     }
 
+    /**
+     * Spalte unter dem Finger. Spalten sind nur so hoch wie ihr Inhalt: Unter einer kurzen Spalte zählt
+     * die ganze Höhe des Bretts noch zu ihr (Karte von weit unten waagrecht hinüberziehen).
+     */
+    function colAt(x: number, y: number): HTMLElement | null {
+      const hit = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-col]');
+      if (hit) return hit;
+      const board = document.querySelector<HTMLElement>('.lboard');
+      const b = board?.getBoundingClientRect();
+      if (!board || !b || y < b.top || y > b.bottom || x < b.left || x > b.right) return null;
+      return [...board.querySelectorAll<HTMLElement>('[data-col]')].find((c) => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top; }) ?? null;
+    }
     /** Spalte und Position unter dem Finger bzw. Mauszeiger */
     function locate(s: State) {
-      const col = (document.elementFromPoint(s.x, s.y) as HTMLElement | null)?.closest<HTMLElement>('[data-col]') ?? null;
+      const col = colAt(s.x, s.y);
       if (col !== s.over) { s.over?.classList.remove('over'); col?.classList.add('over'); s.over = col; }
       if (!col) { s.target = null; s.line?.remove(); }
       else {
