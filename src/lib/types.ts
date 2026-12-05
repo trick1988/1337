@@ -1,4 +1,4 @@
-import type { Query, Row, Table } from './data';
+import type { MailKind, Query, Row, Table } from './data';
 import type { GeoPoint, Place } from './geo';
 
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
@@ -76,6 +76,10 @@ export interface NewSuperadmin { full_name: string; email: string; password: str
 export type CompanyPatch = Partial<Pick<Company, 'name' | 'branch' | 'address' | 'status' | 'license_count' | 'subscription_until' | 'price_per_license'>>;
 export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free'>>;
 
+/** Beleg per E-Mail: Empfänger, Betreff, Text und das PDF als Anhang */
+export interface MailInput { kind: MailKind; invoice_id: string; to: string[]; subject: string; text: string; filename: string; pdf: Blob }
+export interface MailResult { from: string; to: string[]; bcc: boolean; demo?: boolean }
+
 export interface Backend {
   mode: 'supabase' | 'demo';
   signIn(email: string, password: string): Promise<void>;
@@ -118,6 +122,14 @@ export interface Backend {
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;
   fileUrl(path: string): Promise<string>;
   removeFile(path: string): Promise<void>;
+  /** Beleg als PDF per E-Mail über das Postfach der Firma senden (Edge Function trick2-mail). demo = nur simuliert */
+  sendMail(input: MailInput): Promise<MailResult>;
+  /** Test-E-Mail mit den gespeicherten Einstellungen an die Absenderadresse (nur Admin) */
+  testMail(): Promise<MailResult>;
+  /** Passwort des Postfachs verschlüsselt speichern, '' = entfernen (nur Admin). Liefert, ob eins hinterlegt ist. */
+  setMailPassword(password: string): Promise<boolean>;
+  /** Ist ein Passwort hinterlegt? (ohne es zu verraten) */
+  mailPasswordSet(): Promise<boolean>;
   /** Adresse → Koordinaten für die Tageskarte (amtliche Adresssuche, kostenlos); null = nicht gefunden */
   geocode(p: Place): Promise<GeoPoint | null>;
 }

@@ -152,7 +152,7 @@ const prefsOf = (data) => (data.planner_prefs || []).map((x) => x.people_order);
   ok(await p.locator('.tl-break').count() === breaksOn(data, today).length, `Pausen aus der Personalplanung in der Zeitachse (${breaksOn(data, today).length})`);
   ok(await p.locator('.tl-card').count() === data.jobs.filter((j) => j.date === today).reduce((n, j) => n + seats(j), 0), 'Alle Termine des Tages in der Zeitachse (Aufträge zu zweit bei beiden Personen)');
   const col = (n) => p.locator(`.tl-lane[aria-label="Zeitleiste ${n}"]`);
-  ok(await p.evaluate(() => { const w = document.querySelector('.tl-wrap'); return w.scrollWidth <= w.clientWidth + 1; }), 'Am Computer passt der ganze Tag in die Breite');
+  ok(await p.evaluate(() => { const w = document.querySelector('.tl-wrap'); return w.scrollWidth <= w.clientWidth + 1; }), 'Am Computer passt der ganze Tag in die Breite (auch mit Nachtschicht)');
   // Zeitachse neu messen: sie passt sich nach jedem Verschieben an den frühesten und spätesten Termin an
   const axis = async () => ({ t0: Number(await col('Ana Gashi').getAttribute('data-t0')), ppm: Number(await col('Ana Gashi').getAttribute('data-ppm')) });
   let { t0, ppm } = await axis();

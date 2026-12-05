@@ -4,17 +4,18 @@ import { AppShell } from '../../components/AppShell';
 import { FileButton } from '../../components/kit';
 import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { BILL_MODES, type BillMode, type CompanySettings } from '../../lib/data';
+import { BILL_MODES, validMail, validMailHost, type BillMode, type CompanySettings, type MailMode } from '../../lib/data';
 import { prepareLogo } from '../../lib/files';
 import { loadLogo, logoDpi } from '../../lib/logo';
 import { useRows } from '../../lib/hooks';
 import { FlatRatesCard } from './FlatRates';
+import { MailSettingsCard, type MailForm } from './MailSettings';
 
 const num = (s: string) => Number(String(s).replace(',', '.'));
 /** Schweizer MWST-Sätze ab 2024 */
 const VAT_PRESETS: [number, string][] = [[8.1, 'Normalsatz'], [2.6, 'reduziert'], [3.8, 'Beherbergung'], [0, 'nicht pflichtig']];
 
-/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Pauschalen, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, Arbeitszeit */
+/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Pauschalen, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, E-Mail-Versand, Arbeitszeit */
 export default function Settings() {
   const me = useMe();
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
@@ -24,6 +25,15 @@ export default function Settings() {
   const [mode, setMode] = useState<BillMode>('pauschal');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // E-Mail-Versand: Passwort nur schreiben (pw), gespeichert ja/nein (pwSet), beim Speichern entfernen (pwDrop)
+  const [mailMode, setMailMode] = useState<MailMode>('programm');
+  const [mailBcc, setMailBcc] = useState(true);
+  const [pw, setPw] = useState('');
+  const [pwSet, setPwSet] = useState<boolean | null>(null);
+  const [pwDrop, setPwDrop] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [mailErr, setMailErr] = useState<string | null>(null);
+  useEffect(() => { backend.mailPasswordSet().then(setPwSet, () => setPwSet(false)); }, []);
   const filled = useRef(false);
   useEffect(() => {
     // Nur beim ersten Laden füllen: ein neues Logo lädt die Einstellungen neu, ohne Eingaben zu überschreiben
@@ -32,26 +42,59 @@ export default function Settings() {
     const c = rows[0];
     setInv(c?.report_invoice ?? true);
     setMode(c?.bill_mode ?? 'pauschal');
+    setMailMode(c?.mail_mode ?? 'programm');
+    setMailBcc(c?.mail_bcc ?? true);
     setF({
+      mail_from: c?.mail_from ?? '', mail_name: c?.mail_name ?? '', smtp_host: c?.smtp_host ?? '', smtp_port: String(c?.smtp_port ?? 465), smtp_user: c?.smtp_user ?? '',
       hourly_rate: String(c?.hourly_rate ?? 120), travel_fee: String(c?.travel_fee ?? 0), vat_rate: String(c?.vat_rate ?? 8.1), payment_days: String(c?.payment_days ?? 30),
       weekly_hours: String(c?.weekly_hours ?? 42), iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', invoice_text: c?.invoice_text ?? ''
     });
   }, [rows]);
   const set = (k: string) => (e: { target: { value: string } }) => setF((o) => ({ ...o!, [k]: e.target.value }));
 
-  async function save() {
-    if (!f) return;
-    setMsg(null);
+  /** Angaben zum E-Mail-Versand prüfen (wie in 0011_mailversand.sql) */
+  function mailCheck(): string | null {
+    if (!f) return null;
+    const from = f.mail_from.trim(), host = f.smtp_host.trim();
+    if (from && !validMail(from)) return 'Bitte die Absender-E-Mail prüfen.';
+    if (f.mail_name.trim().length > 80 || /[<>"]/.test(f.mail_name)) return 'Der Absendername darf höchstens 80 Zeichen und keine Zeichen < > " enthalten.';
+    if (host && !validMailHost(host)) return 'Bitte den Postausgangsserver prüfen (nur der Name, z. B. asmtp.mail.hostpoint.ch, ohne Port).';
+    if (f.smtp_user.length > 200) return 'Der Benutzername ist zu lang.';
+    if (pw.length > 200) return 'Das Passwort ist zu lang (höchstens 200 Zeichen).';
+    if (mailMode !== 'smtp') return null;
+    if (!validMail(from || f.email.trim())) return 'Für den Versand aus Trick2 bitte die Absender-E-Mail angeben.';
+    if (!host) return 'Für den Versand aus Trick2 bitte den Postausgangsserver (SMTP) angeben.';
+    if ((!pwSet || pwDrop) && !pw) return 'Für den Versand aus Trick2 bitte das Passwort des Postfachs eingeben.';
+    return null;
+  }
+  async function save(): Promise<boolean> {
+    if (!f) return false;
+    setMsg(null); setMailErr(null);
     const nums = ['hourly_rate', 'travel_fee', 'vat_rate', 'payment_days', 'weekly_hours'].map((k) => [k, num(f[k])] as const);
-    if (nums.some(([, v]) => !Number.isFinite(v) || v < 0)) { setMsg('Bitte die Zahlen prüfen.'); return; }
-    if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return; }
-    if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return; }
+    if (nums.some(([, v]) => !Number.isFinite(v) || v < 0)) { setMsg('Bitte die Zahlen prüfen.'); return false; }
+    if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return false; }
+    if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return false; }
+    const me2 = mailCheck(); if (me2) { setMailErr(me2); setMsg('Bitte die Angaben zum E-Mail-Versand prüfen (siehe oben).'); return false; }
     setBusy(true);
     try {
-      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
+      const mailRow = { mail_mode: mailMode, mail_bcc: mailBcc, smtp_port: Number(f.smtp_port) === 587 ? 587 : 465, smtp_host: f.smtp_host.trim().toLowerCase() || null, ...Object.fromEntries(['mail_from', 'mail_name', 'smtp_user'].map((k) => [k, f[k].trim() || null])) };
+      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...mailRow, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
       if (cur) await backend.update('company_settings', cur.id, row); else await backend.insert('company_settings', row);
+      // Passwort des Postfachs: verschlüsselt speichern oder entfernen (nie zurücklesbar)
+      if (pwDrop) { setPwSet(await backend.setMailPassword('')); setPwDrop(false); }
+      else if (pw) { setPwSet(await backend.setMailPassword(pw)); setPw(''); }
       toast('Einstellungen gespeichert.'); void reload();
-    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+      return true;
+    } catch (e) { setMsg((e as Error).message); return false; } finally { setBusy(false); }
+  }
+  /** Einstellungen speichern, dann eine Test-E-Mail an die Absenderadresse */
+  async function testMail() {
+    if (!(await save())) return;
+    setTesting(true); setMailErr(null);
+    try {
+      const r = await backend.testMail();
+      toast(`Test-E-Mail an ${r.from} gesendet. Bitte im Posteingang prüfen.${r.demo ? ' (Demo: keine echte E-Mail)' : ''}`);
+    } catch (e) { setMailErr((e as Error).message); } finally { setTesting(false); }
   }
 
   return (
@@ -106,6 +149,9 @@ export default function Settings() {
               <div className="fl"><label htmlFor="s-x">Schlusstext</label><input id="s-x" value={f.invoice_text} onChange={set('invoice_text')} placeholder="Vielen Dank für Ihren Auftrag." /></div>
             </div>
           </section>
+          <MailSettingsCard f={f as unknown as MailForm} set={(k, v) => setF((o) => ({ ...o!, [k]: v }))} email={f.email} company={me.company?.name ?? ''}
+            mode={mailMode} setMode={setMailMode} bcc={mailBcc} setBcc={setMailBcc} pw={pw} setPw={setPw} pwSet={pwSet} pwDrop={pwDrop} setPwDrop={setPwDrop}
+            testing={testing || busy} err={mailErr} onTest={() => void testMail()} />
           <section className="card">
             <h2>Arbeitszeit</h2>
             <div className="fl narrow"><label htmlFor="s-a">Sollzeit pro Woche (Stunden, Mo–Fr)</label><input id="s-a" inputMode="decimal" value={f.weekly_hours} onChange={set('weekly_hours')} /></div>

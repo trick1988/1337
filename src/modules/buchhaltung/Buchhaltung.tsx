@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type Site, type StockItem } from '../../lib/data';
+import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type MailKind, type MailLog, type Site, type StockItem } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
@@ -15,6 +15,7 @@ import type { ModProps } from '../../pages/ModulePage';
 import { addDays, today } from '../shared';
 import { isOverdue, lineAmount, statusOf, totals, validIban } from './invoice';
 import Loehne, { canPayroll } from './Loehne';
+import { MAIL_ICON, MailDialog } from './MailDialog';
 
 export default function Buchhaltung(p: ModProps) {
   return (
@@ -146,6 +147,9 @@ function Editor({ edit }: ModProps) {
   const [pay, setPay] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [site, setSite] = useState<Site | null>(null);
+  const [mail, setMail] = useState<{ kind: MailKind; doc: Invoice } | null>(null);
+  const mailQ = useRows<MailLog>('mail_log', { eq: { invoice_id: id ?? '' }, order: ['created_at', 'desc'] }, !isNew);
+  const lastMail = mailQ.rows?.find((m) => m.kind !== 'test') ?? null;
   const { confirm, dialog } = useConfirm();
 
   // Formular füllen: bestehender Beleg oder neuer Entwurf
@@ -230,21 +234,38 @@ function Editor({ edit }: ModProps) {
     if (!(await confirm(`Entwurf ${inv.number} löschen?`))) return;
     try { await backend.remove('invoices', inv.id); toast('Entwurf gelöscht.'); nav('/m/buchhaltung'); } catch (x) { toast((x as Error).message, true); }
   }
+  /** PDF des Belegs (oder der Zahlungserinnerung) erstellen */
+  async function buildPdf(doc: Invoice, reminder: boolean): Promise<Blob> {
+    const [{ buildInvoicePdf }, { loadLogo }] = await Promise.all([import('./pdf'), import('../../lib/logo')]);
+    // Kunde und Einsatzort direkt laden, falls die Listen noch nicht da sind (PDF gleich nach dem Öffnen angeklickt)
+    const customer = doc.customer_id ? cust ?? (await backend.list<Customer>('customers', { eq: { id: doc.customer_id } }).catch(() => [] as Customer[]))[0] ?? null : null;
+    let where = site;
+    if (!where && doc.job_id) {
+      const j = (await backend.list<Job>('jobs', { eq: { id: doc.job_id } }).catch(() => [] as Job[]))[0];
+      if (j?.site_id) where = (await backend.list<Site>('sites', { eq: { id: j.site_id } }).catch(() => [] as Site[]))[0] ?? null;
+    }
+    return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
+  }
   async function pdf(reminder = false) {
     let cur: Invoice | null = inv;
     if (isNew || dirty) { if (!edit || inv.status !== 'entwurf') return; cur = await save({}, 'Gespeichert.'); if (!cur) return; }
     const doc = cur;
-    await openBlob(async () => {
-      const [{ buildInvoicePdf }, { loadLogo }] = await Promise.all([import('./pdf'), import('../../lib/logo')]);
-      // Kunde und Einsatzort direkt laden, falls die Listen noch nicht da sind (PDF gleich nach dem Öffnen angeklickt)
-      const customer = doc.customer_id ? cust ?? (await backend.list<Customer>('customers', { eq: { id: doc.customer_id } }).catch(() => [] as Customer[]))[0] ?? null : null;
-      let where = site;
-      if (!where && doc.job_id) {
-        const j = (await backend.list<Job>('jobs', { eq: { id: doc.job_id } }).catch(() => [] as Job[]))[0];
-        if (j?.site_id) where = (await backend.list<Site>('sites', { eq: { id: j.site_id } }).catch(() => [] as Site[]))[0] ?? null;
-      }
-      return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
-    }, `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
+    await openBlob(() => buildPdf(doc, reminder), `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
+  }
+  /** Per E-Mail senden: ungespeicherte Änderungen zuerst speichern, dann den Dialog öffnen */
+  async function openMail(kind: MailKind) {
+    let cur: Invoice | null = inv;
+    if (dirty) { if (inv.status !== 'entwurf') return; cur = await save({}, 'Gespeichert.'); if (!cur) return; }
+    setMail({ kind, doc: cur });
+  }
+  /** Nach dem Senden: Entwurf als versendet markieren (mit Datum von heute) und das Protokoll neu laden */
+  async function mailSent(markSent: boolean) {
+    const doc = mail?.doc;
+    setMail(null);
+    void mailQ.reload();
+    if (!markSent || !doc || doc.status !== 'entwurf') return;
+    try { await backend.update('invoices', doc.id, { status: 'versendet', sent_at: today() }); setF((o) => ({ ...o!, status: 'versendet', sent_at: today() })); toast(`${label} als versendet markiert.`); }
+    catch (x) { toast((x as Error).message, true); }
   }
   /** Pauschale als Position: der Kunde sieht den Text ohne Klammern, ohne Preis bleibt er zum Eintragen leer (0) */
   function addFlat(rateId: string) {
@@ -265,7 +286,8 @@ function Editor({ edit }: ModProps) {
           <span className="row wrap"><span className={'pill ' + sc}>{sl}</span>
             {inv.sent_at && <span className="muted small">versendet {dateCH(inv.sent_at)}</span>}
             {inv.paid_at && <span className="muted small">bezahlt {dateCH(inv.paid_at)}</span>}
-            {isOverdue(inv) && <span className="muted small neg">seit {-daysUntil(inv.due_date)} Tagen fällig</span>}</span>
+            {isOverdue(inv) && <span className="muted small neg">seit {-daysUntil(inv.due_date)} Tagen fällig</span>}
+            {lastMail && <span className="muted small">per E-Mail an {lastMail.recipients} am {dateCH(lastMail.created_at)}</span>}</span>
           {job && <span className="muted small">Aus Auftrag {canUse(me, 'einsatzplanung') ? <Link to={`/m/einsatzplanung/auftrag/${job.id}`}>«{job.title}» vom {dateCH(job.date)}</Link> : `«${job.title}» vom ${dateCH(job.date)}`}</span>}
         </div>
         {inv.status === 'entwurf' && inv.job_id && !isNew && <p className="note small">Automatisch aus dem Rapport erstellt. Bitte prüfen, ergänzen und dann als versendet markieren.</p>}
@@ -335,8 +357,10 @@ function Editor({ edit }: ModProps) {
         <div className="actions row wrap">
           {inv.status === 'entwurf' && <button className="btn" onClick={() => void save()} disabled={busy || (!dirty && !isNew)}>{isNew ? 'Entwurf speichern' : 'Speichern'}</button>}
           {inv.status === 'entwurf' && <button className="btn pri" onClick={() => void status('versendet', { sent_at: today() }, `${label} als versendet markiert.`)} disabled={busy}>Als versendet markieren</button>}
+          {!isNew && <button className="btn" onClick={() => void openMail(inv.kind)} disabled={busy}><Icon d={MAIL_ICON} size={16} />Per E-Mail senden</button>}
           {inv.kind === 'rechnung' && inv.status === 'versendet' && <button className="btn pri" onClick={() => setPay(true)} disabled={busy}>Zahlung erfassen</button>}
           {isOverdue(inv) && <button className="btn" onClick={() => void pdf(true)} disabled={busy}>Zahlungserinnerung (PDF)</button>}
+          {isOverdue(inv) && <button className="btn" onClick={() => void openMail('erinnerung')} disabled={busy}><Icon d={MAIL_ICON} size={16} />Zahlungserinnerung per E-Mail</button>}
           {inv.kind === 'rechnung' && inv.status === 'bezahlt' && <button className="btn" onClick={() => void status('versendet', { paid_at: null }, 'Zahlung zurückgenommen.')} disabled={busy}>Zahlung zurücknehmen</button>}
           {inv.kind === 'offerte' && inv.status === 'versendet' && <><button className="btn pri" onClick={() => void status('angenommen', {}, 'Offerte angenommen.')} disabled={busy}>Angenommen</button><button className="btn" onClick={() => void status('abgelehnt', {}, 'Offerte abgelehnt.')} disabled={busy}>Abgelehnt</button></>}
           {inv.kind === 'offerte' && (inv.status === 'angenommen' || inv.status === 'versendet') && <button className="btn" onClick={() => void toInvoice()} disabled={busy}>In Rechnung umwandeln</button>}
@@ -344,6 +368,9 @@ function Editor({ edit }: ModProps) {
           {inv.status === 'entwurf' && !isNew && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
         </div>
       )}
+      {mail && <MailDialog kind={mail.kind} inv={mail.doc} total={totals(mail.doc).total} customer={cust} settings={st} company={me.company?.name ?? ''}
+        suggest={[job?.contact_email, site?.contact_email].filter((x): x is string => !!x)} log={mailQ.rows ?? []} isAdmin={me.profile.role === 'admin'}
+        makePdf={() => buildPdf(mail.doc, mail.kind === 'erinnerung')} onClose={() => setMail(null)} onSent={(m) => void mailSent(m)} />}
       {pay && <PayDialog inv={inv} total={t.total} onClose={() => setPay(false)} onDone={(d) => { setPay(false); void status('bezahlt', { paid_at: d }, `Zahlung von ${chf(t.total)} erfasst.`); }} />}
       {dialog}
     </AppShell>

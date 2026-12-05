@@ -5,7 +5,7 @@ export type Table =
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
-  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates';
+  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -80,7 +80,29 @@ export interface ShiftType extends Row { name: string; code: string; start_time:
 export interface Shift extends Row { profile_id: string; type_id: string | null; date: string; start_time: string; end_time: string; label: string | null; note: string | null; breaks: ShiftBreak[]; created_by: string | null }
 /** Eigene Reihenfolge der Mitarbeitenden im Plan (0005_karte_takt.sql), pro Person */
 export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
-export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode }
+export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode;
+  /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
+  mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean }
+
+/** Belege versenden: 'programm' = Trick2 öffnet das eigene Mail-Programm, 'smtp' = Trick2 sendet direkt über das Postfach der Firma */
+export type MailMode = 'programm' | 'smtp';
+export type MailKind = 'rechnung' | 'offerte' | 'erinnerung';
+/** Versandprotokoll: wer hat wann welchen Beleg an wen gesendet (schreibt nur die Edge Function trick2-mail) */
+export interface MailLog extends Row { invoice_id: string | null; kind: MailKind | 'test'; recipients: string; subject: string; sent_by: string | null }
+/** Postausgangsserver bekannter Anbieter (Stand 2026) */
+export const MAIL_PROVIDERS: { key: string; name: string; host: string; port: 465 | 587; hint?: string }[] = [
+  { key: 'hostpoint', name: 'Hostpoint', host: 'asmtp.mail.hostpoint.ch', port: 465 },
+  { key: 'infomaniak', name: 'Infomaniak', host: 'mail.infomaniak.com', port: 465 },
+  { key: 'cyon', name: 'cyon', host: 'mail.cyon.ch', port: 465 },
+  { key: 'bluewin', name: 'Swisscom (Bluewin)', host: 'smtpauths.bluewin.ch', port: 465 },
+  { key: 'gmx', name: 'GMX', host: 'mail.gmx.net', port: 465, hint: 'Bei GMX zuerst im Postfach unter Einstellungen «POP3/IMAP und SMTP» erlauben.' },
+  { key: 'gmail', name: 'Gmail / Google Workspace', host: 'smtp.gmail.com', port: 465, hint: 'Google verlangt ein App-Passwort (Google-Konto → Sicherheit → App-Passwörter, 2-Faktor-Anmeldung nötig).' },
+  { key: 'icloud', name: 'iCloud', host: 'smtp.mail.me.com', port: 587, hint: 'Apple verlangt ein App-Passwort (appleid.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter).' },
+  { key: 'microsoft', name: 'Microsoft 365 / Outlook', host: 'smtp.office365.com', port: 587, hint: 'Bei Microsoft muss «SMTP AUTH» für das Postfach eingeschaltet sein, mit 2-Faktor-Anmeldung zusätzlich ein App-Passwort. Klappt es nicht, «Eigenes Mail-Programm» wählen.' }
+];
+/** Gleiche Prüfung wie in 0011_mailversand.sql und der Edge Function: Adresse nur mit ASCII-Zeichen */
+export const validMail = (s: string) => /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(s.trim());
+export const validMailHost = (s: string) => /^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(s.trim()) && s.trim().length <= 253;
 
 /** Abrechnung nach dem Einsatz: Pauschalbetrag oder Stundensatz mit Anfahrt (0010_pauschalen.sql) */
 export type BillMode = 'pauschal' | 'stunden';

@@ -42,13 +42,23 @@ let recoveryLink = /type=recovery/.test(linkArgs) && !/[#&?]error/.test(linkArgs
 let linkError: string | null = /error_code=otp_expired|[#&?]error=access_denied/.test(linkArgs)
   ? 'Der Link aus der E-Mail ist abgelaufen oder wurde schon verwendet. Bitte unter «Passwort vergessen?» einen neuen anfordern.' : null;
 
+/** PDF für die Edge Function als Base64 (ohne «data:…;base64,») */
+function blobBase64(b: Blob): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = () => rej(new Error('Das PDF konnte nicht gelesen werden.'));
+    r.readAsDataURL(b);
+  });
+}
+
 export function supabaseBackend(url: string, key: string): Backend {
   const sb: SupabaseClient = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
   const urlCache = new Map<string, { url: string; until: number }>();
   const COMPANY_SEL = '*, company_modules(module_key), profiles(active, role, full_name)';
 
-  async function invoke(body: Record<string, unknown>) {
-    const { data, error } = await sb.functions.invoke('trick2-admin', { body });
+  async function invoke(body: Record<string, unknown>, fn = 'trick2-admin') {
+    const { data, error } = await sb.functions.invoke(fn, { body });
     if (error) {
       // Fehlermeldung aus der Function lesen
       const ctx = (error as { context?: Response }).context;
@@ -173,6 +183,17 @@ export function supabaseBackend(url: string, key: string): Backend {
       return data.signedUrl;
     },
     async removeFile(path) { check(await sb.storage.from('files').remove([path])); },
+    async sendMail(input) {
+      const pdf = await blobBase64(input.pdf);
+      const r = await invoke({ action: 'send', kind: input.kind, invoice_id: input.invoice_id, to: input.to, subject: input.subject, text: input.text, filename: input.filename, pdf }, 'trick2-mail');
+      return { from: r.from, to: r.to, bcc: !!r.bcc };
+    },
+    async testMail() {
+      const r = await invoke({ action: 'test' }, 'trick2-mail');
+      return { from: r.from, to: r.to, bcc: false };
+    },
+    async setMailPassword(password) { return !!check(await sb.rpc('set_mail_password', { pw: password })); },
+    async mailPasswordSet() { return !!check(await sb.rpc('mail_password_set')); },
     geocode: (p) => cachedGeocode(p, geocodeSwiss)
   };
 }

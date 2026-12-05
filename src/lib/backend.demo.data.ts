@@ -1,6 +1,6 @@
 // Demo-Modus: Daten der Module im Browser, mit denselben Regeln wie supabase/migrations/0002_module.sql.
 import type { Backend, ModuleKey, Profile, PermMap } from './types';
-import { flatLabel, type Query, type Row, type ShiftBreak, type Table } from './data';
+import { flatLabel, validMail, validMailHost, type MailKind, type Query, type Row, type ShiftBreak, type Table } from './data';
 import { checkShift, clash } from './shifts';
 import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
 
@@ -12,7 +12,7 @@ interface Ctx {
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'testMail' | 'setMailPassword' | 'mailPasswordSet'>;
 
 // Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
 // Andere Adressen sucht die Demo direkt dort (falls erreichbar).
@@ -49,7 +49,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal' },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
@@ -78,7 +78,8 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   machines: [['service_logs', 'machine_id', 'del']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
-  shift_types: [['shifts', 'type_id', 'null']]
+  shift_types: [['shifts', 'type_id', 'null']],
+  invoices: [['mail_log', 'invoice_id', 'null']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -184,6 +185,8 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'i') return has('fahrzeuge') && x.profile_id === uid();
         return has('fahrzeuge') && (x.profile_id === uid() || isAdmin());
       case 'flat_rates': return op === 'r' ? isAdmin() || has('einsatzplanung') || has('buchhaltung') : isAdmin();
+      // Versandprotokoll: lesen mit Buchhaltung, schreiben nur der Versand selbst (wie mail_log in 0011_mailversand.sql)
+      case 'mail_log': return op === 'r' && has('buchhaltung');
     }
     return false;
   }
@@ -392,10 +395,39 @@ export function demoData(ctx: Ctx): DataApi {
     x.note = String(x.note ?? '').trim() || null;
     if (x.note && String(x.note).length > 300) fail('Die Bemerkung ist zu lang (höchstens 300 Zeichen).');
   }
+  // wie die Prüfungen cs_mail_* in 0011_mailversand.sql
+  function mailGuard(x: Row) {
+    const txt = (v: unknown) => (v == null ? null : String(v));
+    if (x.mail_mode != null && !['programm', 'smtp'].includes(String(x.mail_mode))) fail('Ungültiger E-Mail-Versand.');
+    const from = txt(x.mail_from), name = txt(x.mail_name), host = txt(x.smtp_host), user = txt(x.smtp_user);
+    if (from != null && (from.length > 200 || !validMail(from) || from !== from.trim())) fail('Bitte die Absender-E-Mail prüfen.');
+    if (name != null && (name.length > 80 || /[\r\n<>"]/.test(name))) fail('Bitte den Absendernamen prüfen.');
+    if (host != null && !validMailHost(host)) fail('Bitte den Postausgangsserver prüfen.');
+    if (x.smtp_port != null && ![465, 587].includes(Number(x.smtp_port))) fail('Nur Port 465 (SSL) oder 587 (STARTTLS).');
+    if (user != null && (user.length > 200 || /[\r\n]/.test(user))) fail('Bitte den Benutzernamen prüfen.');
+  }
+  // E-Mail-Versand: das Passwort speichert die Demo nie, nur dass eins hinterlegt wurde
+  const mailSecrets = () => (S().data.mail_secrets ??= []);
+  function mailSetup(test: boolean) {
+    const co = myCo();
+    if (!co || !has('buchhaltung', true)) fail('Belege senden dürfen nur Admins und Personen mit «Buchhaltung bearbeiten».');
+    if (test && !isAdmin()) fail('Die Test-E-Mail kann nur der Admin senden.');
+    const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
+    if (st.mail_mode !== 'smtp') fail('Der Versand über das eigene Postfach ist in den Einstellungen nicht eingeschaltet.');
+    const from = String(st.mail_from || st.email || '').trim();
+    if (!validMail(from)) fail('Bitte in den Einstellungen unter «E-Mail-Versand» die Absender-E-Mail angeben.');
+    if (!st.smtp_host) fail('Bitte in den Einstellungen den Postausgangsserver (SMTP) angeben.');
+    if (!mailSecrets().some((x) => x.company_id === co)) fail('Bitte in den Einstellungen das Passwort des Postfachs speichern.');
+    return { co: co!, from, bcc: st.mail_bcc !== false };
+  }
+  function mailLog(co: string, invoice_id: string | null, kind: MailKind | 'test', to: string[], subject: string) {
+    rowsOf('mail_log').push({ id: newId(), company_id: co, created_at: new Date().toISOString(), invoice_id, kind, recipients: to.join(', '), subject, sent_by: uid() });
+  }
   // wie flat_rates_guard und die Prüfungen in 0010_pauschalen.sql
   const squash = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
   function flatGuard(t: Table, x: Row, old?: Row) {
     if (t === 'company_settings' && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
+    if (t === 'company_settings') mailGuard(x);
     if (t === 'jobs' && x.bill_mode != null && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
     if (t !== 'flat_rates') return;
     if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
@@ -586,6 +618,47 @@ export function demoData(ctx: Ctx): DataApi {
     async geocode(p) {
       const hit = DEMO_GEO[placeKey(p)];
       return hit ? { ...hit } : cachedGeocode(p, geocodeSwiss);
+    },
+    // E-Mail-Versand wie die Edge Function trick2-mail, aber ohne echte E-Mail
+    async setMailPassword(pw) {
+      if (!isAdmin()) fail('Nicht erlaubt.');
+      const co = myCo()!, list = mailSecrets(), i = list.findIndex((x) => x.company_id === co);
+      if (!pw) { if (i >= 0) list.splice(i, 1); await ctx.done(); return false; }
+      if (pw.length > 200 || /[\r\n]/.test(pw)) fail('Das Passwort ist zu lang oder enthält einen Zeilenumbruch.');
+      if (i < 0) list.push({ id: newId(), company_id: co, created_at: new Date().toISOString() });
+      await ctx.done();
+      return true;
+    },
+    async mailPasswordSet() {
+      await ctx.wait();
+      const co = myCo();
+      return !!co && mailSecrets().some((x) => x.company_id === co);
+    },
+    async testMail() {
+      const { co, from } = mailSetup(true);
+      await ctx.wait();
+      mailLog(co, null, 'test', [from], 'Test-E-Mail');
+      await ctx.done();
+      return { from, to: [from], bcc: false, demo: true };
+    },
+    async sendMail(input) {
+      const { co, from, bcc } = mailSetup(false);
+      if (!['rechnung', 'offerte', 'erinnerung'].includes(input.kind)) fail('Unbekannte Belegart.');
+      const inv = rowsOf('invoices').find((y) => y.id === input.invoice_id && allowed('invoices', 'r', y)) ?? fail('Beleg nicht gefunden.');
+      if ((input.kind === 'erinnerung' ? 'rechnung' : input.kind) !== inv.kind) fail('Die Belegart passt nicht zum Beleg.');
+      const to = [...new Set(input.to.map((x) => x.trim().toLowerCase()).filter(Boolean))];
+      if (!to.length) fail('Bitte eine Empfänger-Adresse angeben.');
+      if (to.length > 5) fail('Höchstens 5 Empfänger.');
+      const bad = to.find((a) => !validMail(a));
+      if (bad) fail(`«${bad}» ist keine gültige E-Mail-Adresse.`);
+      const subject = input.subject.trim();
+      if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) fail('Bitte einen Betreff angeben (höchstens 200 Zeichen, eine Zeile).');
+      if (!input.text.trim() || input.text.length > 20000) fail('Bitte eine Nachricht schreiben (höchstens 20 000 Zeichen).');
+      if (!input.pdf.size || input.pdf.size > 4.5e6) fail('Das PDF fehlt oder ist zu gross (höchstens 4.5 MB).');
+      await ctx.wait();
+      mailLog(co, String(inv.id), input.kind, to, subject);
+      await ctx.done();
+      return { from, to, bcc: bcc && !to.includes(from.toLowerCase()), demo: true };
     }
   };
 }

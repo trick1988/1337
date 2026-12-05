@@ -117,7 +117,8 @@ function Lane({ row, date, t0, ppm, width, edit, onNew, bind, jobs, shifts, now,
         h.style.display = 'block'; h.style.left = x(t) + 'px'; h.textContent = `+ ${hhmm(t)}`;
       } : undefined}
       onMouseLeave={() => { if (hint.current) hint.current.style.display = 'none'; }}>
-      {span && <div className="tl-shift" style={{ left: Math.max(0, x(span.from)), width: Math.max(0, Math.min(width, x(span.to)) - Math.max(0, x(span.from))) }} />}
+      {/* Arbeitszeit nur im sichtbaren Bereich (eine Nachtschicht ab 22:00 läge sonst rechts neben der Zeitachse) */}
+      {span && x(span.from) < width && x(span.to) > 0 && <div className="tl-shift" style={{ left: Math.max(0, x(span.from)), width: Math.min(width, x(span.to)) - Math.max(0, x(span.from)) }} />}
       {breaksOf(shifts).map((b) => {
         const bw = Math.max(10, (b.to - b.from) * ppm);
         return (
