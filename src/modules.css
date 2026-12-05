@@ -455,7 +455,7 @@ fieldset.newc { border-color: #b9cdf6; background: #fbfdff; }
 .rpgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .rpic { position: relative; display: grid; gap: 5px; min-width: 0; }
 .rpic img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; background: #eef2f7; }
-.rpic input { width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; font-size: 13.5px; }
+.rpic input { width: 100%; min-width: 0; min-height: 40px; padding: 7px 10px; } /* 16px wie alle Felder: das iPhone zoomt sonst beim Antippen hinein */
 .rpdel { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(18, 41, 74, .78); color: #fff; font-size: 19px; line-height: 1; cursor: pointer; }
 .rpdel:hover { background: var(--navy); }
 .billnote { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; background: var(--sky); color: var(--blue-d); }

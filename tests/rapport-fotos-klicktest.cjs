@@ -81,6 +81,19 @@ async function pick(p, button, files) {
   await (await fc).setFiles(path.join(__dirname, 'fixtures', 'logo.png'));
   await toast(p, 'Logo gespeichert');
   ok(await p.waitForFunction(() => !document.querySelector('.lowres'), null, { timeout: 8000 }).then(() => true, () => false), 'Gutes Logo: Hinweis verschwindet');
+  // Grosses Bild (1600 × 1000) mit winzigem Logo in der Mitte: zählt wird das Logo ohne Rand
+  const margin = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 1600; c.height = 1000; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1600, 1000); g.fillStyle = '#12294A'; g.fillRect(650, 460, 300, 80); return c.toDataURL('image/png').split(',')[1]; });
+  fc = p.waitForEvent('filechooser');
+  await p.locator('.logoset').getByRole('button', { name: /Logo/ }).click();
+  await (await fc).setFiles({ name: 'rand.png', mimeType: 'image/png', buffer: Buffer.from(margin, 'base64') });
+  await toast(p, 'Logo gespeichert');
+  const lowTxt = await p.locator('.lowres').innerText({ timeout: 10000 }).catch(() => '');
+  ok(/ohne Rand nur 3\d\d × (8|9)\d Pixel/.test(lowTxt), 'Grosses Bild mit kleinem Logo: Hinweis nennt die Grösse ohne Rand (' + (lowTxt.match(/\d+ × \d+/) || ['–'])[0] + ')');
+  fc = p.waitForEvent('filechooser');
+  await p.locator('.logoset').getByRole('button', { name: /Logo/ }).click();
+  await (await fc).setFiles(path.join(__dirname, 'fixtures', 'logo.png'));
+  await toast(p, 'Logo gespeichert');
+  ok(await p.waitForFunction(() => !document.querySelector('.lowres'), null, { timeout: 8000 }).then(() => true, () => false), 'Wieder gutes Logo ohne Hinweis');
 
   // Techniker auf dem Handy: Rapport mit Fotos
   const store = await copyStore(p);
@@ -114,8 +127,19 @@ async function pick(p, button, files) {
   ok(sizes.every(([w, h]) => Math.max(w, h) === 1024), 'Fotos auf 1024 Pixel verkleinert (' + sizes.map((s) => s.join('×')).join(', ') + ')');
   const over = await mp.evaluate(() => [...document.querySelectorAll('.modal *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.className || e.tagName).slice(0, 5));
   ok(over.length === 0 && await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Handy: Fotos passen in die Bildschirmbreite' + (over.length ? ' (' + over.join(', ') + ')' : ''));
+  ok(await mp.getByRole('textbox', { name: 'Beschriftung Foto 1' }).evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16, 'Beschriftung mit 16px Schrift (das iPhone zoomt beim Antippen nicht hinein)');
   await group.scrollIntoViewIfNeeded();
   await mp.screenshot({ path: S + 'fotos-1-handy.png' });
+  // Aus Versehen «Abbrechen» oder Escape: Nachfrage, Fotos bleiben
+  await mp.locator('.modal footer').getByRole('button', { name: 'Abbrechen' }).click();
+  const ask = mp.getByRole('dialog', { name: 'Bitte bestätigen' });
+  ok(await seen(ask) && (await ask.innerText()).includes('Die 3 Fotos und die Eingaben gehen verloren'), '«Abbrechen» mit Fotos: Nachfrage «Die 3 Fotos und die Eingaben gehen verloren»');
+  await ask.getByRole('button', { name: 'Abbrechen' }).click();
+  ok(await ask.count() === 0 && await mp.locator('.rpic').count() === 3, 'Nachfrage abgebrochen: Rapport bleibt offen, 3 Fotos noch da');
+  await mp.keyboard.press('Escape');
+  ok(await seen(ask), 'Escape mit Fotos: ebenfalls Nachfrage');
+  await mp.keyboard.press('Escape');
+  ok(await ask.count() === 0 && await mp.locator('.rpic').count() === 3, 'Escape schliesst nur die Nachfrage, Fotos bleiben');
   await mp.fill('#rp-w', 'Köderboxen kontrolliert, Box 4 ersetzt, Eingang abgedichtet.');
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   ok((await toast(mp, 'Fotos')).includes('Rapport mit 3 Fotos beim Kunden unter «Dokumente» abgelegt'), 'Toast: «Rapport mit 3 Fotos … abgelegt»');
@@ -141,7 +165,11 @@ async function pick(p, button, files) {
     ok(shots.length === 3 && shots.every((s) => s.w <= 84.1 && s.h <= 66.1), 'Fotos im Raster: höchstens 84 × 66 mm');
   }
 
-  // Zweiter Einsatz: 14 grosse Fotos → nur 12 werden übernommen, das PDF wird automatisch verkleinert
+  // Zweiter Einsatz: ohne Eingaben schliesst «Abbrechen» sofort
+  await mp.locator('.mycard').filter({ has: mp.getByRole('button', { name: 'Erledigt' }) }).first().getByRole('button', { name: 'Erledigt' }).click(); await mp.waitForSelector('#rp-w');
+  await mp.locator('.modal footer').getByRole('button', { name: 'Abbrechen' }).click();
+  ok(await mp.waitForSelector('.modal', { state: 'detached', timeout: 5000 }).then(() => true, () => false), 'Ohne Eingaben: «Abbrechen» schliesst ohne Nachfrage');
+  // 14 grosse Fotos → nur 12 werden übernommen, das PDF wird automatisch verkleinert
   await mp.locator('.mycard').filter({ has: mp.getByRole('button', { name: 'Erledigt' }) }).first().getByRole('button', { name: 'Erledigt' }).click(); await mp.waitForSelector('#rp-w');
   // jedes Foto anders (gleiche Bilder legt das PDF nur einmal ab)
   const many = [];
@@ -182,6 +210,14 @@ async function pick(p, button, files) {
     await done.click(); await kp.waitForSelector('#rp-w');
     ok(await kp.locator('[aria-label="Fotos zum Rapport"]').count() === 0, 'Ohne Kunde: kein Fotobereich');
     ok(await seen(kp.locator('.modal .warn', { hasText: 'ohne PDF und Fotos' })), 'Ohne Kunde: Hinweis «ohne PDF und Fotos»');
+    // Text eingegeben, dann neben den Dialog geklickt: Nachfrage, «Verwerfen» schliesst, Auftrag bleibt offen
+    await kp.fill('#rp-f', 'Nur ein Test');
+    await kp.mouse.click(5, 5);
+    const ask2 = kp.getByRole('dialog', { name: 'Bitte bestätigen' });
+    ok(await seen(ask2) && (await ask2.innerText()).includes('Die Eingaben gehen verloren'), 'Klick neben den Dialog mit Text: Nachfrage «Die Eingaben gehen verloren»');
+    await ask2.getByRole('button', { name: 'Verwerfen' }).click();
+    ok(await kp.waitForSelector('.modal', { state: 'detached', timeout: 5000 }).then(() => true, () => false), '«Verwerfen» schliesst den Rapport');
+    ok((await db(kp)).data.jobs.find((j) => j.id === jid)?.status !== 'erledigt', 'Verworfen: Auftrag bleibt offen');
   } else ok(false, 'Auftrag ohne Kunde: Rapport-Knopf gefunden');
   await k.close();
 

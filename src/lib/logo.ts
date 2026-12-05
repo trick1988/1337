@@ -3,7 +3,8 @@ import type { jsPDF as JsPDF } from 'jspdf';
 import { backend } from './backend';
 import type { CompanySettings } from './data';
 
-export interface Logo { data: string; fmt: 'PNG' | 'JPEG'; w: number; h: number }
+/** src: Pixel des eigentlichen Logos in der gespeicherten Datei (ohne weggeschnittenen Rand), bevor es für das PDF umgerechnet wird */
+export interface Logo { data: string; fmt: 'PNG' | 'JPEG'; w: number; h: number; src?: { w: number; h: number } }
 
 /** Längste Seite des Logos im PDF (Pixel): bei 62 mm Breite rund 650 dpi, scharf auch im Druck */
 const OUT_MAX = 1600;
@@ -75,10 +76,11 @@ export async function renderLogo(src: string): Promise<Logo | null> {
   if (opaque) { o.fillStyle = `rgb(${br},${bg},${bb})`; o.fillRect(0, 0, w, h); }
   o.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
   const png = out.toDataURL('image/png');
-  if (png.length <= PNG_LIMIT) return { data: png, fmt: 'PNG', w, h };
+  const content = { w: sw, h: sh };
+  if (png.length <= PNG_LIMIT) return { data: png, fmt: 'PNG', w, h, src: content };
   // Foto als Logo: JPEG in hoher Qualität (auf weissem Grund, falls durchsichtig)
   if (!opaque) { o.globalCompositeOperation = 'destination-over'; o.fillStyle = '#fff'; o.fillRect(0, 0, w, h); }
-  return { data: out.toDataURL('image/jpeg', 0.92), fmt: 'JPEG', w, h };
+  return { data: out.toDataURL('image/jpeg', 0.92), fmt: 'JPEG', w, h, src: content };
 }
 
 /** Logo der eigenen Firma (aus den Einstellungen, lesbar für alle der Firma) */

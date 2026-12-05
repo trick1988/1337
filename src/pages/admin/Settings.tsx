@@ -6,7 +6,7 @@ import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { CompanySettings } from '../../lib/data';
 import { prepareLogo } from '../../lib/files';
-import { logoDpi } from '../../lib/logo';
+import { loadLogo, logoDpi } from '../../lib/logo';
 import { useRows } from '../../lib/hooks';
 
 const num = (s: string) => Number(String(s).replace(',', '.'));
@@ -119,6 +119,8 @@ function LogoCard({ cur, reload }: { cur: CompanySettings | undefined; reload: (
     let live = true;
     setUrl(null); setSize(null);
     if (path) backend.fileUrl(path).then((u) => live && setUrl(u)).catch(() => live && setErr('Das Logo konnte nicht geladen werden.'));
+    // Schärfe nach dem Wegschneiden des Randes beurteilen: so wie das Logo im PDF erscheint
+    if (path) void loadLogo(path).then((l) => live && setSize(l?.src ?? null));
     return () => { live = false; };
   }, [path]);
 
@@ -158,7 +160,7 @@ function LogoCard({ cur, reload }: { cur: CompanySettings | undefined; reload: (
       <p className="muted">Erscheint automatisch auf Rechnungen, Offerten, Zahlungserinnerungen und Rapporten. Am besten als PNG mit transparentem Hintergrund, JPG oder SVG geht auch.</p>
       <div className="logoset">
         <div className={'logobox' + (path ? '' : ' none')}>
-          {path ? (url ? <img src={url} alt="Firmenlogo" onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} /> : <Spinner />) : <span className="muted small">Noch kein Logo</span>}
+          {path ? (url ? <img src={url} alt="Firmenlogo" /> : <Spinner />) : <span className="muted small">Noch kein Logo</span>}
         </div>
         <div className="row wrap">
           <FileButton accept="image/png,image/jpeg,image/webp,image/svg+xml" onFile={(file) => void upload(file)} disabled={busy} className={'btn' + (path ? '' : ' pri')}>
@@ -168,7 +170,7 @@ function LogoCard({ cur, reload }: { cur: CompanySettings | undefined; reload: (
         </div>
       </div>
       {path && size && size.w > 0 && logoDpi(size.w, size.h) < 200 && (
-        <p className="warn small lowres">Das Logo hat nur {size.w} × {size.h} Pixel und wirkt im PDF eher unscharf. Für ein gestochen scharfes Logo eine grössere Datei (mindestens 1000 Pixel breit) oder SVG hochladen.</p>
+        <p className="warn small lowres">Das Logo hat ohne Rand nur {size.w} × {size.h} Pixel und wirkt im PDF eher unscharf. Für ein gestochen scharfes Logo eine grössere Datei (mindestens 1000 Pixel breit) oder SVG hochladen.</p>
       )}
       <p className="muted small">Auf allen PDFs gleich gross: höchstens 62 × 24 mm oben links, weisser Rand wird automatisch weggeschnitten.</p>
       <ErrorBox msg={err} />

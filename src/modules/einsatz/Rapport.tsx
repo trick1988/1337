@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
-import { addr, FileButton } from '../../components/kit';
+import { addr, FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend, isDemo } from '../../lib/backend';
 import { articleFallback, crewOf, type Customer, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
@@ -181,6 +181,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   const [adding, setAdding] = useState<string | null>(null);
   const [book, setBook] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [err, setErr] = useState<string | null>(null);
   const reload = () => { void loadCtx(job, me).then(setCtx).catch(() => setCtx({ moves: [] })); };
   useEffect(reload, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,6 +201,16 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
     setAdding(null);
   }
   const setCaption = (id: string, caption: string) => setPhotos((o) => o.map((p) => (p.id === id ? { ...p, caption } : p)));
+
+  /** Schliessen ohne Abschluss: mit Fotos, Unterschrift oder neuem Text erst nachfragen (ein Tipp neben den Dialog genügt sonst) */
+  async function leave() {
+    const dirty = photos.length > 0 || !!r.sig || r.finding.trim() !== '' || r.work.trim() !== (job.report ?? '').trim();
+    if (dirty && !busy) {
+      const what = photos.length ? `${photos.length === 1 ? 'Das Foto' : `Die ${photos.length} Fotos`} und die Eingaben gehen` : 'Die Eingaben gehen';
+      if (!(await confirm(`Rapport schliessen, ohne abzuschliessen? ${what} verloren.`, 'Verwerfen'))) return;
+    }
+    onClose();
+  }
 
   async function submit() {
     setErr(null);
@@ -235,8 +246,8 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   }
 
   return (
-    <Modal title={`Rapport: ${job.title}`} onClose={onClose} wide
-      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx || !!adding}>{busy ?? 'Abschliessen und Rapport ablegen'}</button></>}>
+    <Modal title={`Rapport: ${job.title}`} onClose={() => void leave()} wide
+      footer={<><button className="btn" onClick={() => void leave()}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx || !!adding}>{busy ?? 'Abschliessen und Rapport ablegen'}</button></>}>
       {!ctx ? <Spinner /> : (
         <div className="form">
           <p className="muted small">{[ctx.customer?.name, addr(ctx.site)].filter(Boolean).join(' · ') || 'Ohne Kunde'} · {dateCH(job.date)}</p>
@@ -284,6 +295,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
         </div>
       )}
       {book && <BookDialog dir={-1} job={job} onClose={() => setBook(false)} onDone={() => { setBook(false); reload(); }} />}
+      {confirmDialog}
     </Modal>
   );
 }
