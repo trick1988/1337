@@ -31,6 +31,8 @@ export interface Profile {
   job_title: string | null;
   active: boolean;
   created_at: string;
+  /** darf Löhne verwalten (vom Admin vergeben, 0008_loehne_lager.sql) */
+  payroll?: boolean;
 }
 
 /** Zugriff = Schlüssel vorhanden; edit = darf bearbeiten */
@@ -68,7 +70,7 @@ export interface NewCompany {
 export interface NewSuperadmin { full_name: string; email: string; password: string }
 
 export type CompanyPatch = Partial<Pick<Company, 'name' | 'branch' | 'address' | 'status' | 'license_count' | 'subscription_until' | 'price_per_license'>>;
-export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role'>>;
+export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role' | 'payroll'>>;
 
 export interface Backend {
   mode: 'supabase' | 'demo';

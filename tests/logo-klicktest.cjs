@@ -14,9 +14,9 @@ const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const toast = async (p, want) => { await p.locator('.toast.on', { hasText: want }).waitFor({ timeout: 8000 }).catch(() => undefined); return p.locator('.toast').innerText(); };
 const hasImage = (buf) => !!buf && buf.toString('latin1').includes('/Subtype /Image');
-const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v9')));
+const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v10')));
 /** Demo-Daten in ein anderes Gerät übernehmen, ohne die Anmeldung */
-const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v9')); d.session = null; return JSON.stringify({ 'trick2-demo-v9': JSON.stringify(d) }); });
+const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v10')); d.session = null; return JSON.stringify({ 'trick2-demo-v10': JSON.stringify(d) }); });
 async function login(p, label, reset = true) {
   await p.goto(URL); if (reset) { await p.evaluate(() => localStorage.clear()); await p.reload(); }
   await p.getByRole('button', { name: new RegExp('^' + label) }).click(); await p.waitForSelector('.tiles');
@@ -129,6 +129,36 @@ async function uploadLogo(p, file) {
   await mp2.goto(URL + '#/einstellungen'); await mp2.waitForSelector('.logobox img');
   ok(await mp2.evaluate(() => document.documentElement.scrollWidth <= screen.width + 1 && window.innerWidth <= screen.width + 1), 'Handy: Einstellungen mit Logo ohne seitliches Scrollen');
   await mp2.screenshot({ path: S + 'logo-2-handy.png' });
+  await m2.close();
+
+  // Logo mit viel weissem Rand: der Rand wird weggeschnitten, das Logo steht gross oben links
+  await p.goto(URL + '#/einstellungen'); await p.waitForSelector('.logobox img');
+  await uploadLogo(p, path.join(__dirname, 'fixtures', 'logo-rand.png'));
+  const ratio = (buf) => { const m = buf && buf.toString('latin1').match(/\/Subtype \/Image[\s\S]*?\/Width (\d+)[\s\S]*?\/Height (\d+)/); return m ? Number(m[1]) / Number(m[2]) : 0; };
+  const wPdf = await invoicePdf(p, ctx, 'rechnung');
+  if (wPdf) fs.writeFileSync(S + 'logo-rand-rechnung.pdf', wPdf);
+  ok(ratio(wPdf) > 3 && wPdf.length < 200000, `Weisser Rand um das Logo weggeschnitten (Bild ${ratio(wPdf).toFixed(1)}:1 statt 1.6:1)`);
+  const prev = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+  await p.goto(URL + `#/m/buchhaltung/loehne/e1/${prev}`); await p.getByRole('button', { name: 'PDF', exact: true }).waitFor();
+  const lPdf = await grabPdf(ctx, () => p.getByRole('button', { name: 'PDF', exact: true }).click());
+  if (lPdf) fs.writeFileSync(S + 'logo-rand-lohn.pdf', lPdf);
+  ok(ratio(lPdf) > 3, 'Lohnabrechnung mit zugeschnittenem Logo');
+  const store3 = await copyStore(p);
+  const m3 = await b.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce', locale: 'de-CH' });
+  const mp3 = await m3.newPage(); watch(mp3);
+  await mp3.goto(URL); await mp3.evaluate((s) => { const o = JSON.parse(s); for (const k in o) localStorage.setItem(k, o[k]); }, store3);
+  await login(mp3, 'Techniker', false);
+  await mp3.locator('a.tile[href$="einsatzplanung"]').click(); await mp3.waitForSelector('.myjobs');
+  await mp3.locator('.mycard').first().getByRole('button', { name: 'Erledigt' }).click(); await mp3.waitForSelector('#rp-w');
+  await mp3.fill('#rp-w', 'Kontrolle gemacht, alles in Ordnung.');
+  await mp3.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
+  await mp3.waitForSelector('.modal', { state: 'detached', timeout: 15000 });
+  const d3 = await db(mp3);
+  const rap3 = d3.data.customer_documents.filter((x) => x.kind === 'rapport').sort((a, c) => c.created_at.localeCompare(a.created_at))[0];
+  const rap3Buf = rap3 && d3.files[rap3.file_path] ? Buffer.from(d3.files[rap3.file_path].split(',')[1], 'base64') : null;
+  if (rap3Buf) fs.writeFileSync(S + 'logo-rand-rapport.pdf', rap3Buf);
+  ok(ratio(rap3Buf) > 3, 'Rapport mit zugeschnittenem Logo');
+  await m3.close();
 
   await b.close(); srv.close();
   console.log(errors.length ? '\n' + errors.join('\n') : '\nAlles ok');

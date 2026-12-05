@@ -2,7 +2,8 @@
 import type { jsPDF as JsPDF } from 'jspdf';
 import type { CompanySettings, Customer, Invoice, Site } from '../../lib/data';
 import { dateCH, localISO } from '../../lib/format';
-import { fitLogo, type Logo } from '../../lib/logo';
+import type { Logo } from '../../lib/logo';
+import { ADDRESS_Y, letterhead } from '../../lib/pdfHead';
 import { type Addr, customerAddr, formatIban, formatRef, lineAmount, qrBill, qrPayload, splitAddress, totals, validIban } from './invoice';
 
 export interface PdfInput {
@@ -14,7 +15,7 @@ export interface PdfInput {
 
 const money = (n: number) => { const [i, f] = Math.abs(n).toFixed(2).split('.'); return `${n < 0 ? '-' : ''}${i.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}.${f}`; };
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('de-CH', { maximumFractionDigits: 2 }));
-const NAVY: [number, number, number] = [18, 41, 74], BLUE: [number, number, number] = [37, 99, 235], MUTED: [number, number, number] = [90, 105, 125];
+const NAVY: [number, number, number] = [18, 41, 74], MUTED: [number, number, number] = [90, 105, 125];
 
 export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
@@ -25,22 +26,15 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const L = 20, R = 190;
   const ca = splitAddress(o.company.address);
 
-  // Absender
-  doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text(o.company.name, L, 22);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
+  // Absender: Logo gross oben links, Firmenname und Kontakt darunter
   const contact = [o.company.address, [st?.phone, st?.email].filter(Boolean).join(' · '), st?.website].filter(Boolean) as string[];
-  contact.forEach((line, k) => doc.text(line, L, 28 + k * 4.4));
-  doc.setDrawColor(...BLUE); doc.setLineWidth(0.8); doc.line(L, 42, L + 14, 42);
-  // Firmenlogo oben rechts (höchstens 62 × 24 mm), darunter beginnt das Adressfenster
-  if (o.logo) { const s = fitLogo(o.logo, 62, 24); doc.addImage(o.logo.data, o.logo.fmt, R - s.w, 12, s.w, s.h); }
+  letterhead(doc, L, o.company, contact, o.logo);
 
   // Empfänger (Fenster rechts)
   doc.setTextColor(...NAVY); doc.setFontSize(10.5);
   if (customer) {
     const lines = [customer.name, customer.kind !== 'privat' && customer.contact ? `z. H. ${customer.contact}` : null, customer.street, [customer.zip, customer.city].filter(Boolean).join(' ')].filter(Boolean) as string[];
-    doc.setFontSize(7); doc.setTextColor(...MUTED); doc.text(`${o.company.name}, ${o.company.address ?? ''}`.slice(0, 80), 118, 49);
-    doc.setFontSize(10.5); doc.setTextColor(...NAVY);
-    lines.forEach((line, k) => { doc.setFont('helvetica', k === 0 ? 'bold' : 'normal'); doc.text(line, 118, 56 + k * 5); });
+    lines.forEach((line, k) => { doc.setFont('helvetica', k === 0 ? 'bold' : 'normal'); doc.text(doc.splitTextToSize(line, R - 118)[0] as string, 118, ADDRESS_Y + k * 5); });
   }
 
   // Titel und Angaben

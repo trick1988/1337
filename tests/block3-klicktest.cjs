@@ -142,7 +142,8 @@ async function grabPdf(ctx, click) {
   await login(p, 'Firmen-Admin', false);
   await go(p, '/m/buchhaltung'); await p.waitForSelector('.kpis');
   const kp = await p.locator('.kpis').innerText();
-  ok(kp.includes('Offen (2)') && kp.includes('Überfällig (1)'), 'Kennzahlen: 2 offen, 1 überfällig');
+  const open = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('trick2-demo-v10')).data.invoices).filter((i) => i.kind === 'rechnung' && i.status === 'versendet').length);
+  ok(kp.includes(`Offen (${open})`) && kp.includes('Überfällig (1)'), `Kennzahlen: ${open} offen, 1 überfällig`);
   ok(await p.locator('.inv.over').count() === 1 && (await p.locator('.inv.over').innerText()).includes('Überfällig'), 'Überfällige Rechnung markiert');
   await p.screenshot({ path: S + 'b3-7-buchhaltung.png' });
   // Neue Rechnung

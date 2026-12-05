@@ -1,7 +1,8 @@
 // Beispieldaten der Module für die Demo-Firma «Muster Schädlingsbekämpfung AG» (c1).
 // Alle Firmen, Personen und Adressen sind erfunden.
 import { localISO } from './format';
-import type { Row } from './data';
+import type { Invoice, LeaveEntry, PaySettings, Payslip, Row, TimeEntry } from './data';
+import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
@@ -274,9 +275,9 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   // Buchhaltung
   const L = (text: string, qty: number, unit: string, price: number) => ({ text, qty, unit, price });
   const invoices = [
-    r({ kind: 'rechnung', number: 'R-2026-041', title: 'Schädlingsmonitoring Oktober', customer_id: cH, job_id: null, date: day(-30), due_date: day(0), status: 'bezahlt', lines: [L('Monitoring-Kontrolle Hauptgebäude', 1, 'Pauschal', 380), L('Köderbox mittel inkl. Montage', 4, 'Stk.', 32)], vat_rate: 8.1, notes: null, sent_at: day(-30), paid_at: day(-6) }),
-    r({ kind: 'rechnung', number: 'R-2026-042', title: 'Monitoring HACCP November', customer_id: cB, job_id: null, date: day(-8), due_date: day(22), status: 'versendet', lines: [L('Monitoring-Kontrolle gemäss Plan', 1, 'Pauschal', 290), L('Köderblock Nachfüllung', 1.5, 'kg', 28)], vat_rate: 8.1, notes: null, sent_at: day(-8) }),
-    r({ kind: 'rechnung', number: 'R-2026-038', title: 'Wespenbekämpfung', customer_id: cW, job_id: null, date: day(-45), due_date: day(-15), status: 'versendet', lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 220)], vat_rate: 8.1, notes: null, sent_at: day(-45) }),
+    r({ kind: 'rechnung', number: 'R-2026-041', title: 'Schädlingsmonitoring Oktober', customer_id: cH, job_id: null, date: day(-30), due_date: day(0), status: 'bezahlt', lines: [L('Monitoring-Kontrolle Hauptgebäude', 1, 'Pauschal', 380), L('Köderbox mittel inkl. Montage', 4, 'Stk.', 32)], vat_rate: 8.1, notes: null, sent_at: day(-30), paid_at: day(-6), seller_id: 'e1' }),
+    r({ kind: 'rechnung', number: 'R-2026-042', title: 'Monitoring HACCP November', customer_id: cB, job_id: null, date: day(-8), due_date: day(22), status: 'versendet', lines: [L('Monitoring-Kontrolle gemäss Plan', 1, 'Pauschal', 290), L('Köderblock Nachfüllung', 1.5, 'kg', 28)], vat_rate: 8.1, notes: null, sent_at: day(-8), seller_id: 'e2' }),
+    r({ kind: 'rechnung', number: 'R-2026-038', title: 'Wespenbekämpfung', customer_id: cW, job_id: null, date: day(-45), due_date: day(-15), status: 'versendet', lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 220)], vat_rate: 8.1, notes: null, sent_at: day(-45), seller_id: 'e3' }),
     r({ kind: 'offerte', number: 'O-2026-017', title: 'Schädlingsmonitoring Areal 2027', customer_id: cL, job_id: null, date: day(-2), due_date: day(28), status: 'entwurf', lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], vat_rate: 8.1, notes: 'Gültig 30 Tage' })
   ];
   const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1 })];
@@ -332,8 +333,59 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     if (!busy) jobs.push(job(title, cust, st, who, ti, from, to, note || null, team));
   }
 
+  // Löhne: Sandra mit Provision 15 % über Fr. 20'000 pro Monat (erst bei Zahlung, monatlich),
+  // Marco mit Provision 5 % über Fr. 5'000 (schon bei Rechnung, alle 2 Monate), Daniel und Ana im Stundenlohn.
+  // Am Schluss, damit die IDs oben gleich bleiben.
+  const cur = today.slice(0, 7), prev = ymAdd(cur, -1), on = (m: string, d: number) => `${m}-${String(d).padStart(2, '0')}`;
+  const big = (number: string, title: string, cust: string, seller: string, date: string, status: string, lines: ReturnType<typeof L>[], paid_at: string | null = null) =>
+    r({ kind: 'rechnung', number, title, customer_id: cust, job_id: null, date, due_date: null, status, lines, vat_rate: 8.1, notes: null, sent_at: date, paid_at, seller_id: seller }, ts(date));
+  invoices.push(
+    big('R-2026-030', 'Taubenabwehr Dach und Rampe', cL, 'e1', on(prev, 3), 'bezahlt', [L('Taubenabwehr-Netz inkl. Montage', 320, 'm²', 38), L('Spikes Dachrand', 140, 'm', 18.5)], on(prev, 18)),
+    big('R-2026-033', 'Jahresvertrag Monitoring 2027', cH, 'e1', on(prev, 10), 'bezahlt', [L('Monitoring-Kontrolle', 24, 'Besuch', 380)], on(prev, 27)),
+    big('R-2026-036', 'Erstinstallation Monitoring Areal', cV, 'e1', on(cur, 1), 'versendet', [L('Köderbox gross inkl. Montage', 140, 'Stk.', 58), L('Dokumentation und Plan', 1, 'Pauschal', 1400)]),
+    big('R-2026-034', 'Rattenbekämpfung Areal Nord', cL, 'e2', on(prev, 14), 'versendet', [L('Rattenbekämpfung Aussenbereich', 1, 'Pauschal', 4800), L('Köderbox gross inkl. Montage', 40, 'Stk.', 58)])
+  );
+  const P = (o: Partial<PaySettings>) => r({ pay_type: 'monat', monthly_salary: 0, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'dezember', vacation_days: 25, commission: false, comm_threshold: 0, comm_rate: 0, comm_basis: 'zahlung', comm_interval: 1, comm_start: `${ymAdd(cur, -6)}-01`, comm_gross: false, bvg_amount: 0, qst_pct: 0, ahv_no: null, iban: null, note: null, updated_at: ts(day(-30)), ...o }) as PaySettings;
+  const pay_settings = [
+    P({ profile_id: 'e1', monthly_salary: 6200, commission: true, comm_threshold: 20000, comm_rate: 15, bvg_amount: 310, ahv_no: '756.1234.5678.97', iban: 'CH93 0076 2011 6238 5295 7'.replace(/ /g, '') }),
+    P({ profile_id: 'e2', monthly_salary: 5600, commission: true, comm_threshold: 5000, comm_rate: 5, comm_basis: 'rechnung', comm_interval: 2, comm_start: `${ymAdd(cur, -3)}-01`, bvg_amount: 260 }),
+    P({ profile_id: 'e3', monthly_salary: 4480, workload: 80, thirteenth: 'monatlich', bvg_amount: 190 }),
+    P({ profile_id: 'e4', pay_type: 'stunde', hourly_rate: 32.5, holiday_pct: 8.33, thirteenth: 'monatlich' }),
+    P({ profile_id: 'e5', pay_type: 'stunde', hourly_rate: 30, holiday_pct: 10.64, vacation_days: 25, qst_pct: 8.5, note: 'Quellensteuer Tarif A0' }),
+    P({ profile_id: 'e6', monthly_salary: 950, vacation_days: 30, note: 'Lehrvertrag 2. Lehrjahr' }),
+    P({ profile_id: 'e7', monthly_salary: 4300, workload: 60, bvg_amount: 150 })
+  ];
+  const pay_company = [r({ ahv_pct: 5.3, alv_pct: 1.1, alv_max: 148200, nbu_pct: 1.2, ktg_pct: 0.5, slip_text: 'Fragen zur Lohnabrechnung beantwortet Beat Hug, Buchhaltung.', updated_at: ts(day(-30)) })];
+  // Stundenlohn: Daniel und Ana erfassen ihre Zeit ab Anfang Vormonat (Mo–Fr, bis gestern)
+  for (let d = new Date(`${prev}-01T12:00:00`); localISO(d) < today; d.setDate(d.getDate() + 1)) {
+    if (d.getDay() % 6 === 0) continue;
+    const iso = localISO(d);
+    for (const who of ['e4', 'e5']) {
+      time_entries.push(r({ profile_id: who, date: iso, start_time: '07:30', end_time: '12:00', break_min: 0, job_id: null, note: null }, ts(iso, '12:00')));
+      time_entries.push(r({ profile_id: who, date: iso, start_time: '12:45', end_time: who === 'e4' ? '16:45' : '16:15', break_min: 0, job_id: null, note: null }, ts(iso, '16:45')));
+    }
+  }
+  const LV = (profile_id: string, kind: LeaveEntry['kind'], date: string, amount: number, note: string | null = null, date_to: string | null = null) =>
+    r({ profile_id, kind, date, date_to: kind === 'ferien' ? date_to ?? date : null, amount, note, created_by: 'e7' }, ts(date)) as LeaveEntry;
+  const leave_entries = [
+    LV('e2', 'ferien', on(prev, 8), 3, 'Herbstferien', on(prev, 10)),
+    LV('e2', 'ueberstunden', on(prev, 28), 6.5, 'Pikett-Einsätze Vormonat'),
+    LV('e3', 'ferien_korrektur', `${cur.slice(0, 4)}-01-01`, 2, 'Übertrag Vorjahr'),
+    LV('e3', 'ferien', on(prev, 20), 2, null, on(prev, 21)),
+    LV('e1', 'ueberstunden', on(prev, 28), 4, 'Quartalsabschluss'),
+    LV('e1', 'ueberstunden', on(cur, 1), -2, 'Kompensiert')
+  ];
+  // Vormonat: freigegebene Abrechnungen (im Mitarbeiterbereich sichtbar)
+  const earlier: Payslip[] = [];
+  const payslips = pay_settings.map((s) => {
+    const b = buildPayslip({ month: prev, s, co: pay_company[0] as never, times: time_entries as TimeEntry[], invoices: invoices as Invoice[], earlier, leave: leave_entries });
+    const p = r({ profile_id: s.profile_id, month: `${prev}-01`, status: 'freigegeben', ...b, released_at: ts(on(prev, 25), '17:00'), created_by: 'e7', updated_at: ts(on(prev, 25), '17:00') }, ts(on(prev, 25), '16:00')) as Payslip;
+    earlier.push(p);
+    return p;
+  });
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips },
     files: {
       ...rapportFiles, ...photoFiles,
       [fp]: floorPlan(), [mp]: areaMap(),

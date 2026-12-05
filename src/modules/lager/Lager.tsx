@@ -11,11 +11,13 @@ import { useRows, usePeople } from '../../lib/hooks';
 import { moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { BookDialog, ItemDialog, qtyFmt } from './dialogs';
+import { Import } from './Import';
 
 export default function Lager(p: ModProps) {
   return (
     <Routes>
       <Route index element={<List {...p} />} />
+      <Route path="einlesen" element={<Import {...p} />} />
       <Route path=":id" element={<Detail {...p} />} />
     </Routes>
   );
@@ -35,7 +37,7 @@ function List({ edit }: ModProps) {
   const value = useMemo(() => (rows ?? []).reduce((s, i) => s + Math.max(0, Number(i.qty)) * Number(i.price ?? 0), 0), [rows]);
 
   return (
-    <AppShell title="Lagerverwaltung" back="/" actions={edit && <button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Neuer Artikel</span></button>}>
+    <AppShell title="Lagerverwaltung" back="/" actions={edit && <><Link className="btn" to="einlesen" aria-label="Bestellliste einlesen"><Icon name="list" size={18} /><span className="hide-s">Bestellliste einlesen</span></Link><button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Neuer Artikel</span></button></>}>
       <div className="toolbar">
         <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', 'Alle Artikel', rows?.length], ['tief', 'Nachbestellen', lows.length]]} />
         <SearchBox id="l-q" value={q} onChange={setQ} placeholder="Artikel, Nummer oder Lagerort" />
@@ -43,7 +45,7 @@ function List({ edit }: ModProps) {
       {edit && rows && rows.length > 0 && <p className="muted small">Lagerwert (Einstandspreis): <b>{chf(value)}</b>{lows.length > 0 && <> · <span className="neg">{lows.length} Artikel unter Mindestbestand</span></>}</p>}
       <ErrorBox msg={err} />
       {!rows && !err && <Spinner />}
-      {rows && !rows.length && <Empty icon={moduleByKey('lager')!.icon}>Noch keine Artikel im Lager.{edit && ' Legen Sie oben rechts den ersten an.'}</Empty>}
+      {rows && !rows.length && <Empty icon={moduleByKey('lager')!.icon}>Noch keine Artikel im Lager.{edit && <> Legen Sie oben rechts den ersten an oder <Link to="einlesen">lesen Sie eine Bestellliste ein</Link>.</>}</Empty>}
       {rows && rows.length > 0 && (
         <div className="list stock">
           {shown.map((i) => (

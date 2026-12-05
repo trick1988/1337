@@ -9,17 +9,19 @@ import { backend } from '../../lib/backend';
 import type { CompanySettings, Customer, Invoice, InvoiceLine, Job, Site, StockItem } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
-import { useRows } from '../../lib/hooks';
+import { usePeople, useRows } from '../../lib/hooks';
 import { canUse, moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { addDays, today } from '../shared';
 import { isOverdue, lineAmount, statusOf, totals, validIban } from './invoice';
+import Loehne, { canPayroll } from './Loehne';
 
 export default function Buchhaltung(p: ModProps) {
   return (
     <Routes>
       <Route index element={<List {...p} />} />
       <Route path="neu/:kind" element={<Editor {...p} />} />
+      <Route path="loehne/*" element={<Loehne />} />
       <Route path=":id" element={<EditorById {...p} />} />
     </Routes>
   );
@@ -33,6 +35,8 @@ const numText = (s: string) => s.replace(/['’\s]/g, '').replace(',', '.') as u
 
 function List({ edit }: ModProps) {
   const nav = useNavigate();
+  const me = useMe();
+  const pay = canPayroll(me);
   const { rows, err } = useRows<Invoice>('invoices', { order: ['date', 'desc'] });
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const [kind, setKind] = useState<Kind>('rechnung');
@@ -69,7 +73,7 @@ function List({ edit }: ModProps) {
   }
 
   return (
-    <AppShell title="Buchhaltung" back="/" actions={edit && <span className="row"><button className="btn" onClick={() => nav('neu/offerte')}><span className="hide-s">Neue </span>Offerte</button><button className="btn pri" onClick={() => nav('neu/rechnung')}><Icon name="plus" size={18} /><span className="hide-s">Neue Rechnung</span></button></span>}>
+    <AppShell title="Buchhaltung" back="/" actions={(edit || pay) && <span className="row">{pay && <button className="btn" onClick={() => nav('loehne')}>Löhne</button>}{edit && <><button className="btn" onClick={() => nav('neu/offerte')}><span className="hide-s">Neue </span>Offerte</button><button className="btn pri" onClick={() => nav('neu/rechnung')}><Icon name="plus" size={18} /><span className="hide-s">Neue Rechnung</span></button></>}</span>}>
       <div className="kpis">
         <button className="kpi" onClick={() => { setKind('rechnung'); setFilter('offen'); }}><span className="muted small">Offen ({open.length})</span><b>{chf(sum(open))}</b></button>
         <button className={'kpi' + (over.length ? ' bad' : '')} onClick={() => { setKind('rechnung'); setFilter('ueberfaellig'); }}><span className="muted small">Überfällig ({over.length})</span><b>{chf(sum(over))}</b></button>
@@ -99,6 +103,12 @@ function List({ edit }: ModProps) {
           {!shown.length && <p className="muted">Keine Belege für diese Auswahl.</p>}
         </div>
       )}
+      {pay && (
+        <section className="card bexio">
+          <div><h3>Löhne</h3><p className="muted small">Monats- und Stundenlöhne, Provision, Ferien und Überstunden. Freigegebene Lohnabrechnungen sehen die Mitarbeitenden im Mitarbeiterbereich.</p></div>
+          <button className="btn" onClick={() => nav('loehne')}>Löhne öffnen</button>
+        </section>
+      )}
       <section className="card bexio">
         <div><h3>Export und bexio</h3><p className="muted small">CSV mit allen Belegen für die Treuhand oder den Import in bexio. Eine direkte bexio-Anbindung ist vorbereitet und folgt.</p></div>
         <button className="btn" onClick={csv} disabled={!all.length}>CSV exportieren</button>
@@ -125,6 +135,7 @@ function Editor({ edit }: ModProps) {
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const settingsQ = useRows<CompanySettings>('company_settings');
   const stock = useRows<StockItem>('stock_items', { order: ['name', 'asc'] }, canUse(me, 'lager'));
+  const { people, name: personName } = usePeople();
   const st = settingsQ.rows?.[0] ?? null;
   const [f, setF] = useState<Invoice | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -140,7 +151,7 @@ function Editor({ edit }: ModProps) {
     if (isNew) {
       if (!settingsQ.rows || f) return;
       const k = (newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind;
-      setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null });
+      setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null });
     } else if (one.rows?.[0]) setF(one.rows[0]);
   }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Auftrag und Einsatzort (für den Beleg und den Link zum Auftrag)
@@ -174,7 +185,7 @@ function Editor({ edit }: ModProps) {
     const e = check(); if (e) { setErr(e); return null; }
     setErr(null); setBusy(true);
     try {
-      const row = { kind: inv.kind, title: inv.title?.trim() || null, customer_id: inv.customer_id, job_id: inv.job_id, date: inv.date, due_date: inv.due_date || null, lines: inv.lines.filter((l) => l.text.trim()).map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price) })), vat_rate: Number(inv.vat_rate), notes: inv.notes?.trim() || null, ...extra };
+      const row = { kind: inv.kind, title: inv.title?.trim() || null, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: inv.date, due_date: inv.due_date || null, lines: inv.lines.filter((l) => l.text.trim()).map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price) })), vat_rate: Number(inv.vat_rate), notes: inv.notes?.trim() || null, ...extra };
       let saved: Invoice;
       if (isNew) {
         const number = await backend.rpc<string>('next_invoice_number', { k: inv.kind });
@@ -197,11 +208,17 @@ function Editor({ edit }: ModProps) {
     try { await backend.update('invoices', cur.id, { status: s, ...extra }); setF({ ...cur, status: s, ...extra }); toast(msg); }
     catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
   }
+  /** Auch bei versendeten oder bezahlten Rechnungen änderbar: wer sie verrechnet hat (Provision) */
+  async function saveSeller(v: string | null) {
+    setBusy(true);
+    try { await backend.update('invoices', inv.id, { seller_id: v }); setF((o) => ({ ...o!, seller_id: v })); toast(v ? `Verrechnet durch ${personName(v)}.` : 'Keine Person für die Provision.'); }
+    catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
+  }
   async function toInvoice() {
     setBusy(true);
     try {
       const number = await backend.rpc<string>('next_invoice_number', { k: 'rechnung' });
-      const r = await backend.insert<Invoice>('invoices', { kind: 'rechnung', number, title: inv.title, customer_id: inv.customer_id, job_id: inv.job_id, date: today(), due_date: addDays(today(), st?.payment_days ?? 30), status: 'entwurf', lines: inv.lines, vat_rate: inv.vat_rate, notes: null });
+      const r = await backend.insert<Invoice>('invoices', { kind: 'rechnung', number, title: inv.title, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: today(), due_date: addDays(today(), st?.payment_days ?? 30), status: 'entwurf', lines: inv.lines, vat_rate: inv.vat_rate, notes: null });
       if (inv.status !== 'angenommen') await backend.update('invoices', inv.id, { status: 'angenommen' });
       toast(`Rechnung ${number} aus Offerte ${inv.number} erstellt.`);
       setF(null); nav(`/m/buchhaltung/${r.id}`);
@@ -252,6 +269,15 @@ function Editor({ edit }: ModProps) {
             <div className="fl"><label htmlFor="iv-u">{inv.kind === 'rechnung' ? 'Zahlbar bis' : 'Gültig bis'}</label><input id="iv-u" type="date" value={inv.due_date ?? ''} disabled={ro} onChange={(e) => set('due_date', e.target.value || null)} /></div>
             <div className="fl"><label htmlFor="iv-v">MWST (%)</label><input id="iv-v" inputMode="decimal" value={String(inv.vat_rate)} disabled={ro} onChange={(e) => set('vat_rate', numText(e.target.value))} /></div>
           </div>
+          {inv.kind === 'rechnung' && (
+            <div className="fl narrow"><label htmlFor="iv-s">Verrechnet durch</label>
+              <select id="iv-s" value={inv.seller_id ?? ''} disabled={!edit} onChange={(e) => (ro ? void saveSeller(e.target.value || null) : set('seller_id', e.target.value || null))}>
+                <option value="">– niemand (keine Provision) –</option>
+                {people.filter((p) => p.role !== 'superadmin' && (p.active || p.id === inv.seller_id)).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                {inv.seller_id && !people.some((p) => p.id === inv.seller_id) && <option value={inv.seller_id}>{personName(inv.seller_id)}</option>}
+              </select>
+              <span className="muted small">Grundlage für die Provision.{inv.job_id ? ' Aus dem Auftrag: verantwortliche Person.' : ''}</span></div>
+          )}
         </div>
       </section>
 

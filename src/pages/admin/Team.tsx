@@ -90,6 +90,11 @@ export function TeamManager({ companyId }: { companyId: string }) {
                 onChange={(v) => void run(() => backend.updateEmployee(cur.id, { active: v }), v ? `${cur.full_name} ist wieder aktiv.` : `${cur.full_name} ist deaktiviert und braucht keine Lizenz mehr.`)} />Zugang aktiv</label>
               <label className="row"><Toggle on={cur.role === 'admin'} label="Administrator" disabled={cur.id === me.profile.id}
                 onChange={(v) => void run(() => backend.updateEmployee(cur.id, { role: v ? 'admin' : 'mitarbeiter' }), v ? `${firstName(cur.full_name)} ist jetzt Admin.` : `${firstName(cur.full_name)} ist jetzt Mitarbeiter/in.`)} />Administrator</label>
+              {cur.role !== 'admin' && company.modules.includes('buchhaltung') && (
+                <label className="row" title={cur.perms.buchhaltung ? 'Sieht und bearbeitet in der Buchhaltung alle Löhne, Ferien und Überstunden' : 'Zuerst Zugriff auf die Buchhaltung geben'}>
+                  <Toggle on={!!cur.payroll} label="Löhne verwalten" disabled={!cur.perms.buchhaltung && !cur.payroll}
+                    onChange={(v) => void run(() => backend.updateEmployee(cur.id, { payroll: v }), v ? `${firstName(cur.full_name)} darf jetzt Löhne verwalten.` : `${firstName(cur.full_name)} verwaltet keine Löhne mehr.`)} />Löhne verwalten</label>
+              )}
             </div>
             {cur.role === 'admin' ? (
               <p className="note">Administratoren sehen alle gebuchten Module und verwalten Mitarbeitende, Rechte und Lizenzen.</p>
@@ -100,7 +105,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
                   const p = cur.perms[m.key];
                   return (
                     <div className="rrow" key={m.key}>
-                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}</span></span>
+                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}</span></span>
                       <span><Toggle on={!!p} label={`${m.label}: Zugriff`} onChange={(v) => setPerm(m.key, v, false)} /></span>
                       <span><Check on={!!p?.edit} disabled={!p} label={`${m.label}: bearbeiten`} onChange={(v) => setPerm(m.key, true, v)} /></span>
                     </div>

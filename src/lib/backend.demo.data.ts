@@ -8,7 +8,7 @@ interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[] };
-  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role'>[];
+  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
@@ -48,7 +48,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
-  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null },
+  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null },
   company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1 },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -57,7 +57,11 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   shifts: { type_id: null, label: null, note: null, breaks: [] },
   planner_prefs: { people_order: [] },
   plan_articles: { color: '#2563EB', shape: 'square', sort: 100, active: true },
-  plan_item_photos: { note: null }
+  plan_item_photos: { note: null },
+  pay_settings: { pay_type: 'monat', monthly_salary: 0, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'nein', vacation_days: 25, commission: false, comm_threshold: 0, comm_rate: 0, comm_basis: 'zahlung', comm_interval: 1, comm_gross: false, bvg_amount: 0, qst_pct: 0, ahv_no: null, iban: null, note: null },
+  pay_company: { ahv_pct: 5.3, alv_pct: 1.1, alv_max: 148200, nbu_pct: 0, ktg_pct: 0, slip_text: null },
+  leave_entries: { date_to: null, note: null },
+  payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -67,7 +71,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
-  stock_items: [['stock_moves', 'item_id', 'del']],
+  stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del']],
   vehicles: [['service_logs', 'vehicle_id', 'del']],
   machines: [['service_logs', 'machine_id', 'del']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
@@ -103,6 +107,9 @@ export function demoData(ctx: Ctx): DataApi {
   const chKind = (ch: unknown) => rowsOf('channels').find((x) => x.id === ch)?.kind;
   /** verantwortlich oder als weitere Person am Auftrag eingeteilt */
   const onCrew = (x: Row) => x.assignee_id === uid() || (Array.isArray(x.team_ids) && x.team_ids.includes(uid()));
+  // Löhne (wie can_payroll und person_in in 0008_loehne_lager.sql)
+  const canPayroll = () => has('buchhaltung') && (isAdmin() || !!ctx.me()?.payroll);
+  const personIn = (c: unknown, pid: unknown) => ctx.people().some((p) => p.id === pid && p.company_id === c && p.role !== 'superadmin');
 
   type Op = 'r' | 'i' | 'u' | 'd';
   function allowed(t: Table, op: Op, x: Row): boolean {
@@ -120,7 +127,7 @@ export function demoData(ctx: Ctx): DataApi {
         return has('einsatzplanung', true);
       case 'plans': case 'plan_items': case 'plan_areas': case 'plan_item_photos': return has('monitoring', w);
       case 'plan_articles': return op === 'r' ? has('monitoring') || has('einsatzplanung') : has('monitoring', true);
-      case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true);
+      case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true) || (op === 'r' && canPayroll());
       case 'stock_items': return has('lager', w);
       case 'stock_moves':
         if (op === 'r') return has('lager');
@@ -162,6 +169,10 @@ export function demoData(ctx: Ctx): DataApi {
         if (!has('personalplanung', true) || !(isAdmin() || leadsPerson(x.profile_id))) return false;
         return op === 'd' || (activeHere(x.profile_id) && (!x.type_id || rowsOf('shift_types').some((t) => t.id === x.type_id && t.company_id === myCo())));
       case 'planner_prefs': return x.profile_id === uid() && Array.isArray(x.people_order);
+      case 'pay_settings': case 'leave_entries': return canPayroll() || (op === 'r' && x.profile_id === uid());
+      case 'pay_company': return canPayroll();
+      case 'payslips': return canPayroll() || (op === 'r' && x.profile_id === uid() && x.status === 'freigegeben');
+      case 'stock_aliases': return has('lager', w);
     }
     return false;
   }
@@ -273,6 +284,82 @@ export function demoData(ctx: Ctx): DataApi {
       if (String(x.taken_on) > `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, '0')}-${String(max.getDate()).padStart(2, '0')}`) fail('Das Aufnahmedatum liegt in der Zukunft.');
     }
   }
+  // wie pay_guard, pay_company_guard, stock_aliases_guard und invoices_seller in 0008_loehne_lager.sql
+  const between = (v: unknown, lo: number, hi: number) => Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi;
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  function payGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'invoices') {
+      if (!old && !x.seller_id && x.job_id) x.seller_id = rowsOf('jobs').find((j) => j.id === x.job_id && j.company_id === x.company_id)?.assignee_id ?? null;
+      if (x.seller_id && !personIn(x.company_id, x.seller_id)) fail('Diese Person gehört nicht zur Firma.');
+      return;
+    }
+    if (t === 'stock_aliases') {
+      const alias = String(x.alias ?? '').trim().toLowerCase();
+      if (alias.length < 2 || alias.length > 200) fail('Ungültige Schreibweise.');
+      x.alias = alias;
+      if (!rowsOf('stock_items').some((y) => y.id === x.item_id && y.company_id === x.company_id)) fail('Artikel nicht gefunden.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id && y.alias === x.alias)) fail('Diese Schreibweise ist schon einem Artikel zugeordnet.');
+      return;
+    }
+    if (t === 'pay_company') {
+      if (old) x.created_at = old.created_at;
+      if (!between(x.ahv_pct, 0, 20) || !between(x.alv_pct, 0, 10) || !between(x.alv_max, 0, 1e7) || !between(x.nbu_pct, 0, 10) || !between(x.ktg_pct, 0, 10)) fail('Ungültiger Abzug.');
+      if (x.slip_text != null && String(x.slip_text).length > 500) fail('Der Text ist zu lang (höchstens 500 Zeichen).');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id)) fail('Die Abzüge sind schon angelegt.');
+      x.updated_at = new Date().toISOString();
+      return;
+    }
+    if (t !== 'pay_settings' && t !== 'leave_entries' && t !== 'payslips') return;
+    if (old) { x.profile_id = old.profile_id; x.created_at = old.created_at; }
+    if (!personIn(x.company_id, x.profile_id)) fail('Diese Person gehört nicht zur Firma.');
+    if (t === 'pay_settings') {
+      if (!old && rowsOf(t).some((y) => y.profile_id === x.profile_id)) fail('Für diese Person gibt es schon Lohnangaben.');
+      x.comm_start ??= todayISO().slice(0, 8) + '01';
+      x.ahv_no = String(x.ahv_no ?? '').trim() || null;
+      x.iban = String(x.iban ?? '').trim().replace(/ /g, '').toUpperCase() || null;
+      if (!['monat', 'stunde'].includes(String(x.pay_type)) || !['nein', 'dezember', 'monatlich'].includes(String(x.thirteenth)) || !['zahlung', 'rechnung'].includes(String(x.comm_basis))
+        || ![1, 2, 3, 4, 6, 12].includes(Number(x.comm_interval)) || !between(x.monthly_salary, 0, 1e6) || !between(x.hourly_rate, 0, 1e4)
+        || !(Number(x.workload) > 0 && Number(x.workload) <= 100) || !between(x.holiday_pct, 0, 25) || !between(x.vacation_days, 0, 60)
+        || !between(x.comm_threshold, 0, 1e8) || !between(x.comm_rate, 0, 100) || !between(x.bvg_amount, 0, 1e5) || !between(x.qst_pct, 0, 50)
+        || !ISO.test(String(x.comm_start)) || !String(x.comm_start).endsWith('-01')) fail('Ungültige Lohnangaben.');
+      if (x.ahv_no && !/^756\.\d{4}\.\d{4}\.\d{2}$/.test(String(x.ahv_no))) fail('Die AHV-Nummer hat die Form 756.1234.5678.97.');
+      if (x.iban && String(x.iban).length > 42) fail('Die IBAN ist zu lang.');
+      if (x.note != null && String(x.note).length > 500) fail('Die Notiz ist zu lang (höchstens 500 Zeichen).');
+      x.updated_at = new Date().toISOString();
+    }
+    if (t === 'leave_entries') {
+      if (old) x.created_by = old.created_by; else x.created_by ??= uid();
+      if (!['ferien', 'ferien_korrektur', 'ueberstunden'].includes(String(x.kind)) || !ISO.test(String(x.date))) fail('Ungültiger Eintrag.');
+      if (x.kind === 'ferien' && !x.date_to) x.date_to = x.date;
+      if (x.kind !== 'ferien') x.date_to = null;
+      const a = Number(x.amount);
+      if (!Number.isFinite(a) || a === 0 || Math.abs(a) > 1000) fail('Bitte eine Anzahl angeben (nicht 0, höchstens 1000).');
+      if (x.kind === 'ferien' && a < 0) fail('Ferientage sind positiv. Für eine Korrektur «Ferien-Korrektur» wählen.');
+      if (x.date_to && String(x.date_to) < String(x.date)) fail('Das Ende liegt vor dem Beginn.');
+      if (x.note != null && String(x.note).length > 300) fail('Die Notiz ist zu lang (höchstens 300 Zeichen).');
+    }
+    if (t === 'payslips') {
+      if (old) { x.month = old.month; x.created_by = old.created_by; } else x.created_by ??= uid();
+      if (!ISO.test(String(x.month)) || !String(x.month).endsWith('-01')) fail('Ungültiger Monat.');
+      if (!['entwurf', 'freigegeben'].includes(String(x.status))) fail('Ungültiger Status.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.profile_id === x.profile_id && y.month === x.month)) fail('Für diesen Monat gibt es schon eine Abrechnung.');
+      if (!Array.isArray(x.lines)) fail('Ungültige Lohnzeilen.');
+      const lines = x.lines as Row[];
+      if (lines.length > 100) fail('Höchstens 100 Lohnzeilen.');
+      if (!x.info || typeof x.info !== 'object' || Array.isArray(x.info)) x.info = {};
+      const sum = { lohn: 0, abzug: 0, spesen: 0 } as Record<string, number>;
+      for (const l of lines) {
+        const k = String(l?.kind ?? ''), text = String(l?.text ?? '');
+        if (!l || typeof l !== 'object' || !(k in sum) || text.length < 1 || text.length > 120 || typeof l.amount !== 'number' || !Number.isFinite(l.amount)) fail('Ungültige Lohnzeile.');
+        if (Math.abs(Number(l.amount)) > 1e7) fail('Betrag zu gross.');
+        sum[k] += Number(l.amount);
+      }
+      const r = (n: number) => Math.round(n * 100) / 100;
+      Object.assign(x, { gross: r(sum.lohn), deductions: r(sum.abzug), net: r(sum.lohn - sum.abzug + sum.spesen), updated_at: new Date().toISOString() });
+      if (x.status === 'freigegeben' && (!old || old.status !== 'freigegeben')) x.released_at = new Date().toISOString();
+      if (x.status === 'entwurf') x.released_at = null;
+    }
+  }
   function nextNumber(co: string, kind: 'rechnung' | 'offerte') {
     const pre = `${kind === 'rechnung' ? 'R' : 'O'}-${new Date().getFullYear()}-`;
     const n = rowsOf('invoices').filter((y) => y.company_id === co && String(y.number).startsWith(pre)).map((y) => Number(String(y.number).slice(pre.length)) || 0);
@@ -293,12 +380,13 @@ export function demoData(ctx: Ctx): DataApi {
       if (['time_entries', 'documents', 'stock_moves'].includes(t)) x.profile_id ??= uid();
       if (t === 'messages') x.sender_id ??= uid();
       if (t === 'jobs' || t === 'channels' || t === 'service_logs' || t === 'shifts') x.created_by ??= uid();
+      if (t === 'pay_company' || t === 'stock_aliases') x.company_id = co;
       if (t === 'planner_prefs') { x.profile_id ??= uid(); if (rowsOf(t).some((y) => y.profile_id === x.profile_id)) fail('Pro Person nur eine Reihenfolge.'); }
       if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
@@ -311,7 +399,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
       await ctx.done();
@@ -362,7 +450,7 @@ export function demoData(ctx: Ctx): DataApi {
           num = nextNumber(co, 'rechnung'); inv = newId();
           const due = new Date(); due.setDate(due.getDate() + Number(st.payment_days));
           const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-          rowsOf('invoices').push({ ...DEFAULTS.invoices, id: inv, company_id: co, created_at: now, kind: 'rechnung', number: num, title: `${String(jb.title)}${site?.street ? ', ' + String(site.street) : ''}`, customer_id: jb.customer_id, job_id: jb.id, date: iso(new Date()), due_date: iso(due), status: 'entwurf', lines, vat_rate: Number(st.vat_rate), notes: title });
+          rowsOf('invoices').push({ ...DEFAULTS.invoices, id: inv, company_id: co, created_at: now, kind: 'rechnung', number: num, title: `${String(jb.title)}${site?.street ? ', ' + String(site.street) : ''}`, customer_id: jb.customer_id, job_id: jb.id, date: iso(new Date()), due_date: iso(due), status: 'entwurf', lines, vat_rate: Number(st.vat_rate), notes: title, seller_id: jb.assignee_id ?? null });
         }
         await ctx.done();
         return { document_id: doc, invoice_id: inv, invoice_number: num } as never;

@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v9';   // v9: eigene Artikel und Fotos pro Falle (0007)
+const KEY = 'trick2-demo-v10';  // v10: Löhne und gelernte Lager-Schreibweisen (0008)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -48,7 +48,7 @@ function seed(): DemoDB {
       u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
       u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
       u('e6', 'c1', 'mitarbeiter', 'Nina Roth', 'nina.roth@muster-sb.ch', 'Lernende', P(['zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'])),
-      u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'nachrichten'], ['kunden', 'buchhaltung'])),
+      { ...u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'], ['kunden', 'buchhaltung'])), payroll: true },
       u('e8', 'c1', 'mitarbeiter', 'Sven Huber', 'sven.huber@muster-sb.ch', 'Pikett', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'fahrzeuge', 'mitarbeiterbereich', 'nachrichten']), false),
       u('a2', 'c2', 'admin', 'Petra Kunz', 'petra.kunz@wachdienst-beispiel.ch', 'Geschäftsführerin'),
       u('a3', 'c3', 'admin', 'Erika Baumann', 'erika.baumann@musterdorf.ch', 'Gemeindeschreiberin'),
@@ -145,6 +145,7 @@ export function demoBackend(): Backend {
       if (patch.active && !x.active && x.company_id) { const c = companyOf(x.company_id); if (used(c.id) + 1 > c.license_count) fail(`Keine freie Lizenz: ${used(c.id)} von ${c.license_count} vergeben.`); }
       if (patch.active !== undefined && patch.active !== x.active) log(x.company_id, `Benutzer ${patch.active ? 'aktiviert' : 'deaktiviert'}: ${x.full_name}`);
       if (patch.role && patch.role !== x.role) log(x.company_id, `Rolle geändert: ${x.full_name} ist jetzt ${patch.role}`);
+      if (patch.payroll !== undefined && !!patch.payroll !== !!x.payroll) log(x.company_id, `Löhne verwalten ${x.full_name}: ${patch.payroll ? 'erlaubt' : 'nicht mehr erlaubt'}`);
       Object.assign(x, patch);
       await done();
     },
@@ -240,5 +241,6 @@ export const DEMO_ACCOUNTS = [
   { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
   { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · alle 11 Module · Teamleiterin Gruppe A' },
   { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A' },
-  { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' }
+  { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' },
+  { email: 'beat.hug@muster-sb.ch', label: 'Buchhaltung', who: 'Beat Hug · verwaltet die Löhne' }
 ];

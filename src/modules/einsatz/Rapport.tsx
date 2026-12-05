@@ -93,8 +93,8 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
   };
   const head = (t: string) => { y += 4; need(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(blue[0], blue[1], blue[2]); doc.text(t.toUpperCase(), L, y); y += 6; };
 
-  // Firmenlogo oben links (höchstens 55 × 18 mm), der Kopf rückt darunter
-  if (logo) { const s = fitLogo(logo, 55, 18); doc.addImage(logo.data, logo.fmt, L, 12, s.w, s.h); y = 12 + s.h + 7; }
+  // Firmenlogo gross oben links (höchstens 80 × 28 mm, weisser Rand weggeschnitten), der Kopf rückt darunter
+  if (logo) { const s = fitLogo(logo, 80, 28); doc.addImage(logo.data, logo.fmt, L, 12, s.w, s.h); y = 12 + s.h + 8; }
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(company.name, L, y);
   doc.setFontSize(18); doc.text('Arbeitsrapport', L + W, y, { align: 'right' });

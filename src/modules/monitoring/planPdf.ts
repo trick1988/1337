@@ -86,7 +86,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
 
   // ---------- Kopf ----------
   let hx = M;
-  if (o.logo) { const s = fitLogo(o.logo, 42, 15); doc.addImage(o.logo.data, o.logo.fmt, M, M, s.w, s.h); hx = M + s.w + 5; }
+  if (o.logo) { const s = fitLogo(o.logo, 50, 16); doc.addImage(o.logo.data, o.logo.fmt, M, M, s.w, s.h); hx = M + s.w + 5; }
   doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(t(o.company.name), hx, M + 5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
   if (o.company.address) doc.text(t(o.company.address), hx, M + 9.5);

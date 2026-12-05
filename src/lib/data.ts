@@ -4,7 +4,8 @@ export type Table =
   | 'stock_items' | 'stock_moves' | 'vehicles' | 'machines' | 'documents'
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
-  | 'plan_articles' | 'plan_item_photos';
+  | 'plan_articles' | 'plan_item_photos'
+  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -63,7 +64,9 @@ export interface ChannelMember extends Row { channel_id: string; profile_id: str
 export interface Message extends Row { channel_id: string; sender_id: string; body: string }
 export interface InvoiceLine { text: string; qty: number; unit: string; price: number }
 export type InvoiceStatus = 'entwurf' | 'versendet' | 'angenommen' | 'abgelehnt' | 'bezahlt';
-export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: string; title: string | null; customer_id: string | null; job_id: string | null; date: string; due_date: string | null; status: InvoiceStatus; lines: InvoiceLine[]; vat_rate: number; notes: string | null; sent_at: string | null; paid_at: string | null }
+export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: string; title: string | null; customer_id: string | null; job_id: string | null; date: string; due_date: string | null; status: InvoiceStatus; lines: InvoiceLine[]; vat_rate: number; notes: string | null; sent_at: string | null; paid_at: string | null;
+  /** verrechnet durch (Grundlage der Provision, 0008_loehne_lager.sql) */
+  seller_id?: string | null }
 // Personalplanung (supabase/migrations/0003_personalplanung.sql)
 export interface ShiftBreak { start: string; minutes: number }
 export interface ShiftGroup extends Row { name: string; color: string; leader_id: string | null }
@@ -94,3 +97,31 @@ export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonth
   { key: 'vertrag', label: 'Arbeitsvertrag', card: false },
   { key: 'andere', label: 'Anderes Dokument', card: false }
 ];
+
+// ---------- Löhne (0008_loehne_lager.sql) ----------
+export type PayType = 'monat' | 'stunde';
+export interface PaySettings extends Row {
+  profile_id: string; pay_type: PayType; monthly_salary: number; hourly_rate: number; workload: number; holiday_pct: number;
+  thirteenth: 'nein' | 'dezember' | 'monatlich'; vacation_days: number;
+  /** Provision: Satz in % auf dem Umsatz über der Schwelle pro Monat; erst bei Zahlung oder schon bei Rechnung; Auszahlung alle n Monate ab comm_start */
+  commission: boolean; comm_threshold: number; comm_rate: number; comm_basis: 'zahlung' | 'rechnung'; comm_interval: number; comm_start: string; comm_gross: boolean;
+  bvg_amount: number; qst_pct: number; ahv_no: string | null; iban: string | null; note: string | null; updated_at: string;
+}
+export interface PayCompany extends Row { ahv_pct: number; alv_pct: number; alv_max: number; nbu_pct: number; ktg_pct: number; slip_text: string | null }
+export type LeaveKind = 'ferien' | 'ferien_korrektur' | 'ueberstunden';
+/** Ferien in Tagen, Überstunden in Stunden (+ geleistet, − kompensiert oder ausbezahlt) */
+export interface LeaveEntry extends Row { profile_id: string; kind: LeaveKind; date: string; date_to: string | null; amount: number; note: string | null; created_by: string | null }
+export interface PayLine { text: string; kind: 'lohn' | 'abzug' | 'spesen'; base?: number | null; rate?: number | null; unit?: string | null; amount: number; auto?: boolean }
+/** Provision eines Monats: Umsatz, Provision, früher schon ausbezahlt, mit dieser Abrechnung ausbezahlt */
+export interface CommMonth { month: string; revenue: number; commission: number; paid_before: number; amount: number }
+export interface PayInfo {
+  pay_type?: PayType; workload?: number; hours?: number; hourly_rate?: number;
+  vacation?: { year: number; entitlement: number; taken: number; correction: number; rest: number };
+  overtime?: number;
+  commission?: { basis: 'zahlung' | 'rechnung'; threshold: number; rate: number; interval: number; gross: boolean; months: CommMonth[]; total: number; accrued: number; next_payout: string | null };
+  /** Text der Firma auf der Lohnabrechnung (Stand beim Speichern) */
+  text?: string | null;
+}
+export interface Payslip extends Row { profile_id: string; month: string; status: 'entwurf' | 'freigegeben'; lines: PayLine[]; info: PayInfo; gross: number; deductions: number; net: number; released_at: string | null; created_by: string | null; updated_at: string }
+/** Gelernte Schreibweise eines Lagerartikels (z. B. vom Lieferanten) */
+export interface StockAlias extends Row { item_id: string; alias: string }

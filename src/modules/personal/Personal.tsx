@@ -6,11 +6,13 @@ import { Icon } from '../../components/Icon';
 import { Empty, FileButton, Tabs, useConfirm } from '../../components/kit';
 import { Avatar, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { DOC_KINDS, type Doc, type DocKind } from '../../lib/data';
+import { DOC_KINDS, type Doc, type DocKind, type LeaveEntry, type PaySettings, type Payslip } from '../../lib/data';
 import { openFile, prepareDocument } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
 import type { ModProps } from '../../pages/ModulePage';
+import { balances, fr, monthLabel, todayYm, ym } from '../buchhaltung/payroll';
+import { openPayslipPdf } from '../buchhaltung/payslipOpen';
 import { addMonths, due } from '../flotte/common';
 import { today } from '../shared';
 
@@ -39,11 +41,12 @@ export function docState(kind: DocKind, docs: Doc[]) {
 
 function Start({ edit }: ModProps) {
   const me = useMe();
-  const [tab, setTab] = useState<'mein' | 'team'>(edit ? 'team' : 'mein');
+  const [tab, setTab] = useState<'mein' | 'team' | 'lohn'>(edit ? 'team' : 'mein');
+  const items: ['mein' | 'team' | 'lohn', string][] = [...(edit ? [['team', 'Team-Übersicht'] as ['team', string]] : []), ['mein', 'Meine Dokumente'], ['lohn', 'Meine Lohnabrechnungen']];
   return (
     <AppShell title="Mitarbeiterbereich" back="/">
-      {edit && <div className="toolbar"><Tabs label="Ansicht" value={tab} onChange={setTab} items={[['team', 'Team-Übersicht'], ['mein', 'Meine Dokumente']]} /></div>}
-      {tab === 'team' && edit ? <Team /> : <PersonDocs profileId={me.profile.id} self canEdit />}
+      <div className="toolbar"><Tabs label="Ansicht" value={tab} onChange={setTab} items={items} /></div>
+      {tab === 'team' && edit ? <Team /> : tab === 'lohn' ? <MyPay /> : <PersonDocs profileId={me.profile.id} self canEdit />}
     </AppShell>
   );
 }
@@ -58,6 +61,59 @@ function Person({ edit }: ModProps) {
       {!edit && id !== me.profile.id ? <Empty>Nur Personalverantwortliche sehen die Dokumente anderer Mitarbeitender.</Empty>
         : <PersonDocs profileId={id} self={id === me.profile.id} canEdit={edit || id === me.profile.id} />}
     </AppShell>
+  );
+}
+
+const LEAVE_LABEL: Record<LeaveEntry['kind'], string> = { ferien: 'Ferien', ferien_korrektur: 'Ferien-Korrektur', ueberstunden: 'Überstunden' };
+const dec = (v: number) => (Math.round(v * 100) / 100).toLocaleString('de-CH', { maximumFractionDigits: 2 });
+/** Eigene Lohnabrechnungen (erst nach der Freigabe sichtbar), Ferien und Überstunden */
+function MyPay() {
+  const me = useMe();
+  const slips = useRows<Payslip>('payslips', { eq: { profile_id: me.profile.id, status: 'freigegeben' }, order: ['month', 'desc'] });
+  const settings = useRows<PaySettings>('pay_settings', { eq: { profile_id: me.profile.id } });
+  const leave = useRows<LeaveEntry>('leave_entries', { eq: { profile_id: me.profile.id }, order: ['date', 'desc'] });
+  const s = settings.rows?.[0] ?? null;
+  const year = new Date().getFullYear();
+  const b = balances(s ?? { vacation_days: 25, workload: 100 }, leave.rows ?? [], todayYm().slice(0, 4) + '-12');
+  const mine = (leave.rows ?? []).filter((e) => e.date.startsWith(String(year)));
+  const pdf = (x: Payslip) => void openPayslipPdf(x, { full_name: me.profile.full_name, job_title: me.profile.job_title }, s, me).catch((e) => toast((e as Error).message, true));
+  if (!slips.rows || !leave.rows) return <><ErrorBox msg={slips.err ?? leave.err} />{!slips.err && !leave.err && <Spinner />}</>;
+  return (
+    <>
+      <p className="muted small privacy"><Icon d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" size={16} />Ihre Lohnabrechnungen sehen nur Sie und die Lohnverwaltung Ihrer Firma.</p>
+      {(s || leave.rows.length > 0) && (
+        <div className="kpis">
+          <div className="kpi"><span className="muted small">Ferienanspruch {year}</span><b>{dec(b.vacation.entitlement + b.vacation.correction)} Tage</b></div>
+          <div className="kpi"><span className="muted small">Bezogen</span><b>{dec(b.vacation.taken)} Tage</b></div>
+          <div className="kpi"><span className="muted small">Restferien</span><b>{dec(b.vacation.rest)} Tage</b></div>
+          <div className="kpi"><span className="muted small">Überstunden</span><b>{dec(b.overtime)} Std.</b></div>
+        </div>
+      )}
+      <section className="card">
+        <h2>Lohnabrechnungen</h2>
+        {!slips.rows.length && <p className="muted">Noch keine Lohnabrechnungen. Sie erscheinen hier, sobald die Lohnverwaltung sie freigibt.</p>}
+        <div className="docs">
+          {slips.rows.map((x) => (
+            <div key={x.id} className="doc">
+              <button className="lmain linkish" onClick={() => pdf(x)}><b>Lohnabrechnung {monthLabel(ym(x.month))}</b>
+                <span className="muted small">Auszahlung {fr(Number(x.net))} · Brutto {fr(Number(x.gross))}{x.released_at ? ` · freigegeben ${dateCH(x.released_at)}` : ''}</span></button>
+              <button className="btn sm" onClick={() => pdf(x)}>PDF</button>
+            </div>
+          ))}
+        </div>
+      </section>
+      {mine.length > 0 && (
+        <section className="card">
+          <h2>Ferien und Überstunden {year}</h2>
+          <div className="docs">
+            {mine.map((e) => (
+              <div key={e.id} className="doc"><span className="lmain"><b>{LEAVE_LABEL[e.kind]}: {e.amount > 0 && e.kind !== 'ferien' ? '+' : ''}{dec(Number(e.amount))} {e.kind === 'ueberstunden' ? 'Std.' : Math.abs(Number(e.amount)) === 1 ? 'Tag' : 'Tage'}</b>
+                <span className="muted small">{dateCH(e.date)}{e.date_to && e.date_to !== e.date ? ` – ${dateCH(e.date_to)}` : ''}{e.note ? ` · ${e.note}` : ''}</span></span></div>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 

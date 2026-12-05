@@ -9,8 +9,10 @@ import { prepareLogo } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
 
 const num = (s: string) => Number(String(s).replace(',', '.'));
+/** Schweizer MWST-Sätze ab 2024 */
+const VAT_PRESETS: [number, string][] = [[8.1, 'Normalsatz'], [2.6, 'reduziert'], [3.8, 'Beherbergung'], [0, 'nicht pflichtig']];
 
-/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Ansätze, Angaben für Rechnungen, Arbeitszeit */
+/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, Arbeitszeit */
 export default function Settings() {
   const me = useMe();
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
@@ -39,6 +41,7 @@ export default function Settings() {
     const nums = ['hourly_rate', 'travel_fee', 'vat_rate', 'payment_days', 'weekly_hours'].map((k) => [k, num(f[k])] as const);
     if (nums.some(([, v]) => !Number.isFinite(v) || v < 0)) { setMsg('Bitte die Zahlen prüfen.'); return; }
     if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return; }
+    if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return; }
     setBusy(true);
     try {
       const row = { ...Object.fromEntries(nums), report_invoice: inv, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
@@ -60,19 +63,28 @@ export default function Settings() {
               <span><b>Standard: Rapport mit Rechnung</b><span className="muted small">{inv ? 'Neue Aufträge erzeugen nach «Erledigt» einen Rechnungsentwurf mit Arbeitszeit, Anfahrt und Material.' : 'Neue Aufträge legen nur den Rapport ab, ohne Rechnung.'} Pro Auftrag änderbar.</span></span>
               <Toggle on={inv} onChange={setInv} label="Standard: Rapport mit Rechnung" />
             </div>
-            <div className="row3">
+            <div className="row2">
               <div className="fl"><label htmlFor="s-h">Stundenansatz (Fr.)</label><input id="s-h" inputMode="decimal" value={f.hourly_rate} onChange={set('hourly_rate')} /></div>
               <div className="fl"><label htmlFor="s-t">Anfahrtspauschale (Fr.)</label><input id="s-t" inputMode="decimal" value={f.travel_fee} onChange={set('travel_fee')} /><span className="muted small">0 = keine</span></div>
-              <div className="fl"><label htmlFor="s-v">MWST (%)</label><input id="s-v" inputMode="decimal" value={f.vat_rate} onChange={set('vat_rate')} /></div>
+            </div>
+          </section>
+          <section className="card" aria-label="Mehrwertsteuer">
+            <h2>Mehrwertsteuer</h2>
+            <p className="muted small">Gilt für neue Rechnungen und Offerten und für Rechnungen aus Rapporten. Auf jedem Beleg einzeln änderbar.</p>
+            <div className="dr-chips" role="group" aria-label="MWST-Satz wählen">
+              {VAT_PRESETS.map(([v, l]) => (
+                <button type="button" key={v} className={num(f.vat_rate) === v ? 'on' : ''} aria-pressed={num(f.vat_rate) === v} onClick={() => setF((o) => ({ ...o!, vat_rate: String(v) }))}>{v.toLocaleString('de-CH')} % {l}</button>
+              ))}
+            </div>
+            <div className="row2 mt">
+              <div className="fl"><label htmlFor="s-v">MWST-Satz (%)</label><input id="s-v" inputMode="decimal" value={f.vat_rate} onChange={set('vat_rate')} /><span className="muted small">0 = nicht MWST-pflichtig (keine MWST auf Belegen)</span></div>
+              <div className="fl"><label htmlFor="s-u">MWST-Nummer</label><input id="s-u" value={f.vat_no} onChange={set('vat_no')} placeholder="CHE-123.456.789 MWST" /></div>
             </div>
           </section>
           <section className="card">
             <h2>Angaben auf Rechnungen</h2>
             <p className="muted small">{me.company?.name}{me.company?.address ? ` · ${me.company.address}` : ''}</p>
-            <div className="row2">
-              <div className="fl"><label htmlFor="s-i">IBAN (für QR-Rechnung)</label><input id="s-i" value={f.iban} onChange={set('iban')} placeholder="CH.. .... .... .... .... ." /></div>
-              <div className="fl"><label htmlFor="s-u">MWST-Nummer</label><input id="s-u" value={f.vat_no} onChange={set('vat_no')} placeholder="CHE-123.456.789 MWST" /></div>
-            </div>
+            <div className="fl"><label htmlFor="s-i">IBAN (für QR-Rechnung)</label><input id="s-i" value={f.iban} onChange={set('iban')} placeholder="CH.. .... .... .... .... ." /></div>
             <div className="row3">
               <div className="fl"><label htmlFor="s-e">E-Mail</label><input id="s-e" type="email" value={f.email} onChange={set('email')} /></div>
               <div className="fl"><label htmlFor="s-p">Telefon</label><input id="s-p" type="tel" value={f.phone} onChange={set('phone')} /></div>

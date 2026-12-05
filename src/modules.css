@@ -690,3 +690,50 @@ td:hover > .sp-add, .sp-add:focus-visible { border-color: #b9cdf6; color: var(--
 .nextshift { display: grid; gap: 3px; max-width: 760px; text-decoration: none; color: var(--navy); border-left: 4px solid var(--blue); }
 .nextshift b { font-family: var(--head); font-size: 17px; }
 .nextshift:hover { border-color: #b9cdf6; border-left-color: var(--blue); }
+
+/* ---------- Löhne ---------- */
+.monthnav { display: inline-flex; align-items: center; gap: 4px; }
+.monthnav b { min-width: 140px; text-align: center; font: 700 16px var(--head); color: var(--navy); }
+.payl { display: grid; gap: 6px; }
+.pgroup { display: grid; gap: 6px; }
+.pgroup h3 { margin: 8px 0 0; font-size: 13.5px; color: var(--muted-2); }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 84px 120px 34px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.prow + .prow { padding-top: 6px; border-top: 1px solid #edf2f7; }
+.prow .b, .prow .r, .prow .a { text-align: right; white-space: nowrap; }
+.prow .b, .prow .r { color: var(--muted); font-size: 13.5px; }
+.prow .a { font-weight: 600; }
+.prow input { min-width: 0; padding-left: 10px; padding-right: 10px; }
+.prow input.a { font-weight: 500; }
+.prow .pt { display: grid; min-width: 0; }
+.prow .pt small { display: none; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .prow { grid-template-columns: minmax(0, 1fr) 104px 34px; }
+  .prow .b, .prow .r { display: none; }
+  .prow .pt small { display: block; }
+  .monthnav b { min-width: 120px; }
+}
+
+/* Lager: Bestellliste einlesen */
+.imp-src { gap: 10px; margin: 6px 0 2px; }
+.imp-prog { display: grid; gap: 6px; font-weight: 600; color: var(--blue-d); }
+.imp-prog .bar { height: 8px; border-radius: 99px; background: var(--sky); overflow: hidden; }
+.imp-prog .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; transition: width .3s; }
+.imp-prog .bar i.busy { animation: imp-busy 1.2s ease-in-out infinite alternate; }
+@keyframes imp-busy { from { margin-left: 0; } to { margin-left: 85%; } }
+.implist { display: grid; gap: 0; margin: 4px 0 10px; }
+.imp { display: grid; grid-template-columns: 24px 96px minmax(0, 1fr); gap: 10px 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.imp > input[type=checkbox] { width: 20px; height: 20px; margin-top: 10px; accent-color: var(--blue); }
+.imp.off .imp-q, .imp.off .imp-m { opacity: .45; }
+.imp-q { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.imp-q input { text-align: right; font-weight: 700; }
+.imp-m { display: grid; gap: 6px; min-width: 0; }
+.imp-m select { width: 100%; min-width: 0; }
+.imp-new { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; }
+.imp-raw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.imp-pr { align-self: end; gap: 8px; padding-bottom: 10px; }
+.imp-go { justify-content: space-between; align-items: center; gap: 10px; }
+@media (max-width: 600px) {
+  .imp { grid-template-columns: 22px 78px minmax(0, 1fr); gap: 8px; }
+  .imp-new { grid-template-columns: minmax(0, 1fr) 72px; }
+  .imp-go .btn { flex: 1; }
+}
