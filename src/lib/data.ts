@@ -67,11 +67,20 @@ export interface Doc extends Row { profile_id: string; kind: DocKind; file_path:
 export interface Channel extends Row { kind: 'firma' | 'gruppe' | 'direkt'; name: string | null; created_by: string | null }
 export interface ChannelMember extends Row { channel_id: string; profile_id: string; last_read: string }
 export interface Message extends Row { channel_id: string; sender_id: string; body: string }
-export interface InvoiceLine { text: string; qty: number; unit: string; price: number }
+/** sec: Preis eines Abschnitts der frei gestalteten Offerte (OfferSection.id); ohne sec eine normale Position */
+export interface InvoiceLine { text: string; qty: number; unit: string; price: number; sec?: string }
+/** Offerte frei gestalten (0012_offerte_gestalten.sql): Seiten mit Abschnitten (Titel, Text, Bilder, Preise) */
+export interface OfferImage { path: string; w: number; h: number }
+/** kind «total»: Block «Positionen und Total» (genau einmal, frei verschiebbar). cols: Bilder pro Zeile */
+export interface OfferSection { id: string; kind: 'text' | 'total'; title?: string; text?: string; images?: OfferImage[]; cols?: 1 | 2 | 3 }
+export interface OfferPage { id: string; sections: OfferSection[] }
+export interface OfferLayout { pages: OfferPage[] }
 export type InvoiceStatus = 'entwurf' | 'versendet' | 'angenommen' | 'abgelehnt' | 'bezahlt';
 export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: string; title: string | null; customer_id: string | null; job_id: string | null; date: string; due_date: string | null; status: InvoiceStatus; lines: InvoiceLine[]; vat_rate: number; notes: string | null; sent_at: string | null; paid_at: string | null;
   /** verrechnet durch (Grundlage der Provision, 0008_loehne_lager.sql) */
-  seller_id?: string | null }
+  seller_id?: string | null;
+  /** nur Offerten: eigene Seiten und Abschnitte (null = wie bisher, eine Seite mit den Positionen) */
+  layout?: OfferLayout | null }
 // Personalplanung (supabase/migrations/0003_personalplanung.sql)
 export interface ShiftBreak { start: string; minutes: number }
 export interface ShiftGroup extends Row { name: string; color: string; leader_id: string | null }

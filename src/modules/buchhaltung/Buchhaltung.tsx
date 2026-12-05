@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -7,7 +7,7 @@ import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type MailKind, type MailLog, type Site, type StockItem } from '../../lib/data';
-import { openBlob } from '../../lib/files';
+import { imageForPdf, openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
 import { canUse, moduleByKey } from '../../lib/modules';
@@ -16,6 +16,8 @@ import { addDays, today } from '../shared';
 import { isOverdue, lineAmount, statusOf, totals, validIban } from './invoice';
 import Loehne, { canPayroll } from './Loehne';
 import { MAIL_ICON, MailDialog } from './MailDialog';
+import { OfferLayoutCard } from './OfferLayoutCard';
+import * as O from './offerLayout';
 
 export default function Buchhaltung(p: ModProps) {
   return (
@@ -151,6 +153,13 @@ function Editor({ edit }: ModProps) {
   const mailQ = useRows<MailLog>('mail_log', { eq: { invoice_id: id ?? '' }, order: ['created_at', 'desc'] }, !isNew);
   const lastMail = mailQ.rows?.find((m) => m.kind !== 'test') ?? null;
   const { confirm, dialog } = useConfirm();
+  // Offerte gestalten: Gestaltung, solange noch keine gespeichert ist (eine Seite mit den Positionen)
+  const [fallback] = useState(O.defaultLayout);
+  const fRef = useRef<Invoice | null>(null);
+  fRef.current = f;
+  // Bilder der gespeicherten Offerte und solche, die beim nächsten Speichern wegfallen
+  const savedImgs = useRef<Set<string>>(new Set());
+  const dropped = useRef<Set<string>>(new Set());
 
   // Formular füllen: bestehender Beleg oder neuer Entwurf
   useEffect(() => {
@@ -158,7 +167,11 @@ function Editor({ edit }: ModProps) {
       if (!settingsQ.rows || f) return;
       const k = (newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind;
       setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null });
-    } else if (one.rows?.[0] && !dirty) setF(one.rows[0]); // Nachladen (z. B. Einstellungen) überschreibt keine ungespeicherten Änderungen
+    } else if (one.rows?.[0] && !dirty) { // Nachladen (z. B. Einstellungen) überschreibt keine ungespeicherten Änderungen
+      const row = one.rows[0];
+      savedImgs.current = new Set(O.layoutImages(row.layout));
+      setF(row.kind === 'offerte' && row.layout ? { ...row, layout: O.normLayout(row.layout) } : row);
+    }
   }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Auftrag und Einsatzort (für den Beleg und den Link zum Auftrag)
   useEffect(() => {
@@ -177,7 +190,23 @@ function Editor({ edit }: ModProps) {
   const cust = customers.rows?.find((c) => c.id === inv.customer_id) ?? null;
   const set = <K extends keyof Invoice>(k: K, v: Invoice[K]) => { setF((o) => ({ ...o!, [k]: v })); setDirty(true); };
   const setLine = (n: number, patch: Partial<InvoiceLine>) => set('lines', inv.lines.map((l, k) => (k === n ? { ...l, ...patch } : l)));
+  const update = (fn: (cur: Invoice) => Partial<Invoice>) => { setF((o) => ({ ...o!, ...fn(o!) })); setDirty(true); };
   const label = KIND_LABEL[inv.kind];
+  const isOffer = inv.kind === 'offerte';
+  const layout = isOffer ? inv.layout ?? fallback : null;
+  // Preise der Abschnitte stehen unter dem Abschnitt; unter «Positionen» die übrigen
+  const secIds = new Set(layout ? O.textSections(layout).map((s) => s.id) : []);
+  const ofSec = (l: InvoiceLine) => !!l.sec && secIds.has(l.sec);
+  const free = inv.lines.map((l, n) => ({ l, n })).filter(({ l }) => !ofSec(l));
+  const secLines = inv.lines.filter(ofSec);
+  const kept = () => inv.lines.filter((l) => l.text.trim() || ofSec(l));
+  /** Bild nicht mehr gebraucht: noch nie gespeichert = gleich löschen, sonst nach dem Speichern */
+  function dropFiles(paths: string[]) {
+    for (const p of paths) {
+      if (savedImgs.current.has(p)) dropped.current.add(p);
+      else void backend.removeFile(p).catch(() => undefined);
+    }
+  }
 
   function check() {
     if (!inv.customer_id) return 'Bitte einen Kunden wählen.';
@@ -185,13 +214,15 @@ function Editor({ edit }: ModProps) {
     if (inv.lines.some((l) => l.text.trim() && (String(l.qty) === '' || !Number.isFinite(Number(l.qty)) || !Number.isFinite(Number(l.price))))) return 'Bitte Mengen und Preise prüfen.';
     if (!Number.isFinite(Number(inv.vat_rate)) || Number(inv.vat_rate) < 0 || Number(inv.vat_rate) > 30) return 'Bitte den MWST-Satz prüfen.';
     if (inv.due_date && inv.due_date < inv.date) return 'Das Fälligkeitsdatum liegt vor dem Belegdatum.';
+    if (layout) return O.layoutProblem(layout, inv.lines);
     return null;
   }
   async function save(extra: Partial<Invoice> = {}, msg?: string) {
     const e = check(); if (e) { setErr(e); return null; }
     setErr(null); setBusy(true);
     try {
-      const row = { kind: inv.kind, title: inv.title?.trim() || null, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: inv.date, due_date: inv.due_date || null, lines: inv.lines.filter((l) => l.text.trim()).map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price) })), vat_rate: Number(inv.vat_rate), notes: inv.notes?.trim() || null, ...extra };
+      const lines = inv.lines.filter((l) => l.text.trim()).map(({ sec, ...l }) => ({ ...l, qty: Number(l.qty), price: Number(l.price), ...(sec && secIds.has(sec) ? { sec } : {}) }));
+      const row = { kind: inv.kind, title: inv.title?.trim() || null, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: inv.date, due_date: inv.due_date || null, lines, vat_rate: Number(inv.vat_rate), notes: inv.notes?.trim() || null, ...(isOffer ? { layout: O.storedLayout(layout) } : {}), ...extra };
       let saved: Invoice;
       if (isNew) {
         const number = await backend.rpc<string>('next_invoice_number', { k: inv.kind });
@@ -203,7 +234,11 @@ function Editor({ edit }: ModProps) {
         saved = { ...inv, ...row } as Invoice;
         toast(msg ?? 'Gespeichert.');
       }
-      setF(saved); setDirty(false);
+      // Weggefallene Bilder erst jetzt löschen (bis zum Speichern braucht sie die gespeicherte Offerte noch)
+      const now = new Set(O.layoutImages(saved.layout));
+      for (const p of dropped.current) if (!now.has(p)) void backend.removeFile(p).catch(() => undefined);
+      dropped.current.clear(); savedImgs.current = now;
+      setF(saved.layout ? { ...saved, layout: O.normLayout(saved.layout) } : saved); setDirty(false);
       return saved;
     } catch (x) { setErr((x as Error).message); return null; } finally { setBusy(false); }
   }
@@ -224,7 +259,7 @@ function Editor({ edit }: ModProps) {
     setBusy(true);
     try {
       const number = await backend.rpc<string>('next_invoice_number', { k: 'rechnung' });
-      const r = await backend.insert<Invoice>('invoices', { kind: 'rechnung', number, title: inv.title, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: today(), due_date: addDays(today(), st?.payment_days ?? 30), status: 'entwurf', lines: inv.lines, vat_rate: inv.vat_rate, notes: null });
+      const r = await backend.insert<Invoice>('invoices', { kind: 'rechnung', number, title: inv.title, customer_id: inv.customer_id, job_id: inv.job_id, seller_id: inv.seller_id ?? null, date: today(), due_date: addDays(today(), st?.payment_days ?? 30), status: 'entwurf', lines: O.plainLines(inv.lines, inv.layout), vat_rate: inv.vat_rate, notes: null });
       if (inv.status !== 'angenommen') await backend.update('invoices', inv.id, { status: 'angenommen' });
       toast(`Rechnung ${number} aus Offerte ${inv.number} erstellt.`);
       setF(null); nav(`/m/buchhaltung/${r.id}`);
@@ -232,7 +267,35 @@ function Editor({ edit }: ModProps) {
   }
   async function del() {
     if (!(await confirm(`Entwurf ${inv.number} löschen?`))) return;
-    try { await backend.remove('invoices', inv.id); toast('Entwurf gelöscht.'); nav('/m/buchhaltung'); } catch (x) { toast((x as Error).message, true); }
+    try {
+      await backend.remove('invoices', inv.id);
+      for (const p of new Set([...savedImgs.current, ...O.layoutImages(inv.layout)])) void backend.removeFile(p).catch(() => undefined);
+      toast('Entwurf gelöscht.'); nav('/m/buchhaltung');
+    } catch (x) { toast((x as Error).message, true); }
+  }
+  /** Offerte als Vorlage für eine neue: Seiten, Abschnitte, Bilder (als eigene Kopien) und Preise; Kunde und Titel bleiben änderbar */
+  async function copyOffer() {
+    let cur: Invoice | null = inv;
+    if (dirty) { if (inv.status !== 'entwurf') return; cur = await save({}, 'Gespeichert.'); if (!cur) return; }
+    const src = cur;
+    setBusy(true);
+    const made: string[] = [];
+    try {
+      const map = new Map<string, string>();
+      for (const p of O.layoutImages(src.layout)) {
+        if (map.has(p)) continue;
+        const blob = await (await fetch(await backend.fileUrl(p))).blob();
+        const np = await backend.upload(blob.type ? blob : new Blob([blob], { type: 'image/jpeg' }), 'offerte-bild.jpg');
+        made.push(np); map.set(p, np);
+      }
+      const number = await backend.rpc<string>('next_invoice_number', { k: 'offerte' });
+      const r = await backend.insert<Invoice>('invoices', { kind: 'offerte', number, title: src.title, customer_id: src.customer_id, job_id: null, seller_id: src.seller_id ?? null, date: today(), due_date: addDays(today(), 30), status: 'entwurf', lines: src.lines, vat_rate: src.vat_rate, notes: src.notes, layout: src.layout ? O.remapImages(src.layout, map) : null });
+      toast(`Offerte ${number} als Kopie von ${src.number} erstellt.`);
+      setF(null); nav(`/m/buchhaltung/${r.id}`);
+    } catch (x) {
+      for (const p of made) void backend.removeFile(p).catch(() => undefined);
+      toast((x as Error).message, true);
+    } finally { setBusy(false); }
   }
   /** PDF des Belegs (oder der Zahlungserinnerung) erstellen */
   async function buildPdf(doc: Invoice, reminder: boolean): Promise<Blob> {
@@ -244,7 +307,8 @@ function Editor({ edit }: ModProps) {
       const j = (await backend.list<Job>('jobs', { eq: { id: doc.job_id } }).catch(() => [] as Job[]))[0];
       if (j?.site_id) where = (await backend.list<Site>('sites', { eq: { id: j.site_id } }).catch(() => [] as Site[]))[0] ?? null;
     }
-    return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
+    return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path),
+      images: async (path, px) => imageForPdf(await backend.fileUrl(path), px, 0.82) });
   }
   async function pdf(reminder = false) {
     let cur: Invoice | null = inv;
@@ -270,11 +334,11 @@ function Editor({ edit }: ModProps) {
   /** Pauschale als Position: der Kunde sieht den Text ohne Klammern, ohne Preis bleibt er zum Eintragen leer (0) */
   function addFlat(rateId: string) {
     const r = rates.find((x) => x.id === rateId);
-    if (r) set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: flatLabel(r.name, r.label), qty: 1, unit: 'Pauschal', price: Number(r.price ?? 0) }]);
+    if (r) set('lines', [...kept(), { text: flatLabel(r.name, r.label), qty: 1, unit: 'Pauschal', price: Number(r.price ?? 0) }]);
   }
   function addMaterial(itemId: string) {
     const it = stock.rows?.find((s) => s.id === itemId);
-    if (it) set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: it.name, qty: 1, unit: it.unit, price: Number(it.sale_price ?? it.price ?? 0) }]);
+    if (it) set('lines', [...kept(), { text: it.name, qty: 1, unit: it.unit, price: Number(it.sale_price ?? it.price ?? 0) }]);
   }
 
   const [sl, sc] = statusOf(inv);
@@ -317,18 +381,24 @@ function Editor({ edit }: ModProps) {
         </div>
       </section>
 
+      {layout && (!ro || !O.isPlain(layout)) && (
+        <OfferLayoutCard inv={inv} layout={layout} ro={ro} update={update} current={() => fRef.current} rates={rates} numText={numText}
+          onDropFiles={dropFiles} />
+      )}
+
       <section className="card">
         <h2>Positionen</h2>
+        {secLines.length > 0 && <p className="muted small">Dazu {secLines.length === 1 ? 'kommt 1 Preis' : `kommen ${secLines.length} Preise`} aus den Abschnitten ({chf(secLines.reduce((a, l) => a + lineAmount(l), 0))}). Das Total unten enthält alles.</p>}
         <div className="lines" role="table" aria-label="Positionen">
           <div className="lrow lhead" role="row"><span>Beschreibung</span><span>Menge</span><span>Einheit</span><span>Preis</span><span>Betrag</span><span /></div>
-          {inv.lines.map((l, n) => (
+          {free.map(({ l, n }, k) => (
             <div key={n} className="lrow" role="row">
-              <input aria-label={`Position ${n + 1} Beschreibung`} value={l.text} disabled={ro} onChange={(e) => setLine(n, { text: e.target.value })} placeholder="Beschreibung" />
-              <input aria-label={`Position ${n + 1} Menge`} inputMode="decimal" value={String(l.qty)} disabled={ro} onChange={(e) => setLine(n, { qty: numText(e.target.value) })} />
-              <input aria-label={`Position ${n + 1} Einheit`} list="iv-ul" value={l.unit} disabled={ro} onChange={(e) => setLine(n, { unit: e.target.value })} />
-              <input aria-label={`Position ${n + 1} Preis`} inputMode="decimal" value={String(l.price)} disabled={ro} onChange={(e) => setLine(n, { price: numText(e.target.value) })} />
+              <input aria-label={`Position ${k + 1} Beschreibung`} value={l.text} disabled={ro} onChange={(e) => setLine(n, { text: e.target.value })} placeholder="Beschreibung" />
+              <input aria-label={`Position ${k + 1} Menge`} inputMode="decimal" value={String(l.qty)} disabled={ro} onChange={(e) => setLine(n, { qty: numText(e.target.value) })} />
+              <input aria-label={`Position ${k + 1} Einheit`} list="iv-ul" value={l.unit} disabled={ro} onChange={(e) => setLine(n, { unit: e.target.value })} />
+              <input aria-label={`Position ${k + 1} Preis`} inputMode="decimal" value={String(l.price)} disabled={ro} onChange={(e) => setLine(n, { price: numText(e.target.value) })} />
               <span className="lamt">{chf(lineAmount(l))}</span>
-              {!ro ? <button className="iconbtn" aria-label={`Position ${n + 1} entfernen`} onClick={() => set('lines', inv.lines.filter((_, k) => k !== n))}><Icon d="M6 6l12 12M18 6L6 18" size={16} /></button> : <span />}
+              {!ro ? <button className="iconbtn" aria-label={`Position ${k + 1} entfernen`} onClick={() => set('lines', inv.lines.filter((_, j) => j !== n))}><Icon d="M6 6l12 12M18 6L6 18" size={16} /></button> : <span />}
             </div>
           ))}
           <datalist id="iv-ul">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
@@ -336,8 +406,8 @@ function Editor({ edit }: ModProps) {
         {!ro && (
           <div className="row wrap mt">
             <button className="btn sm" onClick={() => set('lines', [...inv.lines, blankLine()])}><Icon name="plus" size={16} />Position</button>
-            <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Arbeitszeit', qty: 1, unit: 'Std.', price: Number(st?.hourly_rate ?? 120) }])}>+ Arbeitszeit</button>
-            {Number(st?.travel_fee) > 0 && <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st!.travel_fee) }])}>+ Anfahrt</button>}
+            <button className="btn sm" onClick={() => set('lines', [...kept(), { text: 'Arbeitszeit', qty: 1, unit: 'Std.', price: Number(st?.hourly_rate ?? 120) }])}>+ Arbeitszeit</button>
+            {Number(st?.travel_fee) > 0 && <button className="btn sm" onClick={() => set('lines', [...kept(), { text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st!.travel_fee) }])}>+ Anfahrt</button>}
             {rates.length > 0 && <select aria-label="Pauschale einfügen" value="" onChange={(e) => addFlat(e.target.value)} className="sm"><option value="">+ Pauschale</option>{rates.map((r) => <option key={r.id} value={r.id}>{r.name}{r.price != null ? ` (${chf(Number(r.price))})` : ' (Preis eintragen)'}</option>)}</select>}
             {stock.rows && stock.rows.length > 0 && <select aria-label="Material aus dem Lager" value="" onChange={(e) => addMaterial(e.target.value)} className="sm"><option value="">+ Material aus dem Lager</option>{stock.rows.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sale_price != null ? ` (${chf(Number(s.sale_price))})` : ''}</option>)}</select>}
           </div>
@@ -364,6 +434,7 @@ function Editor({ edit }: ModProps) {
           {inv.kind === 'rechnung' && inv.status === 'bezahlt' && <button className="btn" onClick={() => void status('versendet', { paid_at: null }, 'Zahlung zurückgenommen.')} disabled={busy}>Zahlung zurücknehmen</button>}
           {inv.kind === 'offerte' && inv.status === 'versendet' && <><button className="btn pri" onClick={() => void status('angenommen', {}, 'Offerte angenommen.')} disabled={busy}>Angenommen</button><button className="btn" onClick={() => void status('abgelehnt', {}, 'Offerte abgelehnt.')} disabled={busy}>Abgelehnt</button></>}
           {inv.kind === 'offerte' && (inv.status === 'angenommen' || inv.status === 'versendet') && <button className="btn" onClick={() => void toInvoice()} disabled={busy}>In Rechnung umwandeln</button>}
+          {inv.kind === 'offerte' && !isNew && <button className="btn" onClick={() => void copyOffer()} disabled={busy}>Als neue Offerte kopieren</button>}
           {inv.status !== 'entwurf' && inv.status !== 'bezahlt' && <button className="btn" onClick={() => void status('entwurf', { sent_at: null }, 'Zurück auf Entwurf.')} disabled={busy}>Wieder bearbeiten</button>}
           {inv.status === 'entwurf' && !isNew && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
         </div>

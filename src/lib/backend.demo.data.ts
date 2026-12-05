@@ -48,7 +48,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
-  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null },
+  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null },
   company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -423,6 +423,45 @@ export function demoData(ctx: Ctx): DataApi {
   function mailLog(co: string, invoice_id: string | null, kind: MailKind | 'test', to: string[], subject: string) {
     rowsOf('mail_log').push({ id: newId(), company_id: co, created_at: new Date().toISOString(), invoice_id, kind, recipients: to.join(', '), subject, sent_by: uid() });
   }
+  // wie invoice_layout_guard in 0012_offerte_gestalten.sql
+  function layoutGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'invoices' || x.layout == null) return;
+    if (old && JSON.stringify(x.layout) === JSON.stringify(old.layout) && x.kind === old.kind) return;
+    if (x.kind !== 'offerte') fail('Nur Offerten lassen sich frei gestalten.');
+    const l = x.layout as { pages?: unknown };
+    if (typeof l !== 'object' || !Array.isArray(l.pages)) fail('Ungültige Gestaltung der Offerte.');
+    if (JSON.stringify(l).length > 400000) fail('Die Gestaltung der Offerte ist zu umfangreich.');
+    const pages = l.pages as { sections?: unknown }[];
+    if (pages.length < 1 || pages.length > 20) fail('Eine Offerte hat 1 bis 20 Seiten.');
+    const ids = new Set<string>(); let nSec = 0, nTot = 0, nImg = 0;
+    for (const pg of pages) {
+      if (!pg || typeof pg !== 'object' || !Array.isArray(pg.sections)) fail('Ungültige Seite in der Offerte.');
+      for (const sec of pg.sections as Record<string, unknown>[]) {
+        const id = String(sec?.id ?? '');
+        if (!sec || typeof sec !== 'object' || !['text', 'total'].includes(String(sec.kind)) || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || ids.has(id)) fail('Ungültiger Abschnitt in der Offerte.');
+        ids.add(id);
+        if (sec.kind === 'total') { nTot++; continue; }
+        nSec++;
+        if ('title' in sec && (typeof sec.title !== 'string' || sec.title.length > 200)) fail('Der Titel eines Abschnitts ist zu lang (höchstens 200 Zeichen).');
+        if ('text' in sec && (typeof sec.text !== 'string' || sec.text.length > 5000)) fail('Der Text eines Abschnitts ist zu lang (höchstens 5000 Zeichen).');
+        if ('cols' in sec && ![1, 2, 3].includes(sec.cols as number)) fail('Ungültige Anordnung der Bilder.');
+        if ('images' in sec) {
+          if (!Array.isArray(sec.images)) fail('Ungültige Bilder in der Offerte.');
+          const imgs = sec.images as Record<string, unknown>[];
+          if (imgs.length > 12) fail('Höchstens 12 Bilder pro Abschnitt.');
+          for (const im of imgs) {
+            const path = typeof im?.path === 'string' ? im.path : '';
+            const size = (v: unknown) => typeof v === 'number' && v > 0 && v <= 20000;
+            if (!path || path.length > 300 || !path.startsWith(`${String(x.company_id)}/shared/`) || path.includes('..') || !size(im.w) || !size(im.h)) fail('Ungültiges Bild in der Offerte.');
+            nImg++;
+          }
+        }
+      }
+    }
+    if (nTot !== 1) fail('Der Block «Positionen und Total» fehlt oder ist doppelt.');
+    if (nSec > 60) fail('Höchstens 60 Abschnitte pro Offerte.');
+    if (nImg > 60) fail('Höchstens 60 Bilder pro Offerte.');
+  }
   // wie flat_rates_guard und die Prüfungen in 0010_pauschalen.sql
   const squash = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
   function flatGuard(t: Table, x: Row, old?: Row) {
@@ -472,7 +511,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -486,7 +525,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
       if (t === 'vehicle_receipts') receiptKm(x!);

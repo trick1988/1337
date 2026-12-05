@@ -29,6 +29,21 @@ function photoSvg(code: string, date: string, tone: number) {
 </svg>`);
 }
 
+// Beispielbilder für die gestaltete Offerte (gezeichnet, keine echten Aufnahmen)
+function offerSvg(kind: 'dach' | 'storen') {
+  const nest = (x: number, y: number, r: number) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.25}" fill="#b08d57"/>`
+    + Array.from({ length: 6 }, (_, i) => `<path d="M${x - r * 0.95} ${y - r + i * r * 0.42} q${r * 0.95} ${r * 0.18} ${r * 1.9} 0" stroke="#7c5c2e" stroke-width="5" fill="none"/>`).join('')
+    + `<circle cx="${x}" cy="${y + r * 0.9}" r="${r * 0.16}" fill="#3b2a14"/>`;
+  const body = kind === 'dach'
+    ? `<rect width="800" height="600" fill="#cfe3f5"/><path d="M0 0h800v170L0 250z" fill="#7a4b3a"/><path d="M0 250L800 170v24L0 274z" fill="#5c3a2c"/><rect y="274" width="800" height="326" fill="#efe6d6"/>`
+      + `<rect x="520" y="330" width="170" height="150" fill="#9fb8cf" stroke="#fff" stroke-width="10"/>${nest(250, 330, 62)}`
+    : `<rect width="800" height="600" fill="#e8e2d6"/><rect x="170" y="90" width="460" height="70" fill="#9ca3af"/><rect x="170" y="160" width="460" height="300" fill="#cbd5e1"/>`
+      + Array.from({ length: 9 }, (_, i) => `<rect x="170" y="${170 + i * 32}" width="460" height="22" fill="#94a3b8"/>`).join('') + nest(560, 130, 44);
+  const label = kind === 'dach' ? 'Wespennest unter dem Dachvorsprung' : 'Hornissennest im Rollladenkasten';
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">${body}
+<rect y="540" width="800" height="60" fill="rgba(18,41,74,.78)"/><text x="24" y="580" font-family="Arial" font-size="26" fill="#fff">${label} · Beispielbild</text></svg>`);
+}
+
 // Grundriss Bäckerei (1200 × 800)
 function floorPlan() {
   const room = (x: number, y: number, w: number, h: number, name: string, fill = '#fff') =>
@@ -310,7 +325,21 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     r({ kind: 'rechnung', number: 'R-2026-041', title: 'Schädlingsmonitoring Oktober', customer_id: cH, job_id: null, date: day(-30), due_date: day(0), status: 'bezahlt', lines: [L('Monitoring-Kontrolle Hauptgebäude', 1, 'Pauschal', 380), L('Köderbox mittel inkl. Montage', 4, 'Stk.', 32)], vat_rate: 8.1, notes: null, sent_at: day(-30), paid_at: day(-6), seller_id: 'e1' }),
     r({ kind: 'rechnung', number: 'R-2026-042', title: 'Monitoring HACCP November', customer_id: cB, job_id: null, date: day(-8), due_date: day(22), status: 'versendet', lines: [L('Monitoring-Kontrolle gemäss Plan', 1, 'Pauschal', 290), L('Köderblock Nachfüllung', 1.5, 'kg', 28)], vat_rate: 8.1, notes: null, sent_at: day(-8), seller_id: 'e2' }),
     r({ kind: 'rechnung', number: 'R-2026-038', title: 'Wespenbekämpfung', customer_id: cW, job_id: null, date: day(-45), due_date: day(-15), status: 'versendet', lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 220)], vat_rate: 8.1, notes: null, sent_at: day(-45), seller_id: 'e3' }),
-    r({ kind: 'offerte', number: 'O-2026-017', title: 'Schädlingsmonitoring Areal 2027', customer_id: cL, job_id: null, date: day(-2), due_date: day(28), status: 'entwurf', lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], vat_rate: 8.1, notes: 'Gültig 30 Tage' })
+    r({ kind: 'offerte', number: 'O-2026-017', title: 'Schädlingsmonitoring Areal 2027', customer_id: cL, job_id: null, date: day(-2), due_date: day(28), status: 'entwurf', lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], vat_rate: 8.1, notes: 'Gültig 30 Tage' }),
+    // Frei gestaltete Offerte (0012_offerte_gestalten.sql): zwei Seiten, Abschnitte mit Bildern und Preisen
+    r({ kind: 'offerte', number: 'O-2026-018', title: 'Wespen- und Hornissennester Lindenstrasse 5', customer_id: cW, job_id: null, date: day(-1), due_date: day(29), status: 'entwurf',
+      lines: [{ ...L('Wespennest unter dem Dachvorsprung entfernen', 1, 'Pauschal', 290), sec: 'demomassnahmen' }, { ...L('Hornissennest im Rollladenkasten umsiedeln', 1, 'Pauschal', 350), sec: 'demomassnahmen' }, L('Anfahrtspauschale', 1, 'Pauschal', 45)],
+      vat_rate: 8.1, notes: 'Arbeiten bei trockenem Wetter, Termin nach Absprache.',
+      layout: { pages: [
+        { id: 'demoseite1', sections: [
+          { id: 'demoausgang', kind: 'text', title: 'Ausgangslage', text: 'Bei der Besichtigung haben wir zwei Nester festgestellt: ein Wespennest unter dem Dachvorsprung auf der Südseite und ein Hornissennest im Rollladenkasten im 1. Stock. Beide liegen nahe an Fenstern und am Hauseingang.', images: [{ path: `${C}/shared/demo-offerte-dach.svg`, w: 800, h: 600 }, { path: `${C}/shared/demo-offerte-storen.svg`, w: 800, h: 600 }], cols: 2 },
+          { id: 'demomassnahmen', kind: 'text', title: 'Massnahmen und Preise', text: 'Das Wespennest entfernen wir mit Schutzausrüstung und behandeln die Stelle nach. Hornissen sind geschützt: Wir siedeln das Nest fachgerecht um und verschliessen den Rollladenkasten danach insektendicht.' },
+          { id: 'demototal', kind: 'total' }
+        ] },
+        { id: 'demoseite2', sections: [
+          { id: 'demogarantie', kind: 'text', title: 'Hinweise und Garantie', text: 'Bitte halten Sie Fenster in der Nähe der Nester am Einsatztag geschlossen. Kinder und Haustiere sollten sich während der Arbeiten nicht im Garten aufhalten.\n\nFliegen innert 14 Tagen erneut Tiere ein, kommen wir kostenlos nochmals vorbei.' }
+        ] }
+      ] } })
   ];
   const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal' })];
   // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
@@ -426,6 +455,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles,
+      [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
       [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')

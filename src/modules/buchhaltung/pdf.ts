@@ -1,21 +1,28 @@
 // Rechnung / Offerte als PDF (A4), Rechnungen mit Schweizer QR-Zahlteil. jsPDF und der QR-Generator werden erst hier geladen.
 import type { jsPDF as JsPDF } from 'jspdf';
-import type { CompanySettings, Customer, Invoice, Site } from '../../lib/data';
+import type { CompanySettings, Customer, Invoice, InvoiceLine, OfferLayout, OfferSection, Site } from '../../lib/data';
 import { dateCH, localISO } from '../../lib/format';
 import type { Logo } from '../../lib/logo';
 import { ADDRESS_Y, letterhead } from '../../lib/pdfHead';
 import { type Addr, customerAddr, formatIban, formatRef, lineAmount, qrBill, qrPayload, splitAddress, totals, validIban } from './invoice';
+import { colsOf, isPlain, normLayout, orderedLines, textSections } from './offerLayout';
+
+/** Bild für das PDF (JPEG als Data-URL) */
+export interface PdfImage { data: string; w: number; h: number }
 
 export interface PdfInput {
   inv: Invoice; customer: Customer | null; site?: Site | null;
   company: { name: string; address: string | null }; settings: CompanySettings | null;
   reminder?: boolean;
   logo?: Logo | null;
+  /** Bilder der gestalteten Offerte laden (höchstens maxPx Pixel); null = fehlt */
+  images?: (path: string, maxPx: number) => Promise<PdfImage | null>;
 }
 
 const money = (n: number) => { const [i, f] = Math.abs(n).toFixed(2).split('.'); return `${n < 0 ? '-' : ''}${i.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}.${f}`; };
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('de-CH', { maximumFractionDigits: 2 }));
 const NAVY: [number, number, number] = [18, 41, 74], MUTED: [number, number, number] = [90, 105, 125];
+const L = 20, R = 190;
 
 export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
@@ -23,7 +30,6 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const { inv, customer, settings: st } = o;
   const isInv = inv.kind === 'rechnung';
   const t = totals(inv);
-  const L = 20, R = 190;
   const ca = splitAddress(o.company.address);
 
   // Absender: Logo oben links, Firmenname und Kontakt auf Höhe der Empfängeradresse
@@ -61,8 +67,35 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
     const ls = doc.splitTextToSize(msg, R - L); doc.text(ls, L, y); y += ls.length * 4.8 + 2;
   }
 
-  // Positionen
-  y += 4;
+  // Gestaltete Offerte: eigene Seiten mit Abschnitten (Text, Bilder, Preise) und dem Block «Positionen und Total»
+  if (!isInv && !o.reminder && !isPlain(inv.layout)) {
+    await offerPages(doc, y, o, normLayout(inv.layout));
+    return doc.output('blob');
+  }
+
+  const end = positions(doc, y, o, inv.lines);
+  y = end.y;
+  const bottom = end.bottom;
+
+  // QR-Zahlteil (nur Rechnungen mit gültiger IBAN)
+  if (isInv && validIban(st?.iban)) {
+    // Zahlteil beginnt bei 192 mm: endet der Text darüber mit etwas Abstand, bleibt alles auf einer Seite
+    if (bottom > 186) doc.addPage();
+    const creditor: Addr = { name: o.company.name, street: ca.street, building: ca.building, zip: ca.zip, city: ca.city, country: 'CH' };
+    const bill = qrBill({ iban: st!.iban!, creditor, amount: t.total, debtor: customer ? customerAddr(customer) : null, number: inv.number, message: `${o.reminder ? 'Zahlungserinnerung' : 'Rechnung'} ${inv.number}` });
+    await paymentPart(doc, bill);
+  } else if (isInv) {
+    if (y > 280) { doc.addPage(); y = 24; }
+    doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text('Für den QR-Zahlteil die IBAN unter «Einstellungen» hinterlegen.', L, Math.max(y + 4, 287));
+  }
+  return doc.output('blob');
+}
+
+/** Tabelle mit Kopfzeile (Beschreibung, Menge, Einheit, Preis, Betrag); bricht bei Bedarf auf die nächste Seite um */
+function table(doc: JsPDF, y0: number, lines: InvoiceLine[]): number {
+  let y = y0;
+  // Kopfzeile nicht allein unten auf der Seite (bei Rechnungen und einfachen Offerten steht sie immer weit oben)
+  if (y + 14 > 272) { doc.addPage(); y = 24; }
   const head = () => {
     doc.setFillColor(234, 242, 254); doc.rect(L, y - 4.5, R - L, 7, 'F');
     doc.setFontSize(8.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(...NAVY);
@@ -71,7 +104,7 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   };
   head();
   doc.setFontSize(9.5);
-  for (const l of inv.lines) {
+  for (const l of lines) {
     const txt = doc.splitTextToSize(l.text || '–', 100) as string[];
     if (y + txt.length * 4.4 > 272) { doc.addPage(); y = 24; head(); doc.setFontSize(9.5); }
     doc.setTextColor(...NAVY);
@@ -81,6 +114,17 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
     y += txt.length * 4.4 + 1.6;
     doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.2); doc.line(L, y - 2.6, R, y - 2.6);
   }
+  return y;
+}
+
+/** Positionen, Total und der Text darunter (Zahlungsfrist bzw. Gültigkeit, Bemerkung, Text aus den Einstellungen) */
+function positions(doc: JsPDF, y0: number, o: PdfInput, lines: InvoiceLine[]): { y: number; bottom: number } {
+  const { inv, settings: st } = o;
+  const isInv = inv.kind === 'rechnung';
+  const t = totals(inv);
+  let y = y0;
+  // Positionen
+  y = table(doc, y + 4, lines);
 
   // Total
   if (y > 250) { doc.addPage(); y = 24; }
@@ -102,19 +146,82 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
     inv.notes, st?.invoice_text
   ].filter(Boolean) as string[];
   for (const f of foot) { const ls = doc.splitTextToSize(f, R - L); if (y + ls.length * 4.6 > 285) { doc.addPage(); y = 24; } doc.text(ls, L, y); bottom = y + (ls.length - 1) * 4.6; y += ls.length * 4.6 + 1.4; }
+  return { y, bottom };
+}
 
-  // QR-Zahlteil (nur Rechnungen mit gültiger IBAN)
-  if (isInv && validIban(st?.iban)) {
-    // Zahlteil beginnt bei 192 mm: endet der Text darüber mit etwas Abstand, bleibt alles auf einer Seite
-    if (bottom > 186) doc.addPage();
-    const creditor: Addr = { name: o.company.name, street: ca.street, building: ca.building, zip: ca.zip, city: ca.city, country: 'CH' };
-    const bill = qrBill({ iban: st!.iban!, creditor, amount: t.total, debtor: customer ? customerAddr(customer) : null, number: inv.number, message: `${o.reminder ? 'Zahlungserinnerung' : 'Rechnung'} ${inv.number}` });
-    await paymentPart(doc, bill);
-  } else if (isInv) {
-    if (y > 280) { doc.addPage(); y = 24; }
-    doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text('Für den QR-Zahlteil die IBAN unter «Einstellungen» hinterlegen.', L, Math.max(y + 4, 287));
+/** Bildgrösse im PDF: gross (1 pro Zeile) schärfer, kleine Bilder mit weniger Pixeln (kleineres PDF für den E-Mail-Versand) */
+const IMG_PX = { 1: 1300, 2: 900, 3: 640 } as const;
+const IMG_MAXH = { 1: 115, 2: 80, 3: 56 } as const;
+/** Unterste Grundlinie für Abschnitte (darunter steht die Seitenzahl) */
+const BOTTOM = 277;
+
+/** Gestaltete Offerte: Seite 1 unter Briefkopf und Angaben, jede weitere Seite auf einem neuen Blatt. Seitenzahlen unten. */
+async function offerPages(doc: JsPDF, y0: number, o: PdfInput, layout: OfferLayout) {
+  // Bilder parallel laden; dasselbe Bild in mehreren Abschnitten nur einmal (in der grössten gebrauchten Auflösung)
+  const want = new Map<string, number>();
+  for (const s of textSections(layout)) for (const im of s.images ?? []) want.set(im.path, Math.max(want.get(im.path) ?? 0, IMG_PX[colsOf(s)]));
+  const loaded = new Map<string, PdfImage | null>(await Promise.all([...want].map(async ([p, px]) => [p, o.images ? await o.images(p, px).catch(() => null) : null] as const)));
+  const all = orderedLines(o.inv.lines, layout);
+  let y = y0;
+  for (const [pi, page] of layout.pages.entries()) {
+    if (pi > 0) { doc.addPage(); y = 24; }
+    for (const s of page.sections) {
+      if (s.kind === 'total') y = positions(doc, y, o, all).y;
+      else y = section(doc, y, s, o.inv.lines.filter((l) => l.sec === s.id), loaded);
+    }
   }
-  return doc.output('blob');
+  const n = doc.getNumberOfPages();
+  if (n > 1) {
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+      doc.text(`Offerte ${o.inv.number}`, L, 290); doc.text(`Seite ${i} von ${n}`, R, 290, { align: 'right' });
+    }
+  }
+}
+
+/** Abschnitt: Titel, Text, Bilder (1–3 pro Zeile, Seitenverhältnis bleibt) und eigene Preise mit Summe */
+function section(doc: JsPDF, y0: number, s: OfferSection, lines: InvoiceLine[], imgs: Map<string, PdfImage | null>): number {
+  let y = y0 + 5;
+  const room = (h: number) => { if (y + h > BOTTOM) { doc.addPage(); y = 24; } };
+  const title = s.title?.trim();
+  if (title) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...NAVY);
+    const ls = doc.splitTextToSize(title, R - L) as string[];
+    room(ls.length * 5.6 + 12); // Titel nicht allein unten auf der Seite
+    doc.text(ls, L, y); y += ls.length * 5.6 + 0.6;
+  }
+  const text = s.text?.trim();
+  if (text) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...NAVY);
+    for (const line of doc.splitTextToSize(text, R - L) as string[]) { room(4.6); doc.text(line, L, y); y += 4.6; }
+    y += 1.4;
+  }
+  const list = (s.images ?? []).map((im) => imgs.get(im.path)).filter((x): x is PdfImage => !!x);
+  if (list.length) {
+    const c = colsOf(s), gap = 4, cw = (R - L - gap * (c - 1)) / c, maxH = IMG_MAXH[c];
+    y -= 2; // Bilder beginnen oben bündig mit dem Text darüber
+    for (let i = 0; i < list.length; i += c) {
+      const row = list.slice(i, i + c);
+      const dims = row.map((im) => { const k = Math.min(cw / im.w, maxH / im.h); return { w: im.w * k, h: im.h * k }; });
+      const rh = Math.max(...dims.map((d) => d.h));
+      if (y + rh > BOTTOM + 4) { doc.addPage(); y = 20; }
+      row.forEach((im, k) => doc.addImage(im.data, 'JPEG', L + k * (cw + gap) + (cw - dims[k].w) / 2, y, dims[k].w, dims[k].h, undefined, 'FAST'));
+      y += rh + gap;
+    }
+    y += 3;
+  }
+  if (lines.length) {
+    y = table(doc, y + 2, lines);
+    if (lines.length > 1) {
+      room(6);
+      const sum = lines.reduce((a, l) => a + lineAmount(l), 0);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...NAVY);
+      doc.text('Summe', 130, y); doc.text(money(sum), R - 2, y, { align: 'right' });
+      doc.setFont('helvetica', 'normal'); y += 5.2;
+    }
+  }
+  return y;
 }
 
 /** Zahlteil mit Empfangsschein unten auf der Seite (210 × 105 mm) */

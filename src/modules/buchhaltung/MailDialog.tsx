@@ -62,6 +62,8 @@ export function MailDialog({ kind, inv, total, customer, suggest, settings, comp
     e?.preventDefault();
     const c = check(); if (c) { setErr(c); return; }
     if (!pdf) return;
+    // Grenze der Edge Function trick2-mail (z. B. Offerte mit sehr vielen Bildern)
+    if (pdf.blob.size > 4.5e6) { setErr(`Das PDF ist mit ${kb(pdf.blob.size)} zu gross für den Versand aus Trick2 (höchstens 4.5 MB). Bitte weniger Bilder verwenden oder das PDF herunterladen und mit dem eigenen Mail-Programm senden.`); return; }
     setErr(null); setBusy('Wird gesendet …');
     try {
       const r = await backend.sendMail({ kind, invoice_id: inv.id, to: list, subject: subject.trim(), text, filename: fileName, pdf: pdf.blob });
