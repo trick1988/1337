@@ -108,7 +108,8 @@ const LABELS: Record<string, string> = {
 async function ocr(images: HTMLCanvasElement[], progress: Progress): Promise<string> {
   progress('Texterkennung wird geladen', 0);
   const { createWorker } = await import('tesseract.js');
-  const base = new URL('ocr/', document.baseURI).href;
+  // Vom Hauptordner der App aus (nicht von der aktuellen Seite wie /m/lager/einlesen); in der Demo relativ zur index.html
+  const base = new URL(import.meta.env.BASE_URL + 'ocr/', document.baseURI).href;
   let page = 0;
   const worker = await createWorker('deu', 1, {
     workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true,
