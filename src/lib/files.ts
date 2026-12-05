@@ -110,11 +110,16 @@ export async function openFile(path: string, name?: string) {
     const url = await backend.fileUrl(path);
     let href = url;
     if (url.startsWith('data:')) {
-      const [meta, b64] = url.split(',');
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      href = URL.createObjectURL(new Blob([bytes], { type: meta.slice(5).split(';')[0] }));
+      // Demo: Daten-Link als Datei öffnen (base64 oder, wie bei den Beispielbildern, als Text kodiert)
+      const i = url.indexOf(','), meta = url.slice(5, i), body = url.slice(i + 1);
+      let blob: Blob;
+      if (meta.includes(';base64')) {
+        const bin = atob(body);
+        const bytes = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+        blob = new Blob([bytes], { type: meta.split(';')[0] });
+      } else blob = new Blob([decodeURIComponent(body)], { type: meta.split(';')[0] });
+      href = URL.createObjectURL(blob);
     }
     if (w) w.location.href = href;
     else { const a = document.createElement('a'); a.href = href; a.download = name ?? ''; a.target = '_blank'; a.click(); }

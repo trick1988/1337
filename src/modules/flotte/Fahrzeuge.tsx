@@ -6,12 +6,13 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Vehicle } from '../../lib/data';
+import type { Vehicle, VehicleReceipt } from '../../lib/data';
 import { intCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
 import { moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { clean } from '../shared';
+import { ReceiptDialog, ReceiptList, useSeesAll } from './Belege';
 import { DocBox, DuePill, ServiceDialog, ServiceLogs, due } from './common';
 
 export default function Fahrzeuge(p: ModProps) {
@@ -35,11 +36,15 @@ function Plate({ v }: { v: Pick<Vehicle, 'plate'> }) {
 function List({ edit }: ModProps) {
   const nav = useNavigate();
   const me = useMe();
-  const { rows, err } = useRows<Vehicle>('vehicles', { order: ['plate', 'asc'] });
+  const { rows, err, reload } = useRows<Vehicle>('vehicles', { order: ['plate', 'asc'] });
   const { name } = usePeople();
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'alle' | 'mein' | 'faellig'>('alle');
+  const [tab, setTab] = useState<'alle' | 'mein' | 'faellig' | 'belege'>('alle');
   const [add, setAdd] = useState(false);
+  const seesAll = useSeesAll();
+  // Tankbelege: neu hochladen (null = zu) oder einen bestehenden ändern
+  const [rc, setRc] = useState<VehicleReceipt | 'neu' | null>(null);
+  const [ver, setVer] = useState(0);
   const dueList = (rows ?? []).filter((v) => vehicleDue(v) >= 2);
   const mine = (rows ?? []).filter((v) => v.driver_id === me.profile.id);
   // Hinweis «Bald fällig»: wer nur sehen darf, bekommt nur das eigene Fahrzeug (wie auf der Startseite)
@@ -48,7 +53,10 @@ function List({ edit }: ModProps) {
   const shown = base.filter((v) => !q || `${v.plate} ${v.make} ${v.model} ${name(v.driver_id)}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
-    <AppShell title="Fahrzeugverwaltung" back="/" actions={edit && <button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Neues Fahrzeug</span></button>}>
+    <AppShell title="Fahrzeugverwaltung" back="/" actions={<>
+      {!!rows?.length && <button className="btn" onClick={() => setRc('neu')}><Icon name="camera" size={18} />Beleg<span className="hide-s"> hochladen</span></button>}
+      {edit && <button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Neues Fahrzeug</span></button>}
+    </>}>
       {remind.length > 0 && (
         <section className="card remind">
           <h2>Bald fällig</h2>
@@ -60,13 +68,14 @@ function List({ edit }: ModProps) {
         </section>
       )}
       <div className="toolbar">
-        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', 'Alle', rows?.length], ...(mine.length ? [['mein', 'Mein Fahrzeug', mine.length] as ['mein', string, number]] : []), ['faellig', 'Fällig', dueList.length]]} />
-        <SearchBox id="v-q" value={q} onChange={setQ} placeholder="Kennzeichen, Marke, Fahrer/in" />
+        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', 'Alle', rows?.length], ...(mine.length ? [['mein', 'Mein Fahrzeug', mine.length] as ['mein', string, number]] : []), ['faellig', 'Fällig', dueList.length], ['belege', seesAll ? 'Belege' : 'Meine Belege']]} />
+        {tab !== 'belege' && <SearchBox id="v-q" value={q} onChange={setQ} placeholder="Kennzeichen, Marke, Fahrer/in" />}
       </div>
       <ErrorBox msg={err} />
       {!rows && !err && <Spinner />}
       {rows && !rows.length && <Empty icon={moduleByKey('fahrzeuge')!.icon}>Noch keine Fahrzeuge erfasst.{edit && ' Legen Sie oben rechts das erste an.'}</Empty>}
-      {rows && rows.length > 0 && (
+      {tab === 'belege' && rows && rows.length > 0 && <ReceiptList ver={ver} onEdit={setRc} />}
+      {tab !== 'belege' && rows && rows.length > 0 && (
         <div className="list fleet">
           {shown.map((v) => (
             <Link key={v.id} to={v.id} className={'li veh' + (vehicleDue(v) === 3 ? ' over' : '')}>
@@ -79,6 +88,8 @@ function List({ edit }: ModProps) {
         </div>
       )}
       {add && <VehicleDialog onClose={() => setAdd(false)} onSaved={(v) => { setAdd(false); toast(`${v.plate} erfasst.`); nav(v.id); }} />}
+      {rc && rows && <ReceiptDialog vehicles={rows} initial={rc === 'neu' ? undefined : rc} onClose={() => setRc(null)}
+        onDone={(m) => { setRc(null); toast(m); setVer((n) => n + 1); void reload(); if (rc === 'neu') setTab('belege'); }} />}
     </AppShell>
   );
 }
@@ -90,12 +101,14 @@ function Detail({ edit }: ModProps) {
   const one = useRows<Vehicle>('vehicles', { eq: { id } });
   const [dlg, setDlg] = useState<null | 'edit' | 'log'>(null);
   const [ver, setVer] = useState(0);
+  const [rc, setRc] = useState<VehicleReceipt | 'neu' | null>(null);
+  const [rver, setRver] = useState(0);
   const { confirm, dialog } = useConfirm();
   const v = one.rows?.[0];
   if (one.rows && !v) return <AppShell title="Fahrzeug" back="/m/fahrzeuge"><Empty>Fahrzeug nicht gefunden.</Empty></AppShell>;
   if (!v) return <AppShell title="Fahrzeug" back="/m/fahrzeuge"><ErrorBox msg={one.err} />{!one.err && <Spinner />}</AppShell>;
   async function del() {
-    if (!(await confirm(`Fahrzeug ${v!.plate} mit Protokoll löschen?`))) return;
+    if (!(await confirm(`Fahrzeug ${v!.plate} mit Protokoll löschen? Die Tankbelege bleiben mit dem Kennzeichen erhalten.`))) return;
     try { await backend.remove('vehicles', v!.id); if (v!.doc_path) await backend.removeFile(v!.doc_path).catch(() => undefined); toast('Fahrzeug gelöscht.'); nav('/m/fahrzeuge'); }
     catch (e) { toast((e as Error).message, true); }
   }
@@ -113,10 +126,13 @@ function Detail({ edit }: ModProps) {
         {v.notes && <p className="note">{v.notes}</p>}
       </section>
       <DocBox label="Fahrzeugausweis" path={v.doc_path} edit={edit} onChange={async (p) => { await backend.update('vehicles', v.id, { doc_path: p }); await one.reload(); }} />
+      <ReceiptList vehicleId={v.id} ver={rver} onAdd={() => setRc('neu')} onEdit={setRc} />
       <ServiceLogs vehicleId={v.id} edit={edit} ver={ver} />
       {edit && <div><button className="btn danger" onClick={() => void del()}>Fahrzeug löschen</button></div>}
       {dlg === 'edit' && <VehicleDialog initial={v} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('Gespeichert.'); void one.reload(); }} />}
       {dlg === 'log' && <ServiceDialog vehicle={v} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setVer((n) => n + 1); void one.reload(); }} />}
+      {rc && <ReceiptDialog vehicles={[v]} vehicleId={v.id} initial={rc === 'neu' ? undefined : rc} onClose={() => setRc(null)}
+        onDone={(m) => { setRc(null); toast(m); setRver((n) => n + 1); void one.reload(); }} />}
       {dialog}
     </AppShell>
   );

@@ -33,6 +33,8 @@ export interface Profile {
   created_at: string;
   /** darf Löhne verwalten (vom Admin vergeben, 0008_loehne_lager.sql) */
   payroll?: boolean;
+  /** sieht die Tankbelege und Quittungen aller Mitarbeitenden (vom Admin vergeben, 0009_fahrzeug_belege.sql) */
+  fleet_all?: boolean;
 }
 
 /** Zugriff = Schlüssel vorhanden; edit = darf bearbeiten */
@@ -70,7 +72,7 @@ export interface NewCompany {
 export interface NewSuperadmin { full_name: string; email: string; password: string }
 
 export type CompanyPatch = Partial<Pick<Company, 'name' | 'branch' | 'address' | 'status' | 'license_count' | 'subscription_until' | 'price_per_license'>>;
-export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role' | 'payroll'>>;
+export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'active' | 'role' | 'payroll' | 'fleet_all'>>;
 
 export interface Backend {
   mode: 'supabase' | 'demo';

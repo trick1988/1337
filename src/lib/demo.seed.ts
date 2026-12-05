@@ -73,6 +73,19 @@ ${trees}
 </svg>`);
 }
 
+/** Beispiel-Kassenzettel einer Tankstelle oder eines Parkhauses */
+const receiptSvg = (head: string, lines: [string, string][], total: string, date: string) => {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const h = 300 + lines.length * 26;
+  return svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="${h}"><rect width="360" height="${h}" fill="#fff"/><rect x="0" y="0" width="360" height="${h}" fill="none" stroke="#e2e8f0" stroke-width="2"/>`
+    + `<text x="180" y="46" text-anchor="middle" font-family="Courier New, monospace" font-size="22" font-weight="bold" fill="#111">${esc(head)}</text>`
+    + `<text x="180" y="72" text-anchor="middle" font-family="Courier New, monospace" font-size="14" fill="#333">Quittung · ${date.split('-').reverse().join('.')}</text>`
+    + `<line x1="20" y1="92" x2="340" y2="92" stroke="#111" stroke-dasharray="4 4"/>`
+    + lines.map(([l, r], i) => `<text x="24" y="${124 + i * 26}" font-family="Courier New, monospace" font-size="15" fill="#111">${esc(l)}</text><text x="336" y="${124 + i * 26}" text-anchor="end" font-family="Courier New, monospace" font-size="15" fill="#111">${esc(r)}</text>`).join('')
+    + `<line x1="20" y1="${112 + lines.length * 26}" x2="340" y2="${112 + lines.length * 26}" stroke="#111" stroke-dasharray="4 4"/>`
+    + `<text x="24" y="${146 + lines.length * 26}" font-family="Courier New, monospace" font-size="18" font-weight="bold" fill="#111">TOTAL CHF</text><text x="336" y="${146 + lines.length * 26}" text-anchor="end" font-family="Courier New, monospace" font-size="18" font-weight="bold" fill="#111">${total}</text>`
+    + `<text x="180" y="${h - 40}" text-anchor="middle" font-family="Arial" font-size="13" fill="#64748b">Beispielbeleg · Demo</text></svg>`);
+};
 const docSvg = (title: string) => svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="380"><rect width="600" height="380" rx="18" fill="#fde8e8"/><rect x="24" y="24" width="552" height="60" rx="8" fill="#e11d48" opacity=".85"/><text x="44" y="64" font-family="Arial" font-size="24" fill="#fff">${title}</text><rect x="44" y="120" width="140" height="180" rx="8" fill="#cbd5e1"/><g fill="#94a3b8">${[130, 170, 210, 250].map((y) => `<rect x="210" y="${y}" width="${300 - y / 3}" height="16" rx="4"/>`).join('')}</g><text x="44" y="350" font-family="Arial" font-size="16" fill="#64748b">Beispieldokument · Demo</text></svg>`);
 
 export function seedModuleData(): { data: Record<string, Row[]>; files: Record<string, string> } {
@@ -241,6 +254,25 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     r({ machine_id: m3.id, kind: 'pruefung', date: inDays(-377), km: null, cost: 420, note: 'Prüfprotokoll beim Hersteller' })
   ];
 
+  // Tankbelege und Quittungen (im persönlichen Ordner der Person, wie in 0009_fahrzeug_belege.sql)
+  const rp = (who: string, f: string) => `${C}/personal/${who}/demo-${f}.svg`;
+  const rcpt = (who: string, v: Row, kind: string, d: string, km: number, amount: number, note: string | null, f: string) =>
+    r({ vehicle_id: v.id, plate: v.plate, profile_id: who, kind, date: d, km, amount, note, file_path: rp(who, f), file_name: `${f}.svg` }, ts(d, '17:30'));
+  const vehicle_receipts = [
+    rcpt('e2', v1, 'tankkarte', inDays(-2), 84250, 112.35, null, 'tank-1'),
+    rcpt('e2', v1, 'quittung', inDays(-9), 83990, 6, 'Parkhaus beim Hotel Seeblick', 'park-1'),
+    rcpt('e2', v1, 'tankkarte', inDays(-16), 83610, 98.8, null, 'tank-2'),
+    rcpt('e3', v2, 'quittung', inDays(-5), 31800, 18.4, 'Schnellladestation Autobahn', 'laden-1'),
+    rcpt('e8', v3, 'tanken', inDays(-25), 112400, 140.1, 'Tankkarte vergessen, bar bezahlt', 'tank-3')
+  ];
+  const receiptFiles: Record<string, string> = {
+    [rp('e2', 'tank-1')]: receiptSvg('TANKSTELLE WINTERTHUR', [['Säule 4 Diesel', ''], ['55.62 l x 2.02', '112.35'], ['Tankkarte Flotte', '**** 4711']], '112.35', inDays(-2)),
+    [rp('e2', 'park-1')]: receiptSvg('PARKHAUS SEEBLICK', [['Einfahrt 08:12', ''], ['Ausfahrt 10:40', ''], ['Parkgebühr', '6.00']], '6.00', inDays(-9)),
+    [rp('e2', 'tank-2')]: receiptSvg('TANKSTELLE OBERWINTERTHUR', [['Säule 2 Diesel', ''], ['48.67 l x 2.03', '98.80'], ['Tankkarte Flotte', '**** 4711']], '98.80', inDays(-16)),
+    [rp('e3', 'laden-1')]: receiptSvg('SCHNELLLADEN A1', [['Ladepunkt 3', ''], ['28.3 kWh x 0.65', '18.40']], '18.40', inDays(-5)),
+    [rp('e8', 'tank-3')]: receiptSvg('TANKSTELLE FRAUENFELD', [['Säule 1 Benzin 95', ''], ['72.97 l x 1.92', '140.10'], ['Barzahlung', '']], '140.10', inDays(-25))
+  };
+
   // Mitarbeiterbereich
   const dk = `${C}/personal/e2/demo-fuehrerausweis.svg`, ds = `${C}/personal/e2/demo-strafregister.svg`, ds3 = `${C}/personal/e3/demo-strafregister.svg`;
   const documents = [
@@ -385,9 +417,9 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   });
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts },
     files: {
-      ...rapportFiles, ...photoFiles,
+      ...rapportFiles, ...photoFiles, ...receiptFiles,
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
       [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')

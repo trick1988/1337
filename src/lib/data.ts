@@ -5,7 +5,7 @@ export type Table =
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
-  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases';
+  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -57,6 +57,9 @@ export interface Vehicle extends Row { plate: string; make: string | null; model
 export interface Machine extends Row { name: string; kind: string | null; serial: string | null; location: string | null; assignee_id: string | null; service_date: string | null; interval_months: number | null; notes: string | null; doc_path: string | null }
 export type ServiceKind = 'service' | 'mfk' | 'reparatur' | 'pruefung';
 export interface ServiceLog extends Row { vehicle_id: string | null; machine_id: string | null; kind: ServiceKind; date: string; km: number | null; cost: number | null; note: string | null; created_by: string | null }
+export type ReceiptKind = 'tankkarte' | 'tanken' | 'quittung';
+/** Tankbeleg oder Quittung zu einem Fahrzeug (0009_fahrzeug_belege.sql) */
+export interface VehicleReceipt extends Row { vehicle_id: string | null; plate: string; profile_id: string | null; kind: ReceiptKind; date: string; km: number; amount: number | null; note: string | null; file_path: string; file_name: string | null }
 export type DocKind = 'betreibung' | 'strafregister' | 'fuehrerausweis' | 'vertrag' | 'andere';
 export interface Doc extends Row { profile_id: string; kind: DocKind; file_path: string; file_name: string; valid_until: string | null; note: string | null }
 export interface Channel extends Row { kind: 'firma' | 'gruppe' | 'direkt'; name: string | null; created_by: string | null }

@@ -1,4 +1,4 @@
-// Bestellliste einlesen: fotografieren, hochladen oder einfügen, Artikel erkennen, prüfen und einbuchen.
+// Lieferschein oder Bestellliste einlesen: fotografieren, hochladen oder einfügen, Artikel erkennen, prüfen und einbuchen.
 // Bekannte Artikel werden zugebucht, neue automatisch angelegt. Abweichende Schreibweisen merkt sich Trick2 (stock_aliases).
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -42,8 +42,8 @@ export function Import({ edit }: ModProps) {
   const [done, setDone] = useState<Done | null>(null);
   const byId = useMemo(() => new Map((items.rows ?? []).map((i) => [i.id, i])), [items.rows]);
 
-  if (!edit) return <AppShell title="Bestellliste einlesen" back="/m/lager"><Empty>Bestelllisten einlesen dürfen nur Personen mit «bearbeiten» im Lager.</Empty></AppShell>;
-  if (!items.rows) return <AppShell title="Bestellliste einlesen" back="/m/lager"><ErrorBox msg={items.err} />{!items.err && <Spinner />}</AppShell>;
+  if (!edit) return <AppShell title="Lieferschein oder Bestellliste einlesen" back="/m/lager"><Empty>Bestelllisten einlesen dürfen nur Personen mit «bearbeiten» im Lager.</Empty></AppShell>;
+  if (!items.rows) return <AppShell title="Lieferschein oder Bestellliste einlesen" back="/m/lager"><ErrorBox msg={items.err} />{!items.err && <Spinner />}</AppShell>;
 
   const take = (rows: ImportRow[], from: string) => {
     if (!rows.length) { setErr(`In ${from} wurden keine Artikel erkannt. Tipp: Die Liste gerade und hell fotografieren, oder den Text einfügen.`); return; }
@@ -111,7 +111,7 @@ export function Import({ edit }: ModProps) {
       : <span className="pill green">{l.target !== l.guess ? 'Gewählt' : l.how === 'nummer' ? 'Artikelnummer' : l.how === 'gelernt' ? 'Bekannt' : 'Gefunden'}</span>;
 
   return (
-    <AppShell title="Bestellliste einlesen" back="/m/lager">
+    <AppShell title="Lieferschein oder Bestellliste einlesen" back="/m/lager">
       {!lines && (
         <section className="card" aria-label="Liste wählen">
           <p>Fotografieren Sie die Bestellliste oder den Lieferschein, laden Sie eine Datei hoch oder fügen Sie den Text ein. Trick2 erkennt die Artikel aus Ihrer Artikelliste und bucht sie ins Lager. Was noch nicht im Lager ist, wird als neuer Artikel angelegt.</p>
@@ -123,7 +123,7 @@ export function Import({ edit }: ModProps) {
           <p className="muted small">Foto oder Bild, PDF, Excel (.xlsx) oder CSV. Die Texterkennung läuft direkt auf diesem Gerät, die Liste wird nicht an fremde Dienste geschickt.</p>
           {paste != null && (
             <div className="fl">
-              <label htmlFor="imp-t">Bestellliste (eine Position pro Zeile)</label>
+              <label htmlFor="imp-t">Lieferschein oder Bestellliste (eine Position pro Zeile)</label>
               <textarea id="imp-t" rows={7} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'z. B.\n10 Stk Köderbox mittel\n2 Karton Wespenschaum 500 ml\nBOX-K Köderbox klein 30'} />
               <div><button className="btn pri" disabled={!paste.trim()} onClick={() => { take(rowsFromText(paste), 'dem Text'); setNote('Lieferung'); }}>Artikel erkennen</button></div>
             </div>

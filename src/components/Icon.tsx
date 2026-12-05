@@ -13,7 +13,8 @@ export const PATHS = {
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   check: 'M5 12.5l4.5 4.5L19 7',
-  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8'
 } as const;
 
 export function Icon({ d, name, size = 20 }: { d?: string; name?: keyof typeof PATHS; size?: number }) {

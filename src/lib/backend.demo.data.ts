@@ -8,7 +8,7 @@ interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[] };
-  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll'>[];
+  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
@@ -61,7 +61,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   pay_settings: { pay_type: 'monat', monthly_salary: 0, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'nein', vacation_days: 25, commission: false, comm_threshold: 0, comm_rate: 0, comm_basis: 'zahlung', comm_interval: 1, comm_gross: false, bvg_amount: 0, qst_pct: 0, ahv_no: null, iban: null, note: null, entry_date: null },
   pay_company: { ahv_pct: 5.3, alv_pct: 1.1, alv_max: 148200, nbu_pct: 0, ktg_pct: 0, slip_text: null },
   leave_entries: { date_to: null, note: null },
-  payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null }
+  payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null },
+  vehicle_receipts: { vehicle_id: null, plate: '', kind: 'tankkarte', amount: null, note: null, file_name: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -72,7 +73,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del']],
-  vehicles: [['service_logs', 'vehicle_id', 'del']],
+  vehicles: [['service_logs', 'vehicle_id', 'del'], ['vehicle_receipts', 'vehicle_id', 'null']],
   machines: [['service_logs', 'machine_id', 'del']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
@@ -110,6 +111,8 @@ export function demoData(ctx: Ctx): DataApi {
   // Löhne (wie can_payroll und person_in in 0008_loehne_lager.sql)
   const canPayroll = () => has('buchhaltung') && (isAdmin() || !!ctx.me()?.payroll);
   const personIn = (c: unknown, pid: unknown) => ctx.people().some((p) => p.id === pid && p.company_id === c && p.role !== 'superadmin');
+  // Tankbelege (wie can_fleet_all in 0009_fahrzeug_belege.sql)
+  const canFleetAll = () => has('fahrzeuge') && (isAdmin() || !!ctx.me()?.fleet_all);
 
   type Op = 'r' | 'i' | 'u' | 'd';
   function allowed(t: Table, op: Op, x: Row): boolean {
@@ -173,6 +176,10 @@ export function demoData(ctx: Ctx): DataApi {
       case 'pay_company': return canPayroll();
       case 'payslips': return canPayroll() || (op === 'r' && x.profile_id === uid() && x.status === 'freigegeben');
       case 'stock_aliases': return has('lager', w);
+      case 'vehicle_receipts':
+        if (op === 'r') return has('fahrzeuge') && (x.profile_id === uid() || canFleetAll());
+        if (op === 'i') return has('fahrzeuge') && x.profile_id === uid();
+        return has('fahrzeuge') && (x.profile_id === uid() || isAdmin());
     }
     return false;
   }
@@ -360,6 +367,31 @@ export function demoData(ctx: Ctx): DataApi {
       if (x.status === 'entwurf') x.released_at = null;
     }
   }
+  // wie vehicle_receipts_guard und vehicle_receipts_km in 0009_fahrzeug_belege.sql
+  function receiptGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'vehicle_receipts') return;
+    if (old) { for (const k of ['company_id', 'profile_id', 'file_path', 'created_at']) x[k] = old[k]; if (x.vehicle_id === old.vehicle_id) x.plate = old.plate; }
+    else {
+      x.profile_id = uid();
+      const f = String(x.file_path ?? '');
+      if (!f.startsWith(`${String(x.company_id)}/personal/${String(x.profile_id)}/`) || f.includes('..')) fail('Ungültige Datei.');
+    }
+    if (x.vehicle_id && (!old || x.vehicle_id !== old.vehicle_id)) {
+      const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id) ?? fail('Fahrzeug nicht gefunden.');
+      x.plate = v.plate;
+    } else if (!x.vehicle_id && !old) fail('Bitte ein Fahrzeug wählen.');
+    if (!['tankkarte', 'tanken', 'quittung'].includes(String(x.kind))) fail('Unbekannte Belegart.');
+    const max = new Date(); max.setDate(max.getDate() + 1);
+    if (!ISO.test(String(x.date)) || String(x.date) < '2000-01-01' || String(x.date) > `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, '0')}-${String(max.getDate()).padStart(2, '0')}`) fail('Bitte das Datum prüfen.');
+    if (!Number.isInteger(Number(x.km)) || !between(x.km, 0, 3e6)) fail('Bitte den Kilometerstand prüfen.');
+    if (x.amount != null && !between(x.amount, 0, 1e5)) fail('Bitte den Betrag prüfen.');
+    x.note = String(x.note ?? '').trim() || null;
+    if (x.note && String(x.note).length > 300) fail('Die Bemerkung ist zu lang (höchstens 300 Zeichen).');
+  }
+  const receiptKm = (x: Row) => {
+    const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id);
+    if (v && (v.km == null || Number(v.km) < Number(x.km))) v.km = Number(x.km);
+  };
   function nextNumber(co: string, kind: 'rechnung' | 'offerte') {
     const pre = `${kind === 'rechnung' ? 'R' : 'O'}-${new Date().getFullYear()}-`;
     const n = rowsOf('invoices').filter((y) => y.company_id === co && String(y.number).startsWith(pre)).map((y) => Number(String(y.number).slice(pre.length)) || 0);
@@ -384,11 +416,13 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'planner_prefs') { x.profile_id ??= uid(); if (rowsOf(t).some((y) => y.profile_id === x.profile_id)) fail('Pro Person nur eine Reihenfolge.'); }
       if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
+      if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
+      if (t === 'vehicle_receipts') receiptKm(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -399,9 +433,10 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
+      if (t === 'vehicle_receipts') receiptKm(x!);
       await ctx.done();
     },
     async remove(t, id) {
@@ -482,7 +517,9 @@ export function demoData(ctx: Ctx): DataApi {
     async fileUrl(path) {
       const parts = path.split('/'), m = ctx.me();
       if (!m || parts[0] !== myCo()) fail('Nicht erlaubt.');
-      if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)) fail('Nicht erlaubt.');
+      // fremde persönliche Datei: mit «Mitarbeiterbereich bearbeiten», oder ein Tankbeleg für wen alle Belege sehen darf
+      if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)
+        && !(canFleetAll() && rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
     async removeFile(path) { delete S().files[path]; await ctx.done(); },
