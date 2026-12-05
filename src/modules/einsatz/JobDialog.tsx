@@ -10,7 +10,11 @@ import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, to
 import { addr } from '../../components/kit';
 import { LAST_QUARTER, QUARTERS, hhmm, isQuarter, snap15 } from './route';
 
-export interface JobDraft { customer_id?: string; assignee_id?: string; date?: string; start_time?: string }
+export interface JobDraft {
+  customer_id?: string; assignee_id?: string; date?: string; start_time?: string;
+  /** z. B. aus einer Anfrage: Einsatzort, Arbeit, Bemerkung, Kontakt vor Ort, Abrechnung */
+  site_id?: string; title?: string; notes?: string; contact_name?: string; contact_phone?: string; contact_email?: string; billing?: 'rechnung' | 'ohne';
+}
 const OWN = '__own', NEW = '__new';
 
 /**
@@ -24,16 +28,16 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
 }) {
   const settings = useRows<CompanySettings>('company_settings');
   const [f, setF] = useState(() => ({
-    title: initial?.title ?? '', contact_name: initial?.contact_name ?? '', contact_email: initial?.contact_email ?? '', contact_phone: initial?.contact_phone ?? '',
+    title: initial?.title ?? draft?.title ?? '', contact_name: initial?.contact_name ?? draft?.contact_name ?? '', contact_email: initial?.contact_email ?? draft?.contact_email ?? '', contact_phone: initial?.contact_phone ?? draft?.contact_phone ?? '',
     assignee_id: initial?.assignee_id ?? draft?.assignee_id ?? '', date: initial?.date ?? draft?.date ?? today(),
-    start_time: initial?.start_time ?? draft?.start_time ?? '08:00', end_time: initial?.end_time ?? '', notes: initial?.notes ?? ''
+    start_time: initial?.start_time ?? draft?.start_time ?? '08:00', end_time: initial?.end_time ?? '', notes: initial?.notes ?? draft?.notes ?? ''
   }));
   const [custId, setCustId] = useState(initial?.customer_id ?? draft?.customer_id ?? '');
   const [newC, setNewC] = useState<CustomerDraft | null>(null);
   const [q, setQ] = useState('');
-  const [siteSel, setSiteSel] = useState(initial?.site_id ?? '');
+  const [siteSel, setSiteSel] = useState(initial?.site_id ?? draft?.site_id ?? '');
   const [newS, setNewS] = useState<SiteDraft>(blankSite());
-  const [billing, setBilling] = useState<'' | 'rechnung' | 'ohne'>(initial?.billing ?? '');
+  const [billing, setBilling] = useState<'' | 'rechnung' | 'ohne'>(initial?.billing ?? draft?.billing ?? '');
   // Abrechnung: leer = Standard der Firma (Pauschalbetrag oder Stundensatz), beim Abschliessen umschaltbar
   const [mode, setMode] = useState<'' | BillMode>(initial?.bill_mode ?? '');
   // Weitere Mitarbeitende (z. B. Arbeiten zu zweit)

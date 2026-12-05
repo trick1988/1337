@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v12';  // v12: Pauschalbeträge nach dem Einsatz (0010)
+const KEY = 'trick2-demo-v13';  // v13: Modul «Anfragen» (0013)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -42,7 +42,7 @@ function seed(): DemoDB {
     users: [
       u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
       u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
-      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten'], ['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring'])), fleet_all: true },
+      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten'], ['anfragen', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring'])), fleet_all: true },
       { ...u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech), price_free: true },
       u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
       u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
@@ -243,7 +243,7 @@ export function resetDemo() { try { localStorage.removeItem(KEY); } catch { /* e
 export const DEMO_ACCOUNTS = [
   { email: 'inhaber@trick2.ch', label: 'Superadmin', who: 'Trick2 Inhaber' },
   { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
-  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · alle 11 Module · Teamleiterin · sieht alle Fahrzeugbelege' },
+  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · alle 12 Module · Teamleiterin · sieht alle Fahrzeugbelege' },
   { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A · trägt Preise selbst ein' },
   { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' },
   { email: 'beat.hug@muster-sb.ch', label: 'Buchhaltung', who: 'Beat Hug · verwaltet die Löhne' }

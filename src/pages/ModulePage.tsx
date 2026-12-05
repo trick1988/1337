@@ -11,6 +11,7 @@ export interface ModProps { edit: boolean }
 
 // Jedes Modul wird erst geladen, wenn es geöffnet wird (schneller Start auf dem Handy).
 const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
+  anfragen: lazy(() => import('../modules/anfragen/Anfragen')),
   kunden: lazy(() => import('../modules/kunden/Kunden')),
   einsatzplanung: lazy(() => import('../modules/einsatz/Einsatz')),
   monitoring: lazy(() => import('../modules/monitoring/Monitoring')),

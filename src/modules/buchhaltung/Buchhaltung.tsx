@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type MailKind, type MailLog, type Site, type StockItem } from '../../lib/data';
+import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type Lead, type MailKind, type MailLog, type Site, type StockItem } from '../../lib/data';
 import { imageForPdf, openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
@@ -134,6 +134,11 @@ function Editor({ edit }: ModProps) {
   const nav = useNavigate();
   const me = useMe();
   const isNew = !id;
+  // Offerte aus einer Anfrage (Modul «Anfragen»): Kunde und Titel übernehmen, nach dem Speichern verknüpfen
+  const [sp] = useSearchParams();
+  const leadId = isNew && newKind === 'offerte' && canUse(me, 'anfragen', true) ? sp.get('anfrage') : null;
+  const leadQ = useRows<Lead>('leads', { eq: { id: leadId ?? '' } }, !!leadId);
+  const lead = leadQ.rows?.[0] ?? null;
   const one = useRows<Invoice>('invoices', { eq: { id: id ?? '' } }, !isNew);
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const settingsQ = useRows<CompanySettings>('company_settings');
@@ -173,6 +178,11 @@ function Editor({ edit }: ModProps) {
       setF(row.kind === 'offerte' && row.layout ? { ...row, layout: O.normLayout(row.layout) } : row);
     }
   }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Anfrage geladen: Kunde und Titel in den neuen Entwurf übernehmen (nur solange nichts geändert wurde)
+  useEffect(() => {
+    if (!lead || !f || dirty || f.customer_id) return;
+    setF((o) => (o ? { ...o, customer_id: lead.customer_id, title: o.title || lead.problem || 'Offerte' } : o));
+  }, [lead, f?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Auftrag und Einsatzort (für den Beleg und den Link zum Auftrag)
   useEffect(() => {
     if (!f?.job_id) { setJob(null); setSite(null); return; }
@@ -227,7 +237,14 @@ function Editor({ edit }: ModProps) {
       if (isNew) {
         const number = await backend.rpc<string>('next_invoice_number', { k: inv.kind });
         saved = await backend.insert<Invoice>('invoices', { ...row, number, status: 'entwurf', ...extra });
-        toast(msg ?? `${label} ${number} gespeichert.`);
+        let linked = false;
+        if (lead && !lead.invoice_id) {
+          try {
+            await backend.update('leads', lead.id, { invoice_id: saved.id, ...(['neu', 'kontaktiert', 'besichtigung'].includes(lead.status) ? { status: 'offerte' } : {}) });
+            linked = true;
+          } catch { /* Offerte ist gespeichert, nur die Verknüpfung fehlt */ }
+        }
+        toast(msg ?? `${label} ${number} gespeichert${linked ? ` und mit der Anfrage von ${lead!.org || lead!.name} verknüpft` : ''}.`);
         nav(`/m/buchhaltung/${saved.id}`, { replace: true });
       } else {
         await backend.update('invoices', inv.id, row);

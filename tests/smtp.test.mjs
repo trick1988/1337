@@ -233,7 +233,16 @@ const msg = (to = ['kunde@beispiel.ch']) => m.buildMessage({
   sv.close();
 }
 
-// 8) Kopfzeilen und Dateinamen
+// 8) Antwort an (Anfrageformular: Mail ans Büro, «Antworten» geht an die Kundin)
+{
+  const raw = m.buildMessage({ fromName: 'Muster AG', from: 'info@muster.ch', to: ['info@muster.ch'], subject: 'Neue Anfrage: Wespen', text: 'Hallo', replyTo: 'erika.muster@mail.ch' });
+  ok(parse(raw).head['reply-to'] === '<erika.muster@mail.ch>', 'Reply-To mit der Adresse der Kundin');
+  const bad = m.buildMessage({ fromName: 'Muster AG', from: 'info@muster.ch', to: ['info@muster.ch'], subject: 'x', text: 'y', replyTo: 'a@b.ch\r\nBcc: boese@x.ch' });
+  ok(!/reply-to|bcc/i.test(bad.split('\r\n\r\n')[0]), 'Ungültige Antwortadresse (mit Zeilenumbruch) wird weggelassen');
+  ok(!/reply-to/i.test(msg().split('\r\n\r\n')[0]), 'Ohne Antwortadresse kein Reply-To');
+}
+
+// 9) Kopfzeilen und Dateinamen
 ok(m.headerText('Rechnung R-1') === 'Rechnung R-1', 'Kurzer Betreff ohne Umlaute bleibt lesbar');
 const long = m.headerText('Zahlungserinnerung zu Rechnung R-2026-0042 vom 1. November 2026 – bitte bis 15. Dezember');
 ok(long.split('\r\n ').every((w) => w.length <= 75 && /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/.test(w)) && words(long) === 'Zahlungserinnerung zu Rechnung R-2026-0042 vom 1. November 2026 – bitte bis 15. Dezember', 'Langer Betreff: Stücke unter 75 Zeichen, ergibt wieder denselben Text');

@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
+import { httpApi } from '../anfrage/widget';
 
 type Row = Record<string, unknown>;
 
@@ -194,6 +195,7 @@ export function supabaseBackend(url: string, key: string): Backend {
     },
     async setMailPassword(password) { return !!check(await sb.rpc('set_mail_password', { pw: password })); },
     async mailPasswordSet() { return !!check(await sb.rpc('mail_password_set')); },
-    geocode: (p) => cachedGeocode(p, geocodeSwiss)
+    geocode: (p) => cachedGeocode(p, geocodeSwiss),
+    publicLeadApi: () => httpApi()
   };
 }

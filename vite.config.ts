@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync, existsSync } from 'node:fs';
@@ -35,13 +35,57 @@ function ocrAssets(): Plugin {
   };
 }
 
+// Anfrageformular für fremde Websites: trick2.com/anfrage.js (eine Zeile auf der Firmen-Website, siehe src/anfrage/widget.ts).
+// Aus src/anfrage/source.ts und widget.ts nur übersetzt (TypeScript → JavaScript), nicht verkleinert: bleibt lesbar.
+export function widgetScript(api: string): string {
+  const ts = need('typescript') as typeof import('typescript');
+  const tr = (f: string) => ts.transpileModule(readFileSync(new URL(f, import.meta.url), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2019, module: ts.ModuleKind.ESNext }
+  }).outputText
+    .replace(/^import .*?;\s*$/gm, '')
+    .replace(/^export \{\s*\};?\s*$/gm, '')
+    .replace(/^export (?=(async )?function |const |let |class )/gm, '');
+  return [
+    '/* Trick2 · Anfrageformular für die eigene Website',
+    ' * Einbauen: <script src="https://trick2.com/anfrage.js" data-firma="IHR-LINK-NAME"></script>',
+    ' * Quelle (lesbar, nicht verkleinert): src/anfrage/source.ts und src/anfrage/widget.ts */',
+    '(function () {',
+    "'use strict';",
+    `var __TRICK2_API__ = ${JSON.stringify(api)};`,
+    tr('./src/anfrage/source.ts'),
+    tr('./src/anfrage/widget.ts'),
+    'autoInit();',
+    '})();',
+    ''
+  ].join('\n');
+}
+function leadWidget(api: string): Plugin {
+  return {
+    name: 'trick2-anfrage',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.match(/\/anfrage\.js(\?|$)/)) return next();
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.end(widgetScript(api));
+      });
+    },
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'anfrage.js', source: widgetScript(api) }); }
+  };
+}
+
 // "demo"-Modus: läuft ohne Supabase mit Beispieldaten und relativen Pfaden (für Vorschauen).
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  // Edge Function des Anfrageformulars (ohne Supabase, also in der Demo: leer)
+  const leadApi = mode !== 'demo' && env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY ? env.VITE_SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/trick2-anfrage' : '';
+  return {
   base: mode === 'demo' ? './' : '/',
   build: { outDir: mode === 'demo' ? 'dist-demo' : 'dist' },
+  define: { __TRICK2_API__: JSON.stringify(leadApi) },
   plugins: [
     react(),
     ocrAssets(),
+    leadWidget(leadApi),
     VitePWA({
       disable: mode === 'demo',
       registerType: 'autoUpdate',
@@ -70,4 +114,5 @@ export default defineConfig(({ mode }) => ({
       }
     })
   ]
-}));
+  };
+});

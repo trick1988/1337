@@ -1,10 +1,11 @@
 import type { MailKind, Query, Row, Table } from './data';
 import type { GeoPoint, Place } from './geo';
+import type { FormApi } from '../anfrage/widget';
 
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
 export type ModuleKey =
-  | 'einsatzplanung' | 'monitoring' | 'kunden' | 'zeiterfassung' | 'personalplanung' | 'lager'
+  | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'zeiterfassung' | 'personalplanung' | 'lager'
   | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung';
 
 export interface Company {
@@ -132,4 +133,6 @@ export interface Backend {
   mailPasswordSet(): Promise<boolean>;
   /** Adresse → Koordinaten für die Tageskarte (amtliche Adresssuche, kostenlos); null = nicht gefunden */
   geocode(p: Place): Promise<GeoPoint | null>;
+  /** Öffentliches Anfrageformular (ohne Login): Formular einer Firma laden und Anfrage senden (Edge Function trick2-anfrage) */
+  publicLeadApi(): FormApi;
 }

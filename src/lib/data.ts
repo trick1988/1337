@@ -5,7 +5,8 @@ export type Table =
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
-  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log';
+  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
+  | 'leads' | 'lead_forms' | 'ad_costs';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -97,7 +98,7 @@ export interface CompanySettings extends Row { iban: string | null; email: strin
 export type MailMode = 'programm' | 'smtp';
 export type MailKind = 'rechnung' | 'offerte' | 'erinnerung';
 /** Versandprotokoll: wer hat wann welchen Beleg an wen gesendet (schreibt nur die Edge Function trick2-mail) */
-export interface MailLog extends Row { invoice_id: string | null; kind: MailKind | 'test'; recipients: string; subject: string; sent_by: string | null }
+export interface MailLog extends Row { invoice_id: string | null; kind: MailKind | 'test' | 'anfrage' | 'bestaetigung'; recipients: string; subject: string; sent_by: string | null }
 /** Postausgangsserver bekannter Anbieter (Stand 2026) */
 export const MAIL_PROVIDERS: { key: string; name: string; host: string; port: 465 | 587; hint?: string }[] = [
   { key: 'hostpoint', name: 'Hostpoint', host: 'asmtp.mail.hostpoint.ch', port: 465 },
@@ -178,3 +179,25 @@ export interface PayInfo {
 export interface Payslip extends Row { profile_id: string; month: string; status: 'entwurf' | 'freigegeben'; lines: PayLine[]; info: PayInfo; gross: number; deductions: number; net: number; released_at: string | null; created_by: string | null; updated_at: string }
 /** Gelernte Schreibweise eines Lagerartikels (z. B. vom Lieferanten) */
 export interface StockAlias extends Row { item_id: string; alias: string }
+
+// ---------- Anfragen (0013_anfragen.sql) ----------
+export type LeadStatus = 'neu' | 'kontaktiert' | 'besichtigung' | 'offerte' | 'gewonnen' | 'verloren';
+export type LeadSource = 'google_ads' | 'google' | 'website' | 'facebook' | 'instagram' | 'verzeichnis' | 'empfehlung' | 'telefon' | 'kundenportal' | 'andere';
+/** Anfrage bzw. Verkaufschance. value: geschätzter Wert, mit Offerte deren Total, mit Rechnung zum Termin der verrechnete Betrag */
+export interface Lead extends Row {
+  status: LeadStatus; sort: number; problem: string; description: string | null;
+  name: string; org: string | null; phone: string | null; email: string | null;
+  street: string | null; zip: string | null; city: string | null; wish: string | null;
+  source: LeadSource; source_detail: string | null; value: number | null;
+  customer_id: string | null; invoice_id: string | null; job_id: string | null;
+  follow_up: string | null; note: string | null; photos: string[]; lost_reason: string | null;
+  created_by: string | null; status_at: string; won_at: string | null;
+}
+/** Anfrageformular der Firma: Link trick2.com/anfrage/<slug>, Probleme zur Auswahl, Benachrichtigung */
+export interface LeadForm extends Row {
+  slug: string; enabled: boolean; title: string; intro: string | null; problems: string[];
+  notify_office: boolean; notify_email: string | null; confirm_customer: boolean; privacy_url: string | null; updated_at: string;
+}
+export type AdSource = 'google_ads' | 'facebook' | 'instagram' | 'verzeichnis' | 'andere';
+/** Werbekosten eines Monats (month = erster Tag) für einen Kanal */
+export interface AdCost extends Row { month: string; source: AdSource; amount: number }

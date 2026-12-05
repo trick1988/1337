@@ -9,8 +9,11 @@ export function watchForUpdates() {
   const hadVersion = !!sw.controller;   // beim allerersten Besuch nicht neu laden
   let pending = false;
   const busy = () => {
-    const a = document.activeElement;
+    // Eingabefeld auch in einem eigenen Bereich (Shadow DOM) finden, z. B. im Anfrageformular
+    let a = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     return document.visibilityState !== 'visible' || !!document.querySelector('.modal, .recover')
+      || !!document.querySelector('.pubform')   // öffentliches Anfrageformular: nie von selbst neu laden
       || (a instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
   const tryReload = () => { if (pending && !busy()) location.reload(); };

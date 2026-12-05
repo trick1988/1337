@@ -1,9 +1,13 @@
 import type { Me, ModuleKey } from './types';
 
+// Posteingang (Anfragen)
+const ICON_INBOX = 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z';
+
 export interface ModuleDef { key: ModuleKey; label: string; short: string; icon: string; desc: string }
 
 // Reihenfolge = Reihenfolge der Kacheln. Icons: 24×24, Strich.
 export const MODULES: ModuleDef[] = [
+  { key: 'anfragen', label: 'Anfragen', short: 'Anfragen', icon: ICON_INBOX, desc: 'Neue Kunden aus Website und Google, Verkaufschancen' },
   { key: 'einsatzplanung', label: 'Einsatzplanung', short: 'Einsatz­planung', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', desc: 'Routenplaner, Termine und neue Aufträge' },
   { key: 'monitoring', label: 'Monitoringpläne & Karten', short: 'Monitoring', icon: 'M3 6h11v14H3zM3 12.5h6V20M18 3.2a2.6 2.6 0 0 1 2.6 2.6c0 2.1-2.6 4.6-2.6 4.6s-2.6-2.5-2.6-4.6A2.6 2.6 0 0 1 18 3.2z', desc: 'Gebäudepläne mit Fallen, Karten mit Kontrollflächen' },
   { key: 'kunden', label: 'Kunden', short: 'Kunden', icon: 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', desc: 'Rechnungsnehmer, Einsatzorte, Kontakte' },

@@ -12,6 +12,7 @@ import CompanyDetail from './pages/superadmin/CompanyDetail';
 import Users from './pages/superadmin/Users';
 import Audit from './pages/superadmin/Audit';
 import { RecoveryScreen, ResetFromLink } from './pages/Account';
+import PublicLead from './pages/PublicLead';
 
 export default function App() {
   const { loading, me, error, signOut, recovery } = useAuth();
@@ -19,6 +20,9 @@ export default function App() {
 
   // Link «Neues Passwort festlegen» aus der Mail: immer zuerst, auch wenn auf dem Gerät schon jemand angemeldet ist
   if (pathname === '/passwort-neu') return <ResetFromLink />;
+  // Anfrageformular für Kundinnen und Kunden: ohne Login, auch wenn auf dem Gerät jemand angemeldet ist
+  const pub = /^\/anfrage\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
+  if (pub) return <PublicLead slug={pub[1].toLowerCase()} />;
   if (loading) return <div className="boot"><LogoMark size={44} /><Spinner /></div>;
   if (!me) return <Routes><Route path="*" element={<Login authError={error} />} /></Routes>;
 

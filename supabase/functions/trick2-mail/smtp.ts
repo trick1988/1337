@@ -64,6 +64,8 @@ export interface MailParts {
   text: string;
   attachment?: { name: string; bytes: Uint8Array; type: string };
   date?: Date;
+  /** «Antworten» geht an diese Adresse (z. B. die Kundin, die das Anfrageformular ausgefüllt hat) */
+  replyTo?: string;
 }
 
 /** E-Mail im MIME-Format: Text (UTF-8) und optional ein Anhang */
@@ -76,6 +78,7 @@ export function buildMessage(m: MailParts): string {
     `From: ${phrase}<${m.from}>`,
     `To: ${m.to.join(', ')}`,
     `Subject: ${headerText(m.subject)}`,
+    ...(m.replyTo && /^[^\s<>@,;"]+@[^\s<>@,;"]+\.[A-Za-z]{2,63}$/.test(m.replyTo) ? [`Reply-To: <${m.replyTo}>`] : []),
     `Date: ${date}`,
     `Message-ID: <${crypto.randomUUID()}@${domain}>`,
     'MIME-Version: 1.0'

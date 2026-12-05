@@ -3,16 +3,19 @@ import type { Backend, ModuleKey, Profile, PermMap } from './types';
 import { flatLabel, validMail, validMailHost, type MailKind, type Query, type Row, type ShiftBreak, type Table } from './data';
 import { checkShift, clash } from './shifts';
 import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
+import { totals } from '../modules/buchhaltung/invoice';
+import { SOURCES } from '../anfrage/source';
+import type { FormApi, PublicForm } from '../anfrage/widget';
 
 interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
-  company: (id: string) => { status: string; modules: ModuleKey[] };
+  company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'testMail' | 'setMailPassword' | 'mailPasswordSet'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi'>;
 
 // Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
 // Andere Adressen sucht die Demo direkt dort (falls erreichbar).
@@ -63,14 +66,18 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   leave_entries: { date_to: null, note: null },
   payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null },
   vehicle_receipts: { vehicle_id: null, plate: '', kind: 'tankkarte', amount: null, note: null, file_name: null },
-  flat_rates: { label: null, price: null, sort: 0 }
+  flat_rates: { label: null, price: null, sort: 0 },
+  leads: { status: 'neu', sort: 0, problem: '', description: null, org: null, phone: null, email: null, street: null, zip: null, city: null, wish: null, source: 'telefon', source_detail: null,
+    value: null, customer_id: null, invoice_id: null, job_id: null, follow_up: null, note: null, photos: [], lost_reason: null, won_at: null },
+  lead_forms: { enabled: true, title: 'Wobei dürfen wir helfen?', intro: null, problems: [], notify_office: true, notify_email: null, confirm_customer: true, privacy_url: null },
+  ad_costs: {}
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
-  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del']],
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del']],
@@ -79,7 +86,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
-  invoices: [['mail_log', 'invoice_id', 'null']]
+  invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -124,8 +131,8 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung');
-        if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true));
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen');
+        if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return has('kunden', true);
       case 'jobs':
@@ -187,6 +194,8 @@ export function demoData(ctx: Ctx): DataApi {
       case 'flat_rates': return op === 'r' ? isAdmin() || has('einsatzplanung') || has('buchhaltung') : isAdmin();
       // Versandprotokoll: lesen mit Buchhaltung, schreiben nur der Versand selbst (wie mail_log in 0011_mailversand.sql)
       case 'mail_log': return op === 'r' && has('buchhaltung');
+      // Anfragen (wie die Policies in 0013_anfragen.sql)
+      case 'leads': case 'lead_forms': case 'ad_costs': return has('anfragen', w);
     }
     return false;
   }
@@ -480,6 +489,101 @@ export function demoData(ctx: Ctx): DataApi {
     if (same.some((y) => String(y.name).toLowerCase() === String(x.name).toLowerCase())) fail(`Die Pauschale «${String(x.name)}» gibt es schon.`);
     if (!old && same.length >= 200) fail('Höchstens 200 Pauschalen pro Firma.');
   }
+  // wie leads_guard, lead_forms_guard und die Prüfungen in 0013_anfragen.sql
+  const LEAD_STATUS = ['neu', 'kontaktiert', 'besichtigung', 'offerte', 'gewonnen', 'verloren'];
+  const clampValue = (n: number) => Math.max(0, Math.min(1e8, n));
+  const invTotal = (id: unknown) => { const v = rowsOf('invoices').find((y) => y.id === id); return v ? totals(v as never).total : 0; };
+  function setLeadStatus(l: Row, st: string) {
+    if (l.status !== st) { l.status = st; l.status_at = new Date().toISOString(); }
+    if (st === 'gewonnen') l.won_at ??= new Date().toISOString(); else l.won_at = null;
+    if (st !== 'verloren') l.lost_reason = null;
+  }
+  function leadGuard(t: Table, x: Row, old?: Row) {
+    const txt = (v: unknown) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s || null; };
+    if (t === 'lead_forms') {
+      if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
+      x.slug = String(x.slug ?? '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(String(x.slug)) || String(x.slug).includes('--')) fail('Der Link-Name hat 3 bis 40 Zeichen: Kleinbuchstaben, Ziffern und Bindestriche.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.slug === x.slug)) fail('Dieser Link-Name ist schon vergeben. Bitte einen anderen wählen.');
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id)) fail('Das Formular ist schon eingerichtet.');
+      x.title = String(x.title ?? '').trim();
+      if (!x.title || String(x.title).length > 80) fail('Bitte einen Titel angeben (höchstens 80 Zeichen).');
+      x.intro = txt(x.intro); x.notify_email = txt(x.notify_email); x.privacy_url = txt(x.privacy_url);
+      if (x.intro && String(x.intro).length > 300) fail('Die Einleitung ist zu lang (höchstens 300 Zeichen).');
+      if (x.notify_email && !validMail(String(x.notify_email))) fail('Bitte die E-Mail-Adresse für Meldungen prüfen.');
+      if (x.privacy_url && !/^https:\/\/[^\s<>"']+$/.test(String(x.privacy_url))) fail('Der Link zur Datenschutzerklärung beginnt mit https://');
+      const probs = (Array.isArray(x.problems) ? x.problems : []).map((p) => String(p ?? '').replace(/\s+/g, ' ').trim());
+      if (probs.length > 20) fail('Höchstens 20 Probleme zur Auswahl.');
+      const seen = new Set<string>();
+      for (const p of probs) {
+        if (p.length < 1 || p.length > 60) fail('Ein Problem zur Auswahl hat 1 bis 60 Zeichen.');
+        if (seen.has(p.toLowerCase())) fail(`Das Problem «${p}» steht schon in der Liste.`);
+        seen.add(p.toLowerCase());
+      }
+      x.problems = probs; x.updated_at = new Date().toISOString();
+      return;
+    }
+    if (t === 'ad_costs') {
+      if (!/^\d{4}-\d{2}-01$/.test(String(x.month))) fail('Ungültiger Monat.');
+      if (!['google_ads', 'facebook', 'instagram', 'verzeichnis', 'andere'].includes(String(x.source))) fail('Unbekannter Kanal.');
+      if (!between(x.amount, 0, 1e7)) fail('Bitte den Betrag prüfen.');
+      x.amount = Number(x.amount);
+      if (rowsOf(t).some((y) => y.id !== x.id && y.company_id === x.company_id && y.month === x.month && y.source === x.source)) fail('Für diesen Monat und Kanal gibt es schon einen Betrag.');
+      return;
+    }
+    if (t !== 'leads') return;
+    if (old) { x.company_id = old.company_id; x.created_at = old.created_at; x.created_by = old.created_by; } else x.created_by = uid() || null;
+    x.name = squash(x.name); x.problem = squash(x.problem);
+    for (const k of ['org', 'phone', 'street', 'zip', 'city', 'wish', 'source_detail', 'lost_reason']) x[k] = txt(x[k]);
+    for (const k of ['description', 'note']) x[k] = String(x[k] ?? '').trim() || null;
+    x.email = txt(x.email)?.toLowerCase() ?? null;
+    if (!x.name || String(x.name).length > 120) fail('Bitte einen Namen angeben (höchstens 120 Zeichen).');
+    if (String(x.problem).length > 80) fail('Das Problem ist zu lang (höchstens 80 Zeichen).');
+    if (!LEAD_STATUS.includes(String(x.status))) fail('Unbekannte Stufe.');
+    if (!(SOURCES as string[]).includes(String(x.source))) fail('Unbekannte Quelle.');
+    if (x.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(x.email))) fail('Bitte die E-Mail-Adresse prüfen.');
+    if (x.description && String(x.description).length > 3000) fail('Die Beschreibung ist zu lang (höchstens 3000 Zeichen).');
+    if (x.note && String(x.note).length > 3000) fail('Die Notiz ist zu lang (höchstens 3000 Zeichen).');
+    if (x.value === '' || x.value === undefined) x.value = null;
+    if (x.value != null) { if (!between(x.value, 0, 1e8)) fail('Bitte den Betrag prüfen.'); x.value = Number(x.value); }
+    if (x.follow_up === '') x.follow_up = null;
+    if (x.follow_up != null && !ISO.test(String(x.follow_up))) fail('Ungültiges Datum.');
+    const photos = Array.isArray(x.photos) ? (x.photos as unknown[]).map(String) : [];
+    if (photos.length > 6) fail('Höchstens 6 Fotos pro Anfrage.');
+    if (photos.some((p) => !p.startsWith(`${String(x.company_id)}/shared/`) || p.includes('..') || p.length > 300)) fail('Ungültiges Foto.');
+    x.photos = photos;
+    const changed = (k: string) => !old || x[k] !== old[k];
+    if (x.customer_id && changed('customer_id') && !rowsOf('customers').some((y) => y.id === x.customer_id && y.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    if (x.invoice_id && changed('invoice_id')) {
+      if (!rowsOf('invoices').some((y) => y.id === x.invoice_id && y.company_id === x.company_id) || (uid() && !has('buchhaltung'))) fail('Offerte nicht gefunden.');
+      x.value = clampValue(invTotal(x.invoice_id));
+    }
+    if (x.job_id && changed('job_id') && (!rowsOf('jobs').some((y) => y.id === x.job_id && y.company_id === x.company_id) || (uid() && !has('einsatzplanung')))) fail('Termin nicht gefunden.');
+    if (!old || x.status !== old.status) { x.status_at = new Date().toISOString(); if (x.status === 'gewonnen') x.won_at ??= new Date().toISOString(); }
+    if (x.status !== 'gewonnen') x.won_at = null;
+    if (x.status !== 'verloren') x.lost_reason = null;
+  }
+  // wie leads_from_invoice und leads_from_job in 0013_anfragen.sql
+  function leadsFromInvoice(inv: Row) {
+    const total = clampValue(totals(inv as never).total);
+    if (inv.kind === 'offerte') {
+      for (const l of rowsOf('leads').filter((y) => y.invoice_id === inv.id && y.company_id === inv.company_id)) {
+        l.value = total;
+        if (['angenommen', 'bezahlt'].includes(String(inv.status)) && !['gewonnen', 'verloren'].includes(String(l.status))) setLeadStatus(l, 'gewonnen');
+        else if (inv.status === 'abgelehnt' && l.status === 'offerte') { setLeadStatus(l, 'verloren'); l.lost_reason = 'Offerte abgelehnt'; }
+      }
+    } else if (inv.job_id) {
+      for (const l of rowsOf('leads').filter((y) => y.job_id === inv.job_id && y.company_id === inv.company_id)) {
+        l.value = total;
+        if (l.status !== 'verloren') setLeadStatus(l, 'gewonnen');
+      }
+    }
+  }
+  function leadsFromJob(j: Row, before: unknown) {
+    if (j.status === 'erledigt' && before !== 'erledigt' && j.billing === 'rechnung') {
+      for (const l of rowsOf('leads').filter((y) => y.job_id === j.id && y.company_id === j.company_id && !['gewonnen', 'verloren'].includes(String(y.status)))) setLeadStatus(l, 'gewonnen');
+    }
+  }
   const receiptKm = (x: Row) => {
     const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id);
     if (v && (v.km == null || Number(v.km) < Number(x.km))) v.km = Number(x.km);
@@ -511,10 +615,11 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
+      if (t === 'invoices') leadsFromInvoice(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -525,10 +630,13 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
+      const before = x!.status;
       Object.assign(x!, next);
       if (t === 'vehicle_receipts') receiptKm(x!);
+      if (t === 'invoices') leadsFromInvoice(x!);
+      if (t === 'jobs') leadsFromJob(x!, before);
       await ctx.done();
     },
     async remove(t, id) {
@@ -603,7 +711,9 @@ export function demoData(ctx: Ctx): DataApi {
           }
         }
         const now = new Date().toISOString();
+        const wasStatus = jb.status;
         Object.assign(jb, { status: 'erledigt', report: String(args.rep ?? '').trim() || null, done_at: now });
+        leadsFromJob(jb, wasStatus);
         const site = rowsOf('sites').find((y) => y.id === jb.site_id);
         const d = String(jb.date).split('-').reverse().join('.');
         const title = `Rapport ${String(site?.street ?? '').trim() || site?.name || jb.title} – ${d}`;
@@ -617,6 +727,7 @@ export function demoData(ctx: Ctx): DataApi {
           const due = new Date(); due.setDate(due.getDate() + Number(st.payment_days));
           const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
           rowsOf('invoices').push({ ...DEFAULTS.invoices, id: inv, company_id: co, created_at: now, kind: 'rechnung', number: num, title: `${String(jb.title)}${site?.street ? ', ' + String(site.street) : ''}`, customer_id: jb.customer_id, job_id: jb.id, date: iso(new Date()), due_date: iso(due), status: 'entwurf', lines, vat_rate: Number(st.vat_rate), notes: title, seller_id: jb.assignee_id ?? null });
+          leadsFromInvoice(rowsOf('invoices')[rowsOf('invoices').length - 1]);
         }
         await ctx.done();
         return { document_id: doc, invoice_id: inv, invoice_number: num, price_open: open } as never;
@@ -657,6 +768,50 @@ export function demoData(ctx: Ctx): DataApi {
     async geocode(p) {
       const hit = DEMO_GEO[placeKey(p)];
       return hit ? { ...hit } : cachedGeocode(p, geocodeSwiss);
+    },
+    // Öffentliches Anfrageformular wie die Edge Function trick2-anfrage (ohne Login, ohne E-Mails)
+    publicLeadApi(): FormApi {
+      const formOf = (slug: string) => {
+        const f = rowsOf('lead_forms').find((y) => y.slug === String(slug).trim().toLowerCase() && y.enabled === true);
+        if (!f) return null;
+        const c = ctx.company(String(f.company_id));
+        return c.status === 'gesperrt' || !c.modules.includes('anfragen') ? null : { f, c };
+      };
+      return {
+        async load(slug) {
+          await ctx.wait();
+          const hit = formOf(slug);
+          if (!hit) return null;
+          const st = rowsOf('company_settings').find((y) => y.company_id === hit.f.company_id) ?? {} as Row;
+          const logo = st.logo_path ? S().files[String(st.logo_path)] ?? null : null;
+          return { company: hit.c.name, logo, title: String(hit.f.title), intro: (hit.f.intro as string) ?? null, problems: hit.f.problems as string[], privacy_url: (hit.f.privacy_url as string) ?? null,
+            phone: (st.phone as string) ?? null, website: (st.website as string) ?? null, confirm: hit.f.confirm_customer === true } satisfies PublicForm;
+        },
+        async submit(p) {
+          await ctx.wait();
+          const hit = formOf(p.firma) ?? fail('Dieses Anfrageformular gibt es nicht oder es ist ausgeschaltet.');
+          if (p.website || p.t < 2500) return;          // Spam-Programm: still verwerfen
+          const t = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+          const name = t(p.name, 120), phone = t(p.phone, 40), email = t(p.email, 200).toLowerCase();
+          if (!name) fail('Bitte Ihren Namen angeben.');
+          if (!phone && !email) fail('Bitte Telefon oder E-Mail angeben, damit wir Sie erreichen.');
+          if (email && !validMail(email)) fail('Bitte die E-Mail-Adresse prüfen.');
+          if (!t(p.problem, 80) && !String(p.description ?? '').trim()) fail('Bitte ein Problem wählen oder kurz beschreiben, worum es geht.');
+          const co = String(hit!.f.company_id);
+          const photos = (Array.isArray(p.photos) ? p.photos : []).slice(0, 3).map((b64) => {
+            const path = `${co}/shared/anfrage-${newId()}.jpg`;
+            S().files[path] = 'data:image/jpeg;base64,' + String(b64);
+            return path;
+          });
+          const now = new Date().toISOString();
+          const source = (SOURCES as string[]).includes(p.source) && p.source !== 'telefon' ? p.source : 'andere';
+          rowsOf('leads').push({ ...DEFAULTS.leads, id: newId(), company_id: co, created_at: now, status: 'neu', sort: -Math.round(Date.now() / 1000), status_at: now,
+            problem: t(p.problem, 80), description: String(p.description ?? '').trim().slice(0, 3000) || null, name, org: t(p.org, 120) || null, phone: phone || null, email: email || null,
+            street: t(p.street, 120) || null, zip: t(p.zip, 10) || null, city: t(p.city, 80) || null, wish: t(p.wish, 200) || null,
+            source, source_detail: t(p.source_detail, 300) || null, photos, created_by: null });
+          await ctx.done();
+        }
+      };
     },
     // E-Mail-Versand wie die Edge Function trick2-mail, aber ohne echte E-Mail
     async setMailPassword(pw) {

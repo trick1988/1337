@@ -3,6 +3,7 @@
 import { localISO } from './format';
 import type { Invoice, LeaveEntry, PaySettings, Payslip, Row, TimeEntry } from './data';
 import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
+import { totals } from '../modules/buchhaltung/invoice';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
@@ -451,11 +452,75 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     return p;
   });
 
+  // Anfragen (0013_anfragen.sql): Formular, Werbekosten und Anfragen der letzten Monate. Am Schluss, damit die IDs oben gleich bleiben.
+  const lead_forms = [r({ slug: 'muster', enabled: true, title: 'Wobei dürfen wir helfen?', intro: null, problems: ['Wespen / Hornissen', 'Mäuse / Ratten', 'Schaben', 'Bettwanzen', 'Ameisen', 'Tauben', 'Monitoring-Vertrag'],
+    notify_office: true, notify_email: 'info@muster-sb.example', confirm_customer: true, privacy_url: 'https://muster-sb.example/datenschutz', updated_at: ts(day(-30)) }, ts(day(-60)))];
+  const mAgo = (k: number) => ymAdd(cur, -k);
+  const ad_costs = [
+    r({ month: `${mAgo(0)}-01`, source: 'google_ads', amount: 500 }), r({ month: `${mAgo(0)}-01`, source: 'facebook', amount: 120 }),
+    r({ month: `${mAgo(1)}-01`, source: 'google_ads', amount: 480 }), r({ month: `${mAgo(1)}-01`, source: 'facebook', amount: 100 }),
+    r({ month: `${mAgo(2)}-01`, source: 'google_ads', amount: 450 })
+  ];
+  // Zeitpunkt im Monat (k Monate zurück), nie in der Zukunft
+  const at = (k: number, d: number, t = '09:30') => {
+    const m = mAgo(k), max = k === 0 ? now.getDate() : 28;
+    return ts(on(m, Math.max(1, Math.min(d, max))), t);
+  };
+  const plus = (k: number) => { const d = new Date(now); d.setDate(d.getDate() + k); return localISO(d); };
+  const minsAgo = (x: number) => new Date(now.getTime() - x * 60000).toISOString();
+  const offerOf = (num: string) => invoices.find((i) => i.number === num)!;
+  const LD = (o: Record<string, unknown>, created: string) => r({ status: 'neu', sort: -Math.round(Date.parse(created) / 1000), problem: '', description: null, org: null, phone: null, email: null,
+    street: null, zip: null, city: null, wish: null, source: 'website', source_detail: null, value: null, customer_id: null, invoice_id: null, job_id: null, follow_up: null, note: null,
+    photos: [], lost_reason: null, created_by: null, status_at: created, won_at: o.status === 'gewonnen' ? created : null, ...o }, created);
+  const o18 = offerOf('O-2026-018'), o17 = offerOf('O-2026-017');
+  const leads = [
+    LD({ name: 'Erika Muster', problem: 'Wespen / Hornissen', description: 'Grosses Nest unter dem Dachvorsprung über dem Balkon. Die Kinder spielen dort.', phone: '079 555 12 34', email: 'erika.muster@mail.example',
+      street: 'Rosenweg 12', zip: '8405', city: 'Winterthur', wish: 'so bald wie möglich', source: 'google_ads', source_detail: 'Klick auf eine Google-Anzeige · Kampagne «Wespen Winterthur»', value: 290,
+      photos: [`${C}/shared/demo-anfrage-wespen.svg`] }, minsAgo(4)),
+    LD({ name: 'Marco Rossi', org: 'Restaurant Sonne GmbH', problem: 'Mäuse / Ratten', description: 'Spuren im Lager hinter der Küche.', phone: '052 555 04 40', email: 'kueche@sonne-seuzach.example',
+      street: 'Hauptstrasse 3', zip: '8472', city: 'Seuzach', source: 'website', source_detail: 'Formular auf muster-sb.example', customer_id: cR }, minsAgo(65)),
+    LD({ name: 'Stefan Korn', org: 'Bäckerei Korn', problem: 'Schaben', description: 'Einzelne Schaben in der Backstube, vor allem nachts.', phone: '052 555 21 21', street: 'Zürcherstrasse 50', zip: '8500', city: 'Frauenfeld',
+      wish: 'Montag früh vor 6 Uhr', source: 'google_ads', source_detail: 'Klick auf eine Google-Anzeige', value: 450 }, at(0, now.getDate() - 1, '18:40')),
+    LD({ status: 'kontaktiert', name: 'Ruedi Huber', org: 'Garage Huber', problem: 'Mäuse / Ratten', description: 'Ratten im Altreifenlager.', phone: '052 555 31 31', street: 'Landstrasse 8', zip: '8450', city: 'Andelfingen',
+      source: 'website', source_detail: 'Formular auf muster-sb.example', value: 600, follow_up: today, note: 'Ruft zurück, sobald er den Chef erreicht hat.' }, at(0, now.getDate() - 2)),
+    LD({ status: 'kontaktiert', name: 'Monika Frei', org: 'Schule Rietberg', problem: 'Wespen / Hornissen', description: 'Nest beim Veloständer.', phone: '044 555 41 41', email: 'hauswart@rietberg.example',
+      street: 'Rietbergstrasse 2', zip: '8600', city: 'Dübendorf', source: 'facebook', source_detail: 'Facebook-Anzeige · Kampagne «Wespen-Saison»', value: 380 }, at(0, now.getDate() - 3)),
+    LD({ status: 'besichtigung', name: 'Thomas Brunner', org: 'Verwaltung Seeblick AG', problem: 'Tauben', description: 'Tauben auf dem Flachdach und an der Fassade, Kot auf den Balkonen.', phone: '044 555 51 51',
+      email: 'brunner@seeblick-verwaltung.example', street: 'Seeweg 14', zip: '8610', city: 'Uster', source: 'empfehlung', source_detail: 'Angabe im Formular: Empfehlung', value: 2400,
+      note: 'Besichtigung mit Hauswart vereinbaren.' }, at(0, now.getDate() - 4)),
+    LD({ status: 'offerte', name: 'Peter Graf', org: 'Wohnbaugenossenschaft Lindenhof', problem: 'Wespen / Hornissen', description: 'Zwei Nester an der Lindenstrasse 5.', phone: '052 555 03 30',
+      email: 'verwaltung@wbg-lindenhof.example', street: 'Lindenstrasse 5', zip: '8500', city: 'Frauenfeld', source: 'website', source_detail: 'Formular auf muster-sb.example',
+      customer_id: cW, invoice_id: o18.id, value: totals(o18 as unknown as Invoice).total, follow_up: plus(3) }, at(0, now.getDate() - 5)),
+    LD({ status: 'offerte', name: 'Sabine Frei', org: 'Logistikzentrum Nord AG', problem: 'Monitoring-Vertrag', description: 'Monitoring für das ganze Areal ab nächstem Jahr.', phone: '052 555 06 60',
+      email: 'facility@lz-nord.example', street: 'Industriestrasse 40', zip: '8404', city: 'Winterthur', source: 'google_ads', source_detail: 'Klick auf eine Google-Anzeige · Kampagne «Monitoring Firmen»',
+      customer_id: cL, invoice_id: o17.id, value: totals(o17 as unknown as Invoice).total }, at(1, 20)),
+    LD({ status: 'offerte', name: 'Anna Meier', org: 'Kita Sonnenschein', problem: 'Ameisen', description: 'Ameisenstrasse im Spielzimmer.', phone: '052 555 61 61', street: 'Sonnenweg 3', zip: '8404', city: 'Winterthur',
+      source: 'website', source_detail: 'Formular auf muster-sb.example', value: 680 }, at(0, now.getDate() - 6)),
+    LD({ status: 'gewonnen', name: 'Familie Keller', problem: 'Wespen / Hornissen', phone: '079 555 71 71', street: 'Bergstrasse 9', zip: '8472', city: 'Seuzach', source: 'google_ads', source_detail: 'Klick auf eine Google-Anzeige', value: 313.5 }, at(0, 2)),
+    LD({ status: 'gewonnen', name: 'Nicole Baumann', org: 'Tankstellenshop Rietli', problem: 'Monitoring-Vertrag', phone: '071 555 81 81', street: 'Rietlistrasse 1', zip: '9500', city: 'Wil', source: 'empfehlung', source_detail: 'Angabe im Formular: Empfehlung', value: 2270.1 }, at(0, 1)),
+    LD({ status: 'verloren', name: 'Hans Gerber', problem: 'Mäuse / Ratten', phone: '079 555 91 91', zip: '8400', city: 'Winterthur', source: 'google_ads', source_detail: 'Klick auf eine Google-Anzeige', value: 290, lost_reason: 'Zu teuer' }, at(0, 3)),
+    // Vormonat und früher: entschieden
+    ...([
+      [1, 3, 'google_ads', 'gewonnen', 'Wespen / Hornissen', 'Seuzach', 313.5], [1, 5, 'google_ads', 'gewonnen', 'Mäuse / Ratten', 'Winterthur', 486.45], [1, 8, 'google', 'gewonnen', 'Bettwanzen', 'Winterthur', 1189.1],
+      [1, 11, 'facebook', 'verloren', 'Wespen / Hornissen', 'Elgg', 290], [1, 14, 'website', 'gewonnen', 'Schaben', 'Frauenfeld', 702.65], [1, 17, 'google_ads', 'verloren', 'Ameisen', 'Winterthur', 250],
+      [1, 22, 'empfehlung', 'gewonnen', 'Tauben', 'Winterthur', 1945.8], [2, 4, 'google_ads', 'gewonnen', 'Mäuse / Ratten', 'Wiesendangen', 540.5], [2, 9, 'website', 'gewonnen', 'Wespen / Hornissen', 'Winterthur', 313.5],
+      [2, 15, 'google_ads', 'gewonnen', 'Schaben', 'Winterthur', 648.6], [2, 21, 'telefon', 'verloren', 'Bettwanzen', 'Wil', 900], [3, 6, 'website', 'gewonnen', 'Ameisen', 'Seuzach', 378.35],
+      [3, 12, 'empfehlung', 'gewonnen', 'Monitoring-Vertrag', 'Frauenfeld', 2594.4], [3, 24, 'telefon', 'gewonnen', 'Wespen / Hornissen', 'Winterthur', 313.5], [4, 7, 'website', 'gewonnen', 'Mäuse / Ratten', 'Elgg', 432.4],
+      [4, 19, 'telefon', 'verloren', 'Tauben', 'Uster', 1800], [5, 10, 'empfehlung', 'gewonnen', 'Schaben', 'Winterthur', 594.55], [5, 25, 'website', 'gewonnen', 'Wespen / Hornissen', 'Winterthur', 313.5]
+    ] as [number, number, string, string, string, string, number][]).map(([k, d, source, status, problem, city, value], i) => LD({
+      status, name: ['Lukas Weber', 'Sarah Schmid', 'Daniel Fischer', 'Laura Meyer', 'Simon Keller', 'Julia Huber', 'Thomas Wyss', 'Nina Graf', 'Michael Frei',
+        'Andrea Müller', 'Patrick Brunner', 'Claudia Steiner', 'Reto Baumann', 'Sandra Moser', 'Martin Zürcher', 'Karin Bachmann', 'Beat Kunz', 'Petra Suter'][i],
+      problem, city, source, value, source_detail: source === 'google_ads' ? 'Klick auf eine Google-Anzeige' : null, lost_reason: status === 'verloren' ? 'Anderer Anbieter' : null,
+      phone: `079 555 ${String(10 + i).padStart(2, '0')} ${String(20 + i).padStart(2, '0')}`
+    }, at(k, d)))
+  ];
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
+      [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
       [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')

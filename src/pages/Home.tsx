@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon';
 import { ICON_ADMIN, ICON_SETTINGS, visibleModules } from '../lib/modules';
 import { greeting } from '../lib/format';
 import { useUnread } from '../lib/unread';
+import { useNewLeads } from '../lib/newLeads';
 import { useReminders } from '../lib/reminders';
 import { NextShiftCard } from '../modules/planung/NextShift';
 
@@ -13,6 +14,7 @@ export default function Home() {
   const mods = visibleModules(me);
   const admin = me.profile.role === 'admin';
   const unread = useUnread(me.profile.id, mods.some((m) => m.key === 'nachrichten'));
+  const leads = useNewLeads(me.profile.id, mods.some((m) => m.key === 'anfragen'));
   const rem = useReminders(me);
   return (
     <AppShell title="Übersicht">
@@ -39,7 +41,7 @@ export default function Home() {
         <div className="tiles">
           {mods.map((m) => (
             <Link key={m.key} to={`/m/${m.key}`} className="tile">
-              <span className="tic"><Icon d={m.icon} size={20} />{m.key === 'nachrichten' && unread > 0 && <span className="badge">{unread}</span>}</span>
+              <span className="tic"><Icon d={m.icon} size={20} />{m.key === 'nachrichten' && unread > 0 && <span className="badge">{unread}</span>}{m.key === 'anfragen' && leads > 0 && <span className="badge" aria-label={`${leads} neue Anfragen`}>{leads}</span>}</span>
               <span className="tl">{m.short}</span>
               <span className="td">{m.desc}</span>
             </Link>

@@ -5,6 +5,7 @@ import { ICON_ADMIN, ICON_SETTINGS, visibleModules } from '../lib/modules';
 import { backend } from '../lib/backend';
 import { canUse } from '../lib/modules';
 import { useUnread } from '../lib/unread';
+import { useNewLeads } from '../lib/newLeads';
 import { resetDemo } from '../lib/backend.demo';
 import { Brand } from './Logo';
 import { Icon } from './Icon';
@@ -23,6 +24,7 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
   const isSuper = me.profile.role === 'superadmin';
   const isAdmin = me.profile.role === 'admin';
   const unread = useUnread(me.profile.id, !isSuper && canUse(me, 'nachrichten'));
+  const leads = useNewLeads(me.profile.id, !isSuper && canUse(me, 'anfragen'));
   useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => { document.title = `${title} · Trick2`; }, [title]);
 
@@ -46,7 +48,7 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
         <nav>
           {items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => 'nav' + (isActive ? ' on' : '')}>
-              <Icon d={i.icon} size={19} />{i.label}{i.to === '/m/nachrichten' && unread > 0 && <span className="badge" aria-label={`${unread} ungelesen`}>{unread}</span>}
+              <Icon d={i.icon} size={19} />{i.label}{i.to === '/m/nachrichten' && unread > 0 && <span className="badge" aria-label={`${unread} ungelesen`}>{unread}</span>}{i.to === '/m/anfragen' && leads > 0 && <span className="badge" aria-label={`${leads} neue Anfragen`}>{leads}</span>}
             </NavLink>
           ))}
         </nav>
