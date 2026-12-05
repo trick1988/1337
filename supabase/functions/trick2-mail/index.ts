@@ -43,7 +43,12 @@ function internalIp(ip: string): boolean {
 /** Fehler des Mailservers auf Deutsch erklären */
 function explain(e: SmtpError, host: string, port: number, from: string, user: string): string {
   const said = e.server && e.server !== 'timeout' ? ` (Antwort des Servers: ${srv(e.server)})` : '';
-  if (e.server === 'timeout') return `Der Mailserver «${host}» antwortet nicht (Zeitüberschreitung). Bitte Server und Port prüfen oder später nochmals versuchen.`;
+  if (e.server === 'timeout') {
+    // Keine Antwort beim Verbinden: meist bietet der Server den gewählten Port nicht an
+    return ['connect', 'greeting', 'starttls'].includes(e.step)
+      ? `Der Mailserver «${host}» antwortet über Port ${port} nicht. Bitte den anderen Port versuchen (${port === 465 ? '587 = STARTTLS' : '465 = SSL'}) oder den Server prüfen.`
+      : `Der Mailserver «${host}» antwortet nicht mehr (Zeitüberschreitung). Bitte später nochmals versuchen.`;
+  }
   switch (e.step) {
     case 'connect':
       return /lookup|dns|not known|no address|NotFound|resolve/i.test(e.server)

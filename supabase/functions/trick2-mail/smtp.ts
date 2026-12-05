@@ -167,11 +167,15 @@ export async function sendSmtp(o: SmtpOptions): Promise<string> {
   }
 
   try {
-    try {
-      conn = await timed(o.port === 465
-        ? Deno.connectTls({ hostname: o.host, port: 465 })
-        : Deno.connect({ hostname: o.host, port: 587 }), 'connect');
-    } catch (e) { throw e instanceof SmtpError ? e : new SmtpError('connect', 0, String((e as Error).message ?? e)); }
+    const pending: Promise<Conn> = o.port === 465
+      ? Deno.connectTls({ hostname: o.host, port: 465 })
+      : Deno.connect({ hostname: o.host, port: 587 });
+    try { conn = await timed(pending, 'connect'); }
+    catch (e) {
+      // Kommt die Verbindung nach der Wartezeit doch noch zustande: gleich wieder schliessen
+      pending.then((c) => { try { c.close(); } catch { /* schon zu */ } }, () => undefined);
+      throw e instanceof SmtpError ? e : new SmtpError('connect', 0, String((e as Error).message ?? e));
+    }
 
     await expect('greeting', [220]);
     const helo = o.helo ?? 'trick2.com';
