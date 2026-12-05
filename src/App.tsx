@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { LogoMark } from './components/Logo';
 import { Spinner } from './components/ui';
@@ -11,11 +11,14 @@ import Overview from './pages/superadmin/Overview';
 import CompanyDetail from './pages/superadmin/CompanyDetail';
 import Users from './pages/superadmin/Users';
 import Audit from './pages/superadmin/Audit';
-import { RecoveryScreen } from './pages/Account';
+import { RecoveryScreen, ResetFromLink } from './pages/Account';
 
 export default function App() {
   const { loading, me, error, signOut, recovery } = useAuth();
+  const { pathname } = useLocation();
 
+  // Link «Neues Passwort festlegen» aus der Mail: immer zuerst, auch wenn auf dem Gerät schon jemand angemeldet ist
+  if (pathname === '/passwort-neu') return <ResetFromLink />;
   if (loading) return <div className="boot"><LogoMark size={44} /><Spinner /></div>;
   if (!me) return <Routes><Route path="*" element={<Login authError={error} />} /></Routes>;
 

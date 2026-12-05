@@ -228,6 +228,8 @@ export function demoBackend(): Backend {
       await done();
     },
     onRecovery() { return () => undefined; }, // Demo verschickt keine E-Mails
+    async verifyRecovery() { await wait(); fail('In der Demo werden keine E-Mails verschickt.'); },
+    takeLinkError() { return null; },
     async listAudit(cid) {
       await wait();
       if (!isSuper() && !(cid && isAdminOf(cid))) fail('Nicht erlaubt.');

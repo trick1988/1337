@@ -1,5 +1,6 @@
 // Eigenes Konto: Passwort ändern (alle Rollen, auch Superadmin) und neues Passwort nach «Passwort vergessen»
 import { useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useMe } from '../auth/AuthContext';
 import { LogoMark } from '../components/Logo';
 import { ErrorBox, Modal, toast } from '../components/ui';
@@ -81,6 +82,82 @@ export function RecoveryScreen() {
         <ErrorBox msg={err} />
         <button className="btn pri" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Passwort speichern'}</button>
         <button type="button" className="linkbtn" onClick={() => void signOut()}>Abbrechen und abmelden</button>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * Link «Neues Passwort festlegen» aus der Mail (/passwort-neu?token_hash=…). Der Link wird erst beim Speichern eingelöst:
+ * Mail-Programme, die Links vorab prüfen, verbrauchen ihn so nicht, und ein Neuladen der Seite schadet nicht.
+ */
+export function ResetFromLink() {
+  const { endRecovery } = useAuth();
+  const nav = useNavigate();
+  const q = new URLSearchParams(useLocation().search);
+  const token = q.get('token_hash') ?? '';
+  const email = q.get('email') ?? '';
+  const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [dead, setDead] = useState(!token);
+  const [mail, setMail] = useState(email);
+  const [sent, setSent] = useState(false);
+  const home = () => nav('/', { replace: true });
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const bad = checkNew(next, repeat);
+    if (bad) { setErr(bad); return; }
+    setBusy(true); setErr(null);
+    if (!verified) {
+      try { await backend.verifyRecovery(token); setVerified(true); }
+      catch { setDead(true); setBusy(false); return; }
+    }
+    try { await backend.changeOwnPassword(null, next); endRecovery(); toast('Neues Passwort gespeichert. Sie sind angemeldet.'); home(); }
+    catch (x) { setErr((x as Error).message); setBusy(false); }
+  }
+  async function resend(e: FormEvent) {
+    e.preventDefault();
+    if (!mail.includes('@')) { setErr('Bitte Ihre E-Mail-Adresse eingeben.'); return; }
+    setBusy(true); setErr(null);
+    try { await backend.resetPassword(mail.trim()); setSent(true); }
+    catch (x) { setErr((x as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  if (dead) {
+    return (
+      <div className="boot">
+        <LogoMark size={44} />
+        <form className="card form recover" onSubmit={(e) => void resend(e)}>
+          <h1>Link abgelaufen</h1>
+          <p className="muted small">Dieser Link ist abgelaufen oder wurde schon verwendet. Aus Sicherheitsgründen gilt jeder Link nur einmal und eine Stunde lang.</p>
+          {sent ? <p className="ok">Ein neuer Link ist unterwegs. Bitte das Postfach prüfen, auch den Spam-Ordner.</p> : (
+            <>
+              <div className="fl"><label htmlFor="pw-m">E-Mail</label><input id="pw-m" type="email" autoComplete="username" value={mail} onChange={(e) => setMail(e.target.value)} placeholder="name@firma.ch" /></div>
+              <ErrorBox msg={err} />
+              <button className="btn pri" disabled={busy}>{busy ? 'Wird gesendet …' : 'Neuen Link senden'}</button>
+            </>
+          )}
+          <button type="button" className="linkbtn" onClick={home}>Zur Anmeldung</button>
+        </form>
+      </div>
+    );
+  }
+  return (
+    <div className="boot">
+      <LogoMark size={44} />
+      <form className="card form recover" onSubmit={(e) => void save(e)}>
+        <h1>Neues Passwort festlegen</h1>
+        <p className="muted small">{email ? <>Für <b>{email}</b>. </> : null}Danach sind Sie direkt in Trick2 angemeldet.</p>
+        <input type="email" autoComplete="username" value={email} readOnly hidden />
+        <NewFields next={next} repeat={repeat} setNext={setNext} setRepeat={setRepeat} />
+        <ErrorBox msg={err} />
+        <button className="btn pri" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Passwort speichern'}</button>
+        <button type="button" className="linkbtn" onClick={home}>Abbrechen</button>
       </form>
     </div>
   );

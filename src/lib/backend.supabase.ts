@@ -36,7 +36,11 @@ function toCompany(r: Row): Company {
 }
 
 // Über den Link «Passwort vergessen» geöffnet? (vor createClient lesen, Supabase entfernt die Angaben aus der Adresse)
-let recoveryLink = typeof location !== 'undefined' && /type=recovery/.test(location.hash + location.search);
+const linkArgs = typeof location !== 'undefined' ? location.hash + location.search : '';
+let recoveryLink = /type=recovery/.test(linkArgs) && !/[#&?]error/.test(linkArgs);
+// Abgelaufener oder schon benutzter Link (z. B. von einem Mail-Programm vorab geöffnet)
+let linkError: string | null = /error_code=otp_expired|[#&?]error=access_denied/.test(linkArgs)
+  ? 'Der Link aus der E-Mail ist abgelaufen oder wurde schon verwendet. Bitte unter «Passwort vergessen?» einen neuen anfordern.' : null;
 
 export function supabaseBackend(url: string, key: string): Backend {
   const sb: SupabaseClient = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -65,7 +69,7 @@ export function supabaseBackend(url: string, key: string): Backend {
       if (error) throw new Error(de(error.message));
     },
     async signOut() { await sb.auth.signOut(); },
-    async resetPassword(email) { check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+    async resetPassword(email) { check(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' })); },
     onAuth(cb) {
       sb.auth.getSession().then(({ data }) => cb(!!data.session, data.session?.user.id ?? null));
       const { data } = sb.auth.onAuthStateChange((_e, s) => cb(!!s, s?.user.id ?? null));
@@ -126,6 +130,11 @@ export function supabaseBackend(url: string, key: string): Backend {
       const { data } = sb.auth.onAuthStateChange((e) => { if (e === 'PASSWORD_RECOVERY') fire(); });
       return () => data.subscription.unsubscribe();
     },
+    async verifyRecovery(tokenHash) {
+      const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+      if (error) throw new Error('Der Link ist abgelaufen oder wurde schon verwendet.');
+    },
+    takeLinkError() { const m = linkError; linkError = null; return m; },
     async listAudit(companyId) {
       let q = sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100);
       if (companyId) q = q.eq('company_id', companyId);

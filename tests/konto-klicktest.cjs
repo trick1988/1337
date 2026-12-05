@@ -128,6 +128,26 @@ const err = (p, want) => seen(p.locator('.err', { hasText: want }));
   ok(await seen(mp.locator('.tiles')), 'Mitarbeiter meldet sich mit neuem Passwort an');
   ok(await mp.evaluate(() => document.documentElement.scrollWidth <= screen.width + 1), 'Handy: kein seitliches Scrollen');
 
+  // ===== Link «Neues Passwort festlegen» aus der Mail (/passwort-neu): auch wenn schon jemand angemeldet ist =====
+  await mp.goto(URL + '#/passwort-neu?token_hash=demo-token&type=recovery&email=marco.keller%40muster-sb.ch');
+  ok(await seen(mp.getByRole('heading', { name: 'Neues Passwort festlegen' })) && (await mp.locator('.recover').innerText()).includes('Für marco.keller@muster-sb.ch'), 'Passwort-Link: Seite «Neues Passwort festlegen» mit E-Mail, obwohl angemeldet');
+  ok(await mp.locator('.tiles').count() === 0, 'Passwort-Link: nicht das Menü');
+  await mp.reload();
+  ok(await seen(mp.getByRole('heading', { name: 'Neues Passwort festlegen' })), 'Passwort-Link: bleibt nach dem Neuladen der Seite');
+  await mp.fill('#pw-n', 'Neu-2027-abc'); await mp.fill('#pw-r', 'Neu-2027-abd');
+  await mp.getByRole('button', { name: 'Passwort speichern' }).click();
+  ok(await err(mp, 'stimmen nicht überein'), 'Passwort-Link: Wiederholung muss stimmen');
+  await mp.fill('#pw-r', 'Neu-2027-abc');
+  await mp.getByRole('button', { name: 'Passwort speichern' }).click();
+  // Die Demo verschickt keine Mails: der Link gilt als abgelaufen
+  ok(await seen(mp.getByRole('heading', { name: 'Link abgelaufen' })), 'Abgelaufener Link: Hinweis «Link abgelaufen»');
+  ok(await mp.locator('#pw-m').inputValue() === 'marco.keller@muster-sb.ch', 'Abgelaufener Link: E-Mail vorausgefüllt');
+  await mp.getByRole('button', { name: 'Neuen Link senden' }).click();
+  ok(await seen(mp.getByText('Ein neuer Link ist unterwegs')), 'Abgelaufener Link: neuer Link angefordert');
+  await mp.screenshot({ path: S + 'konto-passwort-link.png' });
+  await mp.getByRole('button', { name: 'Zur Anmeldung' }).click();
+  ok(await seen(mp.locator('.tiles')), 'Zurück: angemeldete Person sieht wieder ihr Menü');
+
   await b.close(); srv.close();
   console.log(errors.length ? '\n' + errors.join('\n') : '\nAlles ok');
   process.exit(errors.length ? 1 : 0);

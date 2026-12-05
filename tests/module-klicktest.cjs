@@ -33,6 +33,9 @@ async function login(p, label, reset = true) {
   await p.waitForTimeout(200);
   ok((await p.inputValue('#j-cn')) === 'Peter Graf', 'Einsatzort gewählt, Kontakt vor Ort übernommen');
   await p.selectOption('#j-a', { label: 'Ana Gashi (Technikerin)' });
+  // Freitag dieser Woche: dort hat Ana in den Demo-Daten 08:00–10:00 einen Einsatz (auch am Wochenende gleich prüfbar)
+  const fri = await p.evaluate(() => { const n = new Date(), d = new Date(n); d.setDate(n.getDate() - ((n.getDay() + 6) % 7) + 4); return d.toLocaleDateString('sv-SE'); });
+  await p.fill('#j-d', fri);
   await p.selectOption('#j-f', '08:30'); await p.selectOption('#j-u', '09:00');
   await p.screenshot({ path: S + '2-jobdialog.png' });
   ok(await p.locator('.warn').isVisible(), 'Warnung bei Überschneidung mit bestehendem Einsatz');

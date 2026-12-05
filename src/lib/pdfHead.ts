@@ -1,4 +1,4 @@
-// Briefkopf für Rechnung, Offerte, Zahlungserinnerung und Lohnabrechnung (A4, mm):
+// Briefkopf für Rechnung, Offerte, Zahlungserinnerung, Lohnabrechnung und Arbeitsrapport (A4, mm):
 // Firmenlogo oben links in Einheitsgrösse. Mit Logo stehen Firmenname und Kontakt auf derselben Höhe wie die
 // Empfängeradresse rechts (Zeile für Zeile), damit das Logo darüber genug Platz und Abstand hat.
 import type { jsPDF as JsPDF } from 'jspdf';

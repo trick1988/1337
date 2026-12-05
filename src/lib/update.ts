@@ -10,7 +10,7 @@ export function watchForUpdates() {
   let pending = false;
   const busy = () => {
     const a = document.activeElement;
-    return document.visibilityState !== 'visible' || !!document.querySelector('.modal')
+    return document.visibilityState !== 'visible' || !!document.querySelector('.modal, .recover')
       || (a instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
   const tryReload = () => { if (pending && !busy()) location.reload(); };

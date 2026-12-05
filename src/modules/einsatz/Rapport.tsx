@@ -7,7 +7,8 @@ import { backend, isDemo } from '../../lib/backend';
 import { articleFallback, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
 import { imageForPdf, reportPhoto } from '../../lib/files';
 import { dateCH } from '../../lib/format';
-import { companyLogo, drawLogo, type Logo } from '../../lib/logo';
+import { companyLogo, type Logo } from '../../lib/logo';
+import { ADDRESS_LINE, ADDRESS_Y, letterhead } from '../../lib/pdfHead';
 import { usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
@@ -24,7 +25,8 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
     job.site_id ? safe(backend.list<Site>('sites', { eq: { id: job.site_id } })) : Promise.resolve([]),
     // Pauschalen und Ansätze nur für «Rapport mit Rechnung» beim Kunden
     job.billing === 'rechnung' && job.customer_id ? safe(backend.list<FlatRate>('flat_rates')) : Promise.resolve([]),
-    job.billing === 'rechnung' && job.customer_id ? safe(backend.list<CompanySettings>('company_settings')) : Promise.resolve([])
+    // Firmenangaben: Ansätze für die Abrechnung, Telefon und E-Mail für den Briefkopf
+    safe(backend.list<CompanySettings>('company_settings'))
   ]);
   let moves: Ctx['moves'] = [];
   if (canUse(me, 'lager')) {
@@ -104,17 +106,6 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
   };
   const head = (t: string) => { y += 4; need(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(blue[0], blue[1], blue[2]); doc.text(t.toUpperCase(), L, y); y += 6; };
 
-  // Firmenlogo oben links in Einheitsgrösse wie auf Rechnung und Offerte (höchstens 62 × 24 mm), der Kopf rückt darunter
-  if (logo) { const s = drawLogo(doc, logo, L, 12); y = 12 + s.h + 8; }
-
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(company.name, L, y);
-  doc.setFontSize(18); doc.text('Arbeitsrapport', L + W, y, { align: 'right' });
-  y += 6; doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90, 105, 125);
-  if (company.address) doc.text(company.address, L, y);
-  doc.text(`${dateCH(job.date)} · ${r.start}–${r.end}`, L + W, y, { align: 'right' });
-  y += 5; doc.setDrawColor(blue[0], blue[1], blue[2]); doc.setLineWidth(0.6); doc.line(L, y, L + W, y); y += 8;
-
-  // Kunde und Einsatzort nebeneinander
   const col = (x: number, title: string, lines: string[]) => {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(90, 105, 125); doc.text(title.toUpperCase(), x, y);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(navy[0], navy[1], navy[2]);
@@ -122,9 +113,37 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
     return lines.filter(Boolean).length;
   };
   const c = ctx.customer, s = ctx.site;
-  const n1 = col(L, 'Rechnungsnehmer', c ? [c.name, c.street ?? '', [c.zip, c.city].filter(Boolean).join(' ')] : ['–']);
-  const n2 = col(L + 92, 'Einsatzort', s ? [s.name !== s.street ? s.name : '', s.street ?? '', [s.zip, s.city].filter(Boolean).join(' '), job.contact_name ? `Vor Ort: ${job.contact_name}${job.contact_phone ? ', ' + job.contact_phone : ''}` : ''] : ['–']);
-  y += 6 + Math.max(n1, n2) * 5 + 4;
+  const custLines = c ? [c.name, c.street ?? '', [c.zip, c.city].filter(Boolean).join(' ')] : ['–'];
+  const siteLines = s ? [s.name !== s.street ? s.name : '', s.street ?? '', [s.zip, s.city].filter(Boolean).join(' '), job.contact_name ? `Vor Ort: ${job.contact_name}${job.contact_phone ? ', ' + job.contact_phone : ''}` : ''] : ['–'];
+
+  if (logo) {
+    // Wie Rechnung und Offerte: Logo oben links mit Abstand, Firmenname und Kontakt auf Höhe der Kundenadresse rechts (Zeile für Zeile)
+    const st = ctx.st;
+    const contact = [company.address, [st?.phone, st?.email].filter(Boolean).join(' · '), st?.website].filter(Boolean) as string[];
+    const lineY = letterhead(doc, L, company, contact, logo);
+    const AX = 118, cust = custLines.filter(Boolean);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(90, 105, 125); doc.text('RECHNUNGSNEHMER', AX, ADDRESS_Y - 6);
+    doc.setFontSize(10.5); doc.setTextColor(navy[0], navy[1], navy[2]);
+    cust.forEach((l, k) => { doc.setFont('helvetica', k === 0 && c ? 'bold' : 'normal'); doc.text(doc.splitTextToSize(l, L + W - AX)[0] as string, AX, ADDRESS_Y + k * ADDRESS_LINE); });
+    y = Math.max(lineY, ADDRESS_Y + (cust.length - 1) * ADDRESS_LINE) + 13;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text('Arbeitsrapport', L, y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90, 105, 125);
+    doc.text(`${dateCH(job.date)} · ${r.start}–${r.end}`, L + W, y, { align: 'right' });
+    y += 4; doc.setDrawColor(blue[0], blue[1], blue[2]); doc.setLineWidth(0.6); doc.line(L, y, L + W, y); y += 8;
+    const n = col(L, 'Einsatzort', siteLines);
+    y += 6 + n * 5 + 4;
+  } else {
+    // Ohne Logo: Firmenname und Titel oben, Kunde und Einsatzort nebeneinander
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(company.name, L, y);
+    doc.setFontSize(18); doc.text('Arbeitsrapport', L + W, y, { align: 'right' });
+    y += 6; doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90, 105, 125);
+    if (company.address) doc.text(company.address, L, y);
+    doc.text(`${dateCH(job.date)} · ${r.start}–${r.end}`, L + W, y, { align: 'right' });
+    y += 5; doc.setDrawColor(blue[0], blue[1], blue[2]); doc.setLineWidth(0.6); doc.line(L, y, L + W, y); y += 8;
+    const n1 = col(L, 'Rechnungsnehmer', custLines);
+    const n2 = col(L + 92, 'Einsatzort', siteLines);
+    y += 6 + Math.max(n1, n2) * 5 + 4;
+  }
 
   head('Auftrag');
   text(`${job.title}`, 11, true);

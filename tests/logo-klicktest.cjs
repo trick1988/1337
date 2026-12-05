@@ -114,6 +114,18 @@ async function uploadLogo(p, file) {
   const rapBuf = rap && d.files[rap.file_path] ? Buffer.from(d.files[rap.file_path].split(',')[1], 'base64') : null;
   if (rapBuf) fs.writeFileSync(S + 'logo-rapport.pdf', rapBuf);
   ok(hasImage(rapBuf) && rapBuf.length < 200000, 'Rapport-PDF des Technikers mit Logo (' + (rapBuf ? rapBuf.length : 0) + ' Bytes)');
+  // Rapport wie Rechnung: Firmenname und Kontakt auf Höhe der Kundenadresse, Logo mit Abstand darüber
+  if (rapBuf) {
+    const rj = d.data.jobs.find((j) => j.id === rap.job_id), rc = d.data.customers.find((c) => c.id === rj.customer_id);
+    const rt = texts(rapBuf), rCo = rt.find((t) => t.s.startsWith('Muster Sch') && t.x < 100), rCu = rt.find((t) => t.s === rc.name && t.x > 100);
+    const rl = rt.filter((t) => t.x < 100 && rCo && t.y > rCo.y + 1 && t.y < rCo.y + 12), rr = rt.filter((t) => t.x > 100 && rCu && t.y > rCu.y + 1 && t.y < rCu.y + 12);
+    ok(!!rCo && !!rCu && Math.abs(rCo.y - rCu.y) < 0.2 && Math.abs(rCo.y - 46) < 0.2, `Rapport: Firmenname auf gleicher Höhe wie der Kundenname (${rCo ? rCo.y.toFixed(1) : '–'} / ${rCu ? rCu.y.toFixed(1) : '–'} mm)`);
+    const k = Math.min(rl.length, rr.length);
+    ok(k >= 2 && rl.slice(0, k).every((x, i) => Math.abs(x.y - rr[i].y) < 0.2), 'Rapport: Adresszeilen links und rechts auf denselben Linien');
+    const rlb = logoBottom(rapBuf);
+    ok(rlb != null && rCo && rCo.y - 4.6 - rlb >= 5, `Rapport: genug Abstand zwischen Logo und Firmenname (${rlb != null && rCo ? (rCo.y - 4.6 - rlb).toFixed(1) : '–'} mm)`);
+    ok(rt.some((x) => x.s === 'Arbeitsrapport' && rCo && x.y > rCo.y + 10), 'Rapport: Titel «Arbeitsrapport» unter dem Briefkopf');
+  }
   await m.close();
 
   // Logo ersetzen (SVG): altes Bild wird gelöscht

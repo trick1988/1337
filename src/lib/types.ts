@@ -103,6 +103,10 @@ export interface Backend {
   changeOwnPassword(current: string | null, next: string): Promise<void>;
   /** Meldet, wenn die App über den Link «Passwort vergessen» geöffnet wurde */
   onRecovery(cb: () => void): () => void;
+  /** Link «Neues Passwort festlegen» (/passwort-neu?token_hash=…) einlösen: meldet die Person an */
+  verifyRecovery(tokenHash: string): Promise<void>;
+  /** Einmalig: Fehlermeldung, wenn ein abgelaufener oder schon benutzter Link aus einer Mail geöffnet wurde */
+  takeLinkError(): string | null;
   // Daten der Module (Rechte prüft die Datenbank)
   list<T = Row>(table: Table, q?: Query): Promise<T[]>;
   insert<T = Row>(table: Table, row: Record<string, unknown>): Promise<T>;
