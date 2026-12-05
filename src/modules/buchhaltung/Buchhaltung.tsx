@@ -154,7 +154,7 @@ function Editor({ edit }: ModProps) {
       if (!settingsQ.rows || f) return;
       const k = (newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind;
       setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null });
-    } else if (one.rows?.[0]) setF(one.rows[0]);
+    } else if (one.rows?.[0] && !dirty) setF(one.rows[0]); // Nachladen (z. B. Einstellungen) überschreibt keine ungespeicherten Änderungen
   }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Auftrag und Einsatzort (für den Beleg und den Link zum Auftrag)
   useEffect(() => {
