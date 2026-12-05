@@ -93,7 +93,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
               {cur.role !== 'admin' && company.modules.includes('buchhaltung') && (
                 <label className="row" title={cur.perms.buchhaltung ? 'Sieht und bearbeitet in der Buchhaltung alle Löhne, Ferien und Überstunden' : 'Zuerst Zugriff auf die Buchhaltung geben'}>
                   <Toggle on={!!cur.payroll} label="Löhne verwalten" disabled={!cur.perms.buchhaltung && !cur.payroll}
-                    onChange={(v) => void run(() => backend.updateEmployee(cur.id, { payroll: v }), v ? `${firstName(cur.full_name)} darf jetzt Löhne verwalten.` : `${firstName(cur.full_name)} verwaltet keine Löhne mehr.`)} />Löhne verwalten</label>
+                    onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, payroll: v } : e))); void run(() => backend.updateEmployee(cur.id, { payroll: v }), v ? `${firstName(cur.full_name)} darf jetzt Löhne verwalten.` : `${firstName(cur.full_name)} verwaltet keine Löhne mehr.`); }} />Löhne verwalten</label>
               )}
             </div>
             {cur.role === 'admin' ? (
