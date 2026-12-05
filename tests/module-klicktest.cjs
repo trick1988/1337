@@ -137,6 +137,7 @@ async function login(p, label, reset = true) {
   await first.getByRole('button', { name: 'Erledigt' }).click();
   await mp.waitForSelector('#rp-w');
   await mp.fill('#rp-w', 'Alle Boxen kontrolliert, KBM001 Befall, Köder ersetzt.');
+  { const sw = mp.getByRole('radio', { name: 'Stundensatz' }); if (await sw.count()) await sw.click(); } // Abrechnung nach Aufwand (Standard ist Pauschalbetrag)
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   await mp.waitForSelector('.modal', { state: 'detached', timeout: 15000 }); await mp.waitForTimeout(300);
   ok(await mp.locator('.mycard.s-erledigt').count() >= 1, 'Techniker meldet Einsatz erledigt mit Rapport');

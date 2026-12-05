@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v11';  // v11: Tankbelege bei den Fahrzeugen (0009)
+const KEY = 'trick2-demo-v12';  // v12: Pauschalbeträge nach dem Einsatz (0010)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -43,7 +43,7 @@ function seed(): DemoDB {
       u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
       u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
       { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten'], ['lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring'])), fleet_all: true },
-      u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech),
+      { ...u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech), price_free: true },
       u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
       u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
       u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
@@ -147,6 +147,7 @@ export function demoBackend(): Backend {
       if (patch.role && patch.role !== x.role) log(x.company_id, `Rolle geändert: ${x.full_name} ist jetzt ${patch.role}`);
       if (patch.payroll !== undefined && !!patch.payroll !== !!x.payroll) log(x.company_id, `Löhne verwalten ${x.full_name}: ${patch.payroll ? 'erlaubt' : 'nicht mehr erlaubt'}`);
       if (patch.fleet_all !== undefined && !!patch.fleet_all !== !!x.fleet_all) log(x.company_id, `Alle Fahrzeugbelege sehen ${x.full_name}: ${patch.fleet_all ? 'erlaubt' : 'nicht mehr erlaubt'}`);
+      if (patch.price_free !== undefined && !!patch.price_free !== !!x.price_free) log(x.company_id, `Preise selbst eintragen ${x.full_name}: ${patch.price_free ? 'erlaubt' : 'nicht mehr erlaubt'}`);
       Object.assign(x, patch);
       await done();
     },
@@ -241,7 +242,7 @@ export const DEMO_ACCOUNTS = [
   { email: 'inhaber@trick2.ch', label: 'Superadmin', who: 'Trick2 Inhaber' },
   { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
   { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · alle 11 Module · Teamleiterin · sieht alle Fahrzeugbelege' },
-  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A' },
+  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A · trägt Preise selbst ein' },
   { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' },
   { email: 'beat.hug@muster-sb.ch', label: 'Buchhaltung', who: 'Beat Hug · verwaltet die Löhne' }
 ];

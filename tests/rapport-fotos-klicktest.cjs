@@ -7,7 +7,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4990);
 const URL = 'http://localhost:4990/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v11';
+const KEY = 'trick2-demo-v12';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
@@ -141,6 +141,7 @@ async function pick(p, button, files) {
   await mp.keyboard.press('Escape');
   ok(await ask.count() === 0 && await mp.locator('.rpic').count() === 3, 'Escape schliesst nur die Nachfrage, Fotos bleiben');
   await mp.fill('#rp-w', 'Köderboxen kontrolliert, Box 4 ersetzt, Eingang abgedichtet.');
+  { const sw = mp.getByRole('radio', { name: 'Stundensatz' }); if (await sw.count()) await sw.click(); } // Abrechnung nach Aufwand (Standard ist Pauschalbetrag)
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   ok((await toast(mp, 'Fotos')).includes('Rapport mit 3 Fotos beim Kunden unter «Dokumente» abgelegt'), 'Toast: «Rapport mit 3 Fotos … abgelegt»');
   await mp.waitForSelector('.modal', { state: 'detached', timeout: 15000 });
@@ -179,6 +180,7 @@ async function pick(p, button, files) {
   ok(await mp.locator('.rpic').nth(11).waitFor({ timeout: 30000 }).then(() => true, () => false) && await mp.locator('.rpic').count() === 12, 'Genau 12 Fotos übernommen');
   ok(await group.getByRole('button', { name: 'Bilder wählen' }).count() === 0, 'Bei 12 Fotos keine weiteren Knöpfe');
   await mp.fill('#rp-w', 'Grosse Fotoserie.');
+  { const sw = mp.getByRole('radio', { name: 'Stundensatz' }); if (await sw.count()) await sw.click(); } // Abrechnung nach Aufwand (Standard ist Pauschalbetrag)
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   const t12 = await toast(mp, 'Rapport mit 12 Fotos', 60000);
   ok(t12.includes('Rapport mit 12 Fotos beim Kunden'), 'Rapport mit 12 Fotos trotzdem abgelegt (Demo-Grenze 2.5 MB)' + (t12.includes('12 Fotos') ? '' : ' – Meldung: ' + t12));

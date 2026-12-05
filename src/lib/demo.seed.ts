@@ -312,7 +312,13 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     r({ kind: 'rechnung', number: 'R-2026-038', title: 'Wespenbekämpfung', customer_id: cW, job_id: null, date: day(-45), due_date: day(-15), status: 'versendet', lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 220)], vat_rate: 8.1, notes: null, sent_at: day(-45), seller_id: 'e3' }),
     r({ kind: 'offerte', number: 'O-2026-017', title: 'Schädlingsmonitoring Areal 2027', customer_id: cL, job_id: null, date: day(-2), due_date: day(28), status: 'entwurf', lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], vat_rate: 8.1, notes: 'Gültig 30 Tage' })
   ];
-  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1 })];
+  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal' })];
+  // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
+  const fr = (name: string, price: number | null, sort: number, label: string | null = null) => r({ name, label, price, sort });
+  const flat_rates = [
+    fr('Wespennest (klein)', 290, 1), fr('Wespennest (gross)', 350, 2), fr('Hornissennest umsiedeln', 420, 3),
+    fr('Ameisen Erstbehandlung (Wohnung)', 180, 4), fr('Bettwanzen Behandlung (nach Besichtigung)', null, 5, 'Bettwanzen Behandlung')
+  ];
 
   // Personalplanung: Sandra Meier leitet Gruppe A, Lea Brunner Gruppe B
   const brk = (start: string, minutes: number) => ({ start, minutes });
@@ -417,7 +423,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   });
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles,
       [fp]: floorPlan(), [mp]: areaMap(),

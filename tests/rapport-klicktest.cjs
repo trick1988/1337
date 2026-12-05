@@ -141,6 +141,12 @@ async function customer(p, name) {
   ok((await mp.locator('.billnote').innerText()).startsWith('Mit Rechnung'), 'Hinweis: mit Rechnung');
   await mp.fill('#rp-w', 'Wespennest im Dachstock entfernt, Einflugloch abgedichtet.');
   await mp.fill('#rp-f', 'Weitere Nester im Nachbarhaus möglich.');
+  // Abrechnung: Standard Pauschalbetrag, Pauschale mit einem Klick übernehmen
+  ok(await mp.getByRole('radio', { name: 'Pauschalbetrag' }).getAttribute('aria-checked') === 'true', 'Standard nach dem Einsatz: Pauschalbetrag');
+  await mp.getByRole('button', { name: /^Wespennest \(gross\)/ }).click();
+  ok((await mp.locator('.flatsel').innerText()).includes('Kunde sieht: «Wespennest»'), 'Pauschale mit einem Klick übernommen, der Kunde sieht nur «Wespennest»');
+  ok((await mp.locator('.billsum').innerText()).startsWith('Total Fr. 350.–'), 'Total Fr. 350.–');
+  ok((await mp.locator('.billnote').innerText()).includes('mit den gewählten Pauschalen'), 'Hinweis: Rechnung mit den gewählten Pauschalen');
   const box = await mp.locator('.sig canvas').boundingBox();
   await mp.locator('.sig canvas').scrollIntoViewIfNeeded();
   const bb = await mp.locator('.sig canvas').boundingBox();
@@ -163,11 +169,18 @@ async function customer(p, name) {
   // Auftrag ohne Rechnung (Lea) gibt es auch, hier der eigene: Hans Muster
   await mp.locator('.mycard', { hasText: 'Mäuse in der Garage' }).getByRole('button', { name: 'Erledigt' }).click();
   await mp.fill('#rp-w', 'Schlagfallen gestellt, Lücke beim Garagentor abgedichtet.');
+  await mp.getByRole('radio', { name: 'Stundensatz' }).click();
+  ok((await mp.locator('.bill').innerText()).includes('Rechnungsentwurf mit Arbeitszeit 1 Std.'), 'Umgeschaltet auf Stundensatz: Arbeitszeit statt Pauschale');
   await mp.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   ok(await mp.waitForFunction((n) => { const t = document.querySelector('.toast.on')?.textContent ?? ''; return t.includes('Rechnungsentwurf') && !t.includes(n); }, inv, { timeout: 8000 }).then(() => true, () => false), 'Zweiter Rapport mit eigener Rechnungsnummer');
   await mp.waitForSelector('.modal', { state: 'detached' });
   await logout(mp);
   const store2 = await mp.evaluate(() => JSON.stringify(localStorage));
+  const d2 = JSON.parse(JSON.parse(store2)['trick2-demo-v12']).data;
+  const i1 = d2.invoices.find((x) => x.number === inv);
+  ok(i1 && i1.lines.length === 1 && i1.lines[0].text === 'Wespennest' && i1.lines[0].price === 350 && i1.lines[0].unit === 'Pauschal', 'Rechnungsentwurf: eine Zeile «Wespennest» Fr. 350.– (ohne «gross»)');
+  const i2 = d2.invoices.find((x) => x.number !== inv && String(x.title).startsWith('Mäuse in der Garage'));
+  ok(i2 && i2.lines[0].unit === 'Std.', 'Zweiter Rapport nach Stundensatz: Arbeitszeit auf der Rechnung');
   await m.close();
 
   // --- Firmen-Admin: Dokumente beim Kunden, Rechnungsentwurf, Einstellungen

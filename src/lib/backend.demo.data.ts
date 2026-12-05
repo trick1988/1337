@@ -1,6 +1,6 @@
 // Demo-Modus: Daten der Module im Browser, mit denselben Regeln wie supabase/migrations/0002_module.sql.
 import type { Backend, ModuleKey, Profile, PermMap } from './types';
-import type { Query, Row, ShiftBreak, Table } from './data';
+import { flatLabel, type Query, type Row, type ShiftBreak, type Table } from './data';
 import { checkShift, clash } from './shifts';
 import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
 
@@ -8,7 +8,7 @@ interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[] };
-  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all'>[];
+  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
@@ -37,7 +37,7 @@ export const DEMO_GEO: Record<string, GeoPoint> = {
 const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
-  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', done_at: null },
+  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
   plan_areas: { color: '#2563EB', note: null },
@@ -49,7 +49,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1 },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal' },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
@@ -62,7 +62,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   pay_company: { ahv_pct: 5.3, alv_pct: 1.1, alv_max: 148200, nbu_pct: 0, ktg_pct: 0, slip_text: null },
   leave_entries: { date_to: null, note: null },
   payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null },
-  vehicle_receipts: { vehicle_id: null, plate: '', kind: 'tankkarte', amount: null, note: null, file_name: null }
+  vehicle_receipts: { vehicle_id: null, plate: '', kind: 'tankkarte', amount: null, note: null, file_name: null },
+  flat_rates: { label: null, price: null, sort: 0 }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -113,6 +114,8 @@ export function demoData(ctx: Ctx): DataApi {
   const personIn = (c: unknown, pid: unknown) => ctx.people().some((p) => p.id === pid && p.company_id === c && p.role !== 'superadmin');
   // Tankbelege (wie can_fleet_all in 0009_fahrzeug_belege.sql)
   const canFleetAll = () => has('fahrzeuge') && (isAdmin() || !!ctx.me()?.fleet_all);
+  // Preise selbst eintragen (wie can_price_free in 0010_pauschalen.sql)
+  const canPriceFree = () => has('einsatzplanung') && (isAdmin() || !!ctx.me()?.price_free);
 
   type Op = 'r' | 'i' | 'u' | 'd';
   function allowed(t: Table, op: Op, x: Row): boolean {
@@ -180,6 +183,7 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r') return has('fahrzeuge') && (x.profile_id === uid() || canFleetAll());
         if (op === 'i') return has('fahrzeuge') && x.profile_id === uid();
         return has('fahrzeuge') && (x.profile_id === uid() || isAdmin());
+      case 'flat_rates': return op === 'r' ? isAdmin() || has('einsatzplanung') || has('buchhaltung') : isAdmin();
     }
     return false;
   }
@@ -210,7 +214,7 @@ export function demoData(ctx: Ctx): DataApi {
     if (!['liegenschaft', 'privat', 'firma'].includes(String(x.kind))) fail('Unbekannte Kundenart.');
   };
   // wie jobs_guard: ohne «bearbeiten» nur Status und Rapport ändern
-  const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'team_ids', 'date', 'start_time', 'end_time', 'notes', 'billing', 'created_by'];
+  const JOB_FIXED = ['title', 'customer_id', 'site_id', 'contact_name', 'contact_email', 'contact_phone', 'assignee_id', 'team_ids', 'date', 'start_time', 'end_time', 'notes', 'billing', 'bill_mode', 'created_by'];
   const toMin = (t: unknown) => { const [h, m] = String(t ?? '0:0').split(':').map(Number); return h * 60 + (m || 0); };
   // wie jobs_quarter_hour und sites_coords_check in 0005_karte_takt.sql
   const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
@@ -388,6 +392,23 @@ export function demoData(ctx: Ctx): DataApi {
     x.note = String(x.note ?? '').trim() || null;
     if (x.note && String(x.note).length > 300) fail('Die Bemerkung ist zu lang (höchstens 300 Zeichen).');
   }
+  // wie flat_rates_guard und die Prüfungen in 0010_pauschalen.sql
+  const squash = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  function flatGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'company_settings' && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
+    if (t === 'jobs' && x.bill_mode != null && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
+    if (t !== 'flat_rates') return;
+    if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
+    x.name = squash(x.name); x.label = squash(x.label) || null;
+    if (!x.name || String(x.name).length > 80) fail('Bitte einen Namen angeben (höchstens 80 Zeichen).');
+    if (x.label && String(x.label).length > 80) fail('Der Text auf der Rechnung ist zu lang (höchstens 80 Zeichen).');
+    if (x.price === '' || x.price === undefined) x.price = null;
+    if (x.price != null && !between(x.price, 0, 1e6)) fail('Bitte den Preis prüfen.');
+    if (x.price != null) x.price = Number(x.price);
+    const same = rowsOf(t).filter((y) => y.id !== x.id && y.company_id === x.company_id);
+    if (same.some((y) => String(y.name).toLowerCase() === String(x.name).toLowerCase())) fail(`Die Pauschale «${String(x.name)}» gibt es schon.`);
+    if (!old && same.length >= 200) fail('Höchstens 200 Pauschalen pro Firma.');
+  }
   const receiptKm = (x: Row) => {
     const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id);
     if (v && (v.km == null || Number(v.km) < Number(x.km))) v.km = Number(x.km);
@@ -419,7 +440,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -433,7 +454,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       Object.assign(x!, next);
       if (t === 'vehicle_receipts') receiptKm(x!);
@@ -457,6 +478,59 @@ export function demoData(ctx: Ctx): DataApi {
         if (!(has('einsatzplanung', true) || (onCrew(jb) && has('einsatzplanung')))) fail('Nicht erlaubt.');
         const path = args.path as string | null;
         if (path && path.split('/')[0] !== co) fail('Ungültige Datei.');
+        const bill = (args.bill ?? null) as Row | null;
+        if (bill !== null && (typeof bill !== 'object' || Array.isArray(bill))) fail('Ungültige Abrechnung.');
+        // Rechnungszeilen zuerst prüfen: ein Fehler lässt den Auftrag offen (wie die Transaktion in der Datenbank)
+        const lines: { text: string; qty: number; unit: string; price: number }[] = [];
+        let open = false;
+        const billNow = jb.billing === 'rechnung' && !!jb.customer_id && !rowsOf('invoices').some((y) => y.job_id === jb.id && y.kind === 'rechnung');
+        const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
+        const mode = String(bill?.mode ?? 'stunden');
+        if (billNow) {
+          if (!['pauschal', 'stunden'].includes(mode)) fail('Unbekannte Abrechnung.');
+          if (mode === 'stunden') {
+            const mins = Math.max(15, toMin(args.t_end) - toMin(args.t_start) || 60);
+            // Arbeitszeit pro Person: zu zweit doppelt so viele Stunden
+            const n = 1 + (Array.isArray(jb.team_ids) ? jb.team_ids.length : 0);
+            lines.push({ text: `Arbeitszeit ${String(jb.title)} (${String(args.t_start)}–${String(args.t_end)}${n > 1 ? `, ${n} Mitarbeitende` : ''})`, qty: Math.round(mins / 60 * n * 100) / 100, unit: 'Std.', price: Number(st.hourly_rate) });
+          } else {
+            const items = bill?.items;
+            if (!Array.isArray(items) || !items.length) fail('Bitte mindestens eine Pauschale wählen oder auf «Stundensatz» umschalten.');
+            if ((items as unknown[]).length > 20) fail('Höchstens 20 Pauschalen pro Einsatz.');
+            const free = canPriceFree();
+            for (const it of items as Row[]) {
+              if (!it || typeof it !== 'object') fail('Ungültige Pauschale.');
+              const okNum = (v: unknown, re: RegExp) => v == null || re.test(String(v));
+              if (!okNum(it.qty, /^[0-9]{1,3}(\.[0-9]{1,2})?$/) || !okNum(it.price, /^[0-9]{1,7}(\.[0-9]{1,2})?$/)) fail('Bitte Anzahl und Preis prüfen.');
+              const qty = it.qty == null ? 1 : Number(it.qty);
+              let price = it.price == null ? null : Number(it.price);
+              if (qty <= 0 || (price != null && price > 1e6)) fail('Bitte Anzahl und Preis prüfen.');
+              let text: string;
+              if (it.rate) {
+                const r = rowsOf('flat_rates').find((y) => y.id === it.rate && y.company_id === co) ?? fail('Pauschale nicht gefunden.');
+                text = flatLabel(String(r.name), r.label as string | null);
+                // Ohne Recht gilt immer der Preis der Pauschale
+                if (!free || price == null) price = r.price == null ? null : Number(r.price);
+              } else {
+                if (!free) fail('Eigene Pauschalen nur mit dem Recht «Preise selbst eintragen».');
+                text = squash(it.text);
+                if (!text || text.length > 120) fail('Bitte die Pauschale benennen (höchstens 120 Zeichen).');
+                if (price == null) fail(`Bitte einen Preis für «${text}» eintragen.`);
+              }
+              if (price == null) { open = true; price = 0; }
+              lines.push({ text, qty, unit: 'Pauschal', price });
+            }
+          }
+          if (Number(st.travel_fee) > 0 && (mode === 'stunden' || bill?.travel === true)) lines.push({ text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st.travel_fee) });
+          if (mode === 'stunden' || bill?.material === true) {
+            const used = new Map<string, number>();
+            rowsOf('stock_moves').filter((m) => m.job_id === jb.id).forEach((m) => used.set(String(m.item_id), (used.get(String(m.item_id)) ?? 0) - Number(m.qty)));
+            for (const [itemId, qty] of used) {
+              const it = rowsOf('stock_items').find((y) => y.id === itemId);
+              if (it && qty > 0) lines.push({ text: String(it.name), qty, unit: String(it.unit), price: Number(it.sale_price ?? 0) });
+            }
+          }
+        }
         const now = new Date().toISOString();
         Object.assign(jb, { status: 'erledigt', report: String(args.rep ?? '').trim() || null, done_at: now });
         const site = rowsOf('sites').find((y) => y.id === jb.site_id);
@@ -467,28 +541,14 @@ export function demoData(ctx: Ctx): DataApi {
           doc = newId();
           rowsOf('customer_documents').push({ id: doc, company_id: co, created_at: now, customer_id: jb.customer_id, site_id: jb.site_id ?? null, job_id: jb.id, kind: 'rapport', title, file_path: path, file_name: String(args.fname ?? 'rapport.pdf'), created_by: uid() });
         }
-        if (jb.billing === 'rechnung' && jb.customer_id && !rowsOf('invoices').some((y) => y.job_id === jb.id && y.kind === 'rechnung')) {
-          const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
-          const mins = Math.max(15, toMin(args.t_end) - toMin(args.t_start) || 60);
-          // Arbeitszeit pro Person: zu zweit doppelt so viele Stunden
-          const n = 1 + (Array.isArray(jb.team_ids) ? jb.team_ids.length : 0);
-          const lines: { text: string; qty: number; unit: string; price: number }[] = [
-            { text: `Arbeitszeit ${String(jb.title)} (${String(args.t_start)}–${String(args.t_end)}${n > 1 ? `, ${n} Mitarbeitende` : ''})`, qty: Math.round(mins / 60 * n * 100) / 100, unit: 'Std.', price: Number(st.hourly_rate) }
-          ];
-          if (Number(st.travel_fee) > 0) lines.push({ text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st.travel_fee) });
-          const used = new Map<string, number>();
-          rowsOf('stock_moves').filter((m) => m.job_id === jb.id).forEach((m) => used.set(String(m.item_id), (used.get(String(m.item_id)) ?? 0) - Number(m.qty)));
-          for (const [itemId, qty] of used) {
-            const it = rowsOf('stock_items').find((y) => y.id === itemId);
-            if (it && qty > 0) lines.push({ text: String(it.name), qty, unit: String(it.unit), price: Number(it.sale_price ?? 0) });
-          }
+        if (billNow) {
           num = nextNumber(co, 'rechnung'); inv = newId();
           const due = new Date(); due.setDate(due.getDate() + Number(st.payment_days));
           const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
           rowsOf('invoices').push({ ...DEFAULTS.invoices, id: inv, company_id: co, created_at: now, kind: 'rechnung', number: num, title: `${String(jb.title)}${site?.street ? ', ' + String(site.street) : ''}`, customer_id: jb.customer_id, job_id: jb.id, date: iso(new Date()), due_date: iso(due), status: 'entwurf', lines, vat_rate: Number(st.vat_rate), notes: title, seller_id: jb.assignee_id ?? null });
         }
         await ctx.done();
-        return { document_id: doc, invoice_id: inv, invoice_number: num } as never;
+        return { document_id: doc, invoice_id: inv, invoice_number: num, price_open: open } as never;
       }
       if (fn !== 'start_direct_chat') fail('Unbekannte Funktion.');
       const co = myCo(), other = String(args.other);

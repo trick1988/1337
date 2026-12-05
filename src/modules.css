@@ -764,3 +764,22 @@ td:hover > .sp-add, .sp-add:focus-visible { border-color: #b9cdf6; color: var(--
   .imp-new { grid-template-columns: minmax(0, 1fr) 72px; }
   .imp-go .btn { flex: 1; }
 }
+
+/* Pauschalen: Liste in den Einstellungen */
+.flatlist { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.flatrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.flatname { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; }
+.flatprice { font-weight: 700; color: var(--navy); white-space: nowrap; }
+.flatact { display: flex; align-items: center; gap: 4px; }
+
+/* Pauschalen: Auswahl beim Abschliessen eines Einsatzes */
+.flatpick button { min-height: 40px; padding: 6px 13px; font-size: 14px; }
+.flatsel { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.flatsel li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.flatsel .flatname input { width: 100%; }
+.flatnums { display: flex; align-items: center; gap: 6px; }
+.flatnums input { min-height: 40px; font-size: 16px; text-align: right; }
+.flatnums .fqty { width: 64px; }
+.flatnums .fprice { width: 110px; }
+.bill .billopt { gap: 10px; font-size: 14px; font-weight: 500; color: var(--body); }
+.billsum { margin: 2px 0 0; font-weight: 700; color: var(--navy); }

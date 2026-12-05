@@ -100,6 +100,11 @@ export function TeamManager({ companyId }: { companyId: string }) {
                   <Toggle on={!!cur.fleet_all} label="Alle Fahrzeugbelege sehen" disabled={!cur.perms.fahrzeuge && !cur.fleet_all}
                     onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, fleet_all: v } : e))); void run(() => backend.updateEmployee(cur.id, { fleet_all: v }), v ? `${firstName(cur.full_name)} sieht jetzt die Fahrzeugbelege aller.` : `${firstName(cur.full_name)} sieht nur noch die eigenen Fahrzeugbelege.`); }} />Alle Fahrzeugbelege sehen</label>
               )}
+              {cur.role !== 'admin' && company.modules.includes('einsatzplanung') && (
+                <label className="row" title={cur.perms.einsatzplanung ? 'Trägt beim Abschliessen eines Einsatzes Preise selbst ein: leere Pauschalen ausfüllen, Preise anpassen, eigene Pauschalen erfassen' : 'Zuerst Zugriff auf die Einsatzplanung geben'}>
+                  <Toggle on={!!cur.price_free} label="Preise selbst eintragen" disabled={!cur.perms.einsatzplanung && !cur.price_free}
+                    onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, price_free: v } : e))); void run(() => backend.updateEmployee(cur.id, { price_free: v }), v ? `${firstName(cur.full_name)} darf jetzt beim Abschliessen Preise selbst eintragen.` : `${firstName(cur.full_name)} übernimmt nur noch die Pauschalen mit festem Preis.`); }} />Preise selbst eintragen</label>
+              )}
             </div>
             {cur.role === 'admin' ? (
               <p className="note">Administratoren sehen alle gebuchten Module und verwalten Mitarbeitende, Rechte und Lizenzen.</p>
@@ -110,7 +115,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
                   const p = cur.perms[m.key];
                   return (
                     <div className="rrow" key={m.key}>
-                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}{m.key === 'fahrzeuge' && <small className="rhint">{cur.fleet_all ? 'mit Belegen aller' : 'Belege aller: Schalter oben'}</small>}</span></span>
+                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}{m.key === 'fahrzeuge' && <small className="rhint">{cur.fleet_all ? 'mit Belegen aller' : 'Belege aller: Schalter oben'}</small>}{m.key === 'einsatzplanung' && <small className="rhint">{cur.price_free ? 'mit eigenen Preisen' : 'Preise: Schalter oben'}</small>}</span></span>
                       <span><Toggle on={!!p} label={`${m.label}: Zugriff`} onChange={(v) => setPerm(m.key, v, false)} /></span>
                       <span><Check on={!!p?.edit} disabled={!p} label={`${m.label}: bearbeiten`} onChange={(v) => setPerm(m.key, true, v)} /></span>
                     </div>

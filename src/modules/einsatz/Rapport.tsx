@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import { addr, FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend, isDemo } from '../../lib/backend';
-import { articleFallback, crewOf, type Customer, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
+import { articleFallback, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
 import { imageForPdf, reportPhoto } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { companyLogo, drawLogo, type Logo } from '../../lib/logo';
@@ -12,15 +12,19 @@ import { usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
 import { hours, toMin } from '../shared';
+import { billError, billPayload, BillPicker, billSummary, startBill, type BillState } from './BillPicker';
 
-interface Ctx { customer?: Customer; site?: Site; moves: { name: string; unit: string; qty: number }[]; checks?: { total: number; bad: { code: string; label: string; status: string; note: string | null }[] } }
+interface Ctx { customer?: Customer; site?: Site; rates: FlatRate[]; st: CompanySettings | null; moves: { name: string; unit: string; qty: number }[]; checks?: { total: number; bad: { code: string; label: string; status: string; note: string | null }[] } }
 
 /** Daten für den Rapport sammeln (was die Person sehen darf) */
 async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
   const safe = <T,>(p: Promise<T[]>) => p.catch(() => [] as T[]);
-  const [cs, ss] = await Promise.all([
+  const [cs, ss, rates, sts] = await Promise.all([
     job.customer_id ? safe(backend.list<Customer>('customers', { eq: { id: job.customer_id } })) : Promise.resolve([]),
-    job.site_id ? safe(backend.list<Site>('sites', { eq: { id: job.site_id } })) : Promise.resolve([])
+    job.site_id ? safe(backend.list<Site>('sites', { eq: { id: job.site_id } })) : Promise.resolve([]),
+    // Pauschalen und Ansätze nur für «Rapport mit Rechnung» beim Kunden
+    job.billing === 'rechnung' && job.customer_id ? safe(backend.list<FlatRate>('flat_rates')) : Promise.resolve([]),
+    job.billing === 'rechnung' && job.customer_id ? safe(backend.list<CompanySettings>('company_settings')) : Promise.resolve([])
   ]);
   let moves: Ctx['moves'] = [];
   if (canUse(me, 'lager')) {
@@ -43,7 +47,7 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
       };
     }
   }
-  return { customer: cs[0], site: ss[0], moves, checks };
+  return { customer: cs[0], site: ss[0], rates: sortRates(rates), st: sts[0] ?? null, moves, checks };
 }
 
 /** Unterschrift klein und als JPEG (weisser Grund), damit der Rapport nur wenige KB gross wird */
@@ -87,7 +91,7 @@ const MAX_PHOTOS = 12;
 const MAX_PDF = isDemo ? 2.4e6 : 9.5e6;
 
 /** Rapport als PDF (A4) erstellen. jsPDF wird erst hier geladen. */
-async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string, logo: Logo | null, photos: Photo[] = []) {
+async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string, logo: Logo | null, photos: Photo[] = [], billText = 'Die Rechnung folgt separat.') {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const L = 18, W = 174, navy = [18, 41, 74] as const, blue = [37, 99, 235] as const;
@@ -138,7 +142,7 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
     ctx.moves.forEach((m) => { need(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(m.name, L, y); doc.text(`${qtyFmt(m.qty)} ${m.unit}`, L + W, y, { align: 'right' }); y += 5.5; });
   }
   head('Abrechnung');
-  text(job.billing === 'rechnung' ? 'Die Rechnung folgt separat.' : 'Ohne Rechnung (z. B. im Abonnement oder Garantie enthalten).');
+  text(job.billing === 'rechnung' ? billText : 'Ohne Rechnung (z. B. im Abonnement oder Garantie enthalten).');
 
   // Unterschrift
   y += 6; need(36);
@@ -183,7 +187,14 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   const [busy, setBusy] = useState<string | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [err, setErr] = useState<string | null>(null);
-  const reload = () => { void loadCtx(job, me).then(setCtx).catch(() => setCtx({ moves: [] })); };
+  // Abrechnung: Pauschalbetrag oder Stundensatz. Preise selbst eintragen dürfen Admins und Personen mit dem Recht dazu.
+  const [bill, setBill] = useState<BillState | null>(null);
+  const free = me.profile.role === 'admin' || !!me.profile.price_free;
+  const showBill = job.billing === 'rechnung' && !!job.customer_id;
+  const reload = () => {
+    void loadCtx(job, me).catch(() => ({ moves: [], rates: [], st: null }) as Ctx)
+      .then((c) => { setCtx(c); setBill((b) => b ?? startBill(c.rates, free, job.bill_mode, c.st?.bill_mode)); });
+  };
   useEffect(reload, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof Rep) => (e: { target: { value: string } }) => setR((o) => ({ ...o, [k]: e.target.value }));
 
@@ -204,7 +215,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
 
   /** Schliessen ohne Abschluss: mit Fotos, Unterschrift oder neuem Text erst nachfragen (ein Tipp neben den Dialog genügt sonst) */
   async function leave() {
-    const dirty = photos.length > 0 || !!r.sig || r.finding.trim() !== '' || r.work.trim() !== (job.report ?? '').trim();
+    const dirty = photos.length > 0 || !!r.sig || r.finding.trim() !== '' || r.work.trim() !== (job.report ?? '').trim() || !!bill?.items.length;
     if (dirty && !busy) {
       const what = photos.length ? `${photos.length === 1 ? 'Das Foto' : `Die ${photos.length} Fotos`} und die Eingaben gehen` : 'Die Eingaben gehen';
       if (!(await confirm(`Rapport schliessen, ohne abzuschliessen? ${what} verloren.`, 'Verwerfen'))) return;
@@ -216,6 +227,10 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
     setErr(null);
     if (!r.work.trim()) { setErr('Bitte kurz beschreiben, was gemacht wurde.'); return; }
     if (toMin(r.end) <= toMin(r.start)) { setErr('Das Ende muss nach dem Beginn liegen.'); return; }
+    // Abrechnung vor dem Hochladen prüfen, sonst bliebe bei einem Fehler ein Rapport ohne Abschluss liegen
+    const billErr = showBill && bill ? billError(bill, free) : null;
+    if (billErr) { setErr(billErr); return; }
+    const billText = showBill && bill ? billSummary(bill) : undefined;
     try {
       let path: string | null = null, fname: string | null = null;
       if (job.customer_id && ctx) {
@@ -223,13 +238,13 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
         const company = { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null };
         const tech = (crewOf(job).length ? crewOf(job) : [me.profile.id]).map(name).join(', ');
         const logo = await companyLogo();
-        let blob = await buildPdf(job, ctx, r, company, tech, logo, photos);
+        let blob = await buildPdf(job, ctx, r, company, tech, logo, photos, billText);
         // Zu gross für den Speicher: Fotos schrittweise kleiner rechnen
         for (const [max, q] of [[860, 0.62], [700, 0.55], [540, 0.5]] as const) {
           if (blob.size <= MAX_PDF || !photos.length) break;
           setBusy('Fotos werden verkleinert …');
           const small = await Promise.all(photos.map(async (p) => ({ ...p, ...(await imageForPdf(p.data, max, q)) })));
-          blob = await buildPdf(job, ctx, r, company, tech, logo, small);
+          blob = await buildPdf(job, ctx, r, company, tech, logo, small, billText);
         }
         if (blob.size > MAX_PDF) throw new Error('Der Rapport mit allen Fotos ist zu gross. Bitte ein paar Fotos entfernen.');
         const street = (ctx.site?.street ?? ctx.site?.name ?? job.title).replace(/[^\wäöüÄÖÜ -]+/g, '').trim().replace(/\s+/g, '-');
@@ -238,9 +253,10 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
         path = await backend.upload(blob, fname);
       }
       const rep = [r.work.trim(), r.finding.trim() && `Befund: ${r.finding.trim()}`].filter(Boolean).join('\n\n');
-      const res = await backend.rpc<{ document_id: string | null; invoice_number: string | null }>('complete_job', { j: job.id, rep, t_start: r.start, t_end: r.end, path, fname });
+      const res = await backend.rpc<{ document_id: string | null; invoice_number: string | null; price_open?: boolean }>('complete_job',
+        { j: job.id, rep, t_start: r.start, t_end: r.end, path, fname, bill: showBill && bill ? billPayload(bill, free) : null });
       const withPics = res.document_id && photos.length ? ` mit ${photos.length === 1 ? '1 Foto' : `${photos.length} Fotos`}` : '';
-      toast(`Erledigt. ${res.document_id ? `Rapport${withPics} beim Kunden unter «Dokumente» abgelegt.` : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt.` : ''}`);
+      toast(`Erledigt. ${res.document_id ? `Rapport${withPics} beim Kunden unter «Dokumente» abgelegt.` : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt${res.price_open ? ' (Preis noch offen, bitte in der Buchhaltung eintragen)' : ''}.` : ''}`);
       onDone();
     } catch (e) { setErr((e as Error).message); setBusy(null); }
   }
@@ -289,7 +305,11 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
           )}
           <div className="fl"><span className="flab">Unterschrift Kunde (optional)</span><SignaturePad onChange={(sig) => setR((o) => ({ ...o, sig }))} /></div>
           <div className="fl"><label htmlFor="rp-n">Name der unterschreibenden Person</label><input id="rp-n" value={r.signer} onChange={set('signer')} /></div>
-          <p className={'billnote ' + job.billing}>{job.billing === 'rechnung' ? 'Mit Rechnung: Nach dem Abschliessen entsteht ein Rechnungsentwurf mit Arbeitszeit und Material für die Buchhaltung.' : 'Ohne Rechnung: Es wird nur der Rapport abgelegt.'}</p>
+          {showBill && bill && (
+            <BillPicker value={bill} onChange={setBill} rates={ctx.rates} free={free} hourly={Number(ctx.st?.hourly_rate ?? 120)} travel={Number(ctx.st?.travel_fee ?? 0)}
+              mins={toMin(r.end) - toMin(r.start)} crew={Math.max(1, crewOf(job).length)} hasMaterial={ctx.moves.length > 0} />
+          )}
+          <p className={'billnote ' + job.billing}>{job.billing === 'rechnung' ? `Mit Rechnung: Nach dem Abschliessen entsteht ein Rechnungsentwurf ${bill?.mode === 'pauschal' ? 'mit den gewählten Pauschalen' : 'mit Arbeitszeit und Material'} für die Buchhaltung.` : 'Ohne Rechnung: Es wird nur der Rapport abgelegt.'}</p>
           {!job.customer_id && <p className="warn">Dieser Auftrag hat keinen Kunden. Der Rapport wird nur am Auftrag gespeichert (ohne PDF und Fotos).</p>}
           <ErrorBox msg={err} />
         </div>

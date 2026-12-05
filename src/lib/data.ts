@@ -5,7 +5,7 @@ export type Table =
   | 'channels' | 'channel_members' | 'messages' | 'invoices' | 'company_settings' | 'customer_documents' | 'service_logs'
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
-  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts';
+  | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -30,6 +30,8 @@ export interface Job extends Row {
   assignee_id: string | null; date: string; start_time: string; end_time: string;
   status: JobStatus; notes: string | null; report: string | null;
   billing: 'rechnung' | 'ohne'; done_at: string | null;
+  /** Abrechnung nach dem Einsatz (0010_pauschalen.sql), leer = Standard der Firma */
+  bill_mode?: BillMode | null;
   /** weitere Mitarbeitende neben der verantwortlichen Person (assignee_id) */
   team_ids: string[];
 }
@@ -78,7 +80,22 @@ export interface ShiftType extends Row { name: string; code: string; start_time:
 export interface Shift extends Row { profile_id: string; type_id: string | null; date: string; start_time: string; end_time: string; label: string | null; note: string | null; breaks: ShiftBreak[]; created_by: string | null }
 /** Eigene Reihenfolge der Mitarbeitenden im Plan (0005_karte_takt.sql), pro Person */
 export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
-export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null }
+export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode }
+
+/** Abrechnung nach dem Einsatz: Pauschalbetrag oder Stundensatz mit Anfahrt (0010_pauschalen.sql) */
+export type BillMode = 'pauschal' | 'stunden';
+export const BILL_MODES: [BillMode, string][] = [['pauschal', 'Pauschalbetrag'], ['stunden', 'Stundensatz']];
+/** Pauschale der Firma: interner Name, Text auf der Rechnung (leer = Name ohne Klammern), Preis (leer = beim Abschluss eintragen) */
+export interface FlatRate extends Row { name: string; label: string | null; price: number | null; sort: number }
+/** Text für den Kunden wie flat_label in 0010_pauschalen.sql: «Wespennest (klein)» → «Wespennest» */
+export function flatLabel(name: string, label?: string | null): string {
+  const own = (label ?? '').trim();
+  if (own) return own;
+  const bare = name.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  return bare || name.trim();
+}
+/** Reihenfolge der Pauschalen: wie vom Admin sortiert, sonst nach Erfassung */
+export const sortRates = (list: FlatRate[]) => [...list].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
 
 // Artikel im Monitoringplan: Grundbestand jeder Firma (wie in 0007). Gilt, solange die Liste der Firma noch lädt.
 export const ARTICLES: ArticleLook[] = [

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBox, Modal } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { backend } from '../../lib/backend';
-import { onJob, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
+import { BILL_MODES, onJob, type BillMode, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
 import type { Employee } from '../../lib/types';
 import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
@@ -34,6 +34,8 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const [siteSel, setSiteSel] = useState(initial?.site_id ?? '');
   const [newS, setNewS] = useState<SiteDraft>(blankSite());
   const [billing, setBilling] = useState<'' | 'rechnung' | 'ohne'>(initial?.billing ?? '');
+  // Abrechnung: leer = Standard der Firma (Pauschalbetrag oder Stundensatz), beim Abschliessen umschaltbar
+  const [mode, setMode] = useState<'' | BillMode>(initial?.bill_mode ?? '');
   // Weitere Mitarbeitende (z. B. Arbeiten zu zweit)
   const [team, setTeam] = useState<string[]>(initial?.team_ids ?? []);
   const [force, setForce] = useState(false);
@@ -47,6 +49,7 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((o) => ({ ...o, [k]: e.target.value }));
   const defBilling = settings.rows?.[0]?.report_invoice === false ? 'ohne' : 'rechnung';
   const bill = billing || defBilling;
+  const billMode: BillMode = mode || settings.rows?.[0]?.bill_mode || 'pauschal';
 
   // Treffer beim Suchen (Name, Ort, Ansprechperson)
   const matches = useMemo(() => {
@@ -128,7 +131,7 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
       }
       if (newC || siteSel === OWN || siteSel === NEW) onData();
       // 3. Auftrag
-      const row = { ...clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: crew[0] ?? null, billing: bill }), team_ids: crew.slice(1) };
+      const row = { ...clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: crew[0] ?? null, billing: bill }), bill_mode: bill === 'rechnung' ? mode || null : null, team_ids: crew.slice(1) };
       if (initial) { await backend.update('jobs', initial.id, row); onSaved({ ...initial, ...row } as Job, note); }
       else onSaved(await backend.insert<Job>('jobs', row), note);
     } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -228,6 +231,14 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
           </div>
           <span className="muted small">{bill === 'rechnung' ? 'Nach «Erledigt» entsteht automatisch ein Rechnungsentwurf in der Buchhaltung.' : 'Nur der Rapport wird beim Kunden abgelegt (z. B. Abo, Garantie).'}{!billing && !initial ? ' Standard aus den Firmeneinstellungen.' : ''}</span>
         </div>
+        {bill === 'rechnung' && (
+          <div className="fl"><span className="flab" id="j-bm">Abrechnung</span>
+            <div className="seg" role="radiogroup" aria-labelledby="j-bm">
+              {BILL_MODES.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={billMode === k} className={billMode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}
+            </div>
+            <span className="muted small">{billMode === 'pauschal' ? 'Beim Abschliessen wird die passende Pauschale mit einem Klick übernommen.' : 'Arbeitszeit mal Stundenansatz, dazu Anfahrt und Material.'} Beim Abschliessen umschaltbar.{!mode ? ' Standard aus den Firmeneinstellungen.' : ''}</span>
+          </div>
+        )}
 
         <div className="fl"><label htmlFor="j-n">Bemerkung für den Einsatz</label><textarea id="j-n" rows={3} value={f.notes} onChange={set('notes')} placeholder="Zugang, Material, Besonderes" /></div>
         <ErrorBox msg={err} />

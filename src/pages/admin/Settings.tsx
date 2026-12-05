@@ -4,22 +4,24 @@ import { AppShell } from '../../components/AppShell';
 import { FileButton } from '../../components/kit';
 import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings } from '../../lib/data';
+import { BILL_MODES, type BillMode, type CompanySettings } from '../../lib/data';
 import { prepareLogo } from '../../lib/files';
 import { loadLogo, logoDpi } from '../../lib/logo';
 import { useRows } from '../../lib/hooks';
+import { FlatRatesCard } from './FlatRates';
 
 const num = (s: string) => Number(String(s).replace(',', '.'));
 /** Schweizer MWST-Sätze ab 2024 */
 const VAT_PRESETS: [number, string][] = [[8.1, 'Normalsatz'], [2.6, 'reduziert'], [3.8, 'Beherbergung'], [0, 'nicht pflichtig']];
 
-/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, Arbeitszeit */
+/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Pauschalen, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, Arbeitszeit */
 export default function Settings() {
   const me = useMe();
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
   const cur = rows?.[0];
   const [f, setF] = useState<Record<string, string> | null>(null);
   const [inv, setInv] = useState(true);
+  const [mode, setMode] = useState<BillMode>('pauschal');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const filled = useRef(false);
@@ -29,6 +31,7 @@ export default function Settings() {
     filled.current = true;
     const c = rows[0];
     setInv(c?.report_invoice ?? true);
+    setMode(c?.bill_mode ?? 'pauschal');
     setF({
       hourly_rate: String(c?.hourly_rate ?? 120), travel_fee: String(c?.travel_fee ?? 0), vat_rate: String(c?.vat_rate ?? 8.1), payment_days: String(c?.payment_days ?? 30),
       weekly_hours: String(c?.weekly_hours ?? 42), iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', invoice_text: c?.invoice_text ?? ''
@@ -45,7 +48,7 @@ export default function Settings() {
     if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return; }
     setBusy(true);
     try {
-      const row = { ...Object.fromEntries(nums), report_invoice: inv, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
+      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
       if (cur) await backend.update('company_settings', cur.id, row); else await backend.insert('company_settings', row);
       toast('Einstellungen gespeichert.'); void reload();
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
@@ -61,14 +64,21 @@ export default function Settings() {
             <h2>Rapport und Rechnung nach dem Einsatz</h2>
             <p className="muted">Wenn ein Einsatz erledigt ist, legt Trick2 den Rapport als PDF beim Kunden unter «Dokumente» ab (mit Strasse und Datum). Hier bestimmen Sie, ob dazu automatisch ein Rechnungsentwurf entsteht.</p>
             <div className="setrow">
-              <span><b>Standard: Rapport mit Rechnung</b><span className="muted small">{inv ? 'Neue Aufträge erzeugen nach «Erledigt» einen Rechnungsentwurf mit Arbeitszeit, Anfahrt und Material.' : 'Neue Aufträge legen nur den Rapport ab, ohne Rechnung.'} Pro Auftrag änderbar.</span></span>
+              <span><b>Standard: Rapport mit Rechnung</b><span className="muted small">{inv ? `Neue Aufträge erzeugen nach «Erledigt» einen Rechnungsentwurf ${mode === 'pauschal' ? 'mit der gewählten Pauschale' : 'mit Arbeitszeit, Anfahrt und Material'}.` : 'Neue Aufträge legen nur den Rapport ab, ohne Rechnung.'} Pro Auftrag änderbar.</span></span>
               <Toggle on={inv} onChange={setInv} label="Standard: Rapport mit Rechnung" />
+            </div>
+            <div className="fl"><span className="flab" id="s-bm">Standard-Abrechnung nach dem Einsatz</span>
+              <div className="seg" role="radiogroup" aria-labelledby="s-bm">
+                {BILL_MODES.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={mode === k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{k === 'stunden' ? 'Stundensatz und Anfahrt' : l}</button>)}
+              </div>
+              <span className="muted small">{mode === 'pauschal' ? 'Beim Abschliessen übernehmen die Mitarbeitenden mit einem Klick eine Pauschale aus der Liste unten.' : 'Die Rechnung rechnet Arbeitszeit mal Stundenansatz, dazu Anfahrt und Material.'} Pro Auftrag und beim Abschliessen jederzeit umschaltbar.</span>
             </div>
             <div className="row2">
               <div className="fl"><label htmlFor="s-h">Stundenansatz (Fr.)</label><input id="s-h" inputMode="decimal" value={f.hourly_rate} onChange={set('hourly_rate')} /></div>
               <div className="fl"><label htmlFor="s-t">Anfahrtspauschale (Fr.)</label><input id="s-t" inputMode="decimal" value={f.travel_fee} onChange={set('travel_fee')} /><span className="muted small">0 = keine</span></div>
             </div>
           </section>
+          <FlatRatesCard />
           <section className="card" aria-label="Mehrwertsteuer">
             <h2>Mehrwertsteuer</h2>
             <p className="muted small">Gilt für neue Rechnungen und Offerten und für Rechnungen aus Rapporten. Auf jedem Beleg einzeln änderbar.</p>

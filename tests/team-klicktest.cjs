@@ -8,7 +8,7 @@ const srv = http.createServer((q, s) => { let f = path.join(root, decodeURICompo
 const URL = 'http://localhost:4986/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-const KEY = 'trick2-demo-v11';
+const KEY = 'trick2-demo-v12';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -143,6 +143,7 @@ const center = (loc) => loc.evaluate((e) => e.scrollIntoView({ block: 'center', 
   await my.getByRole('button', { name: 'Erledigt' }).click();
   await t.waitForSelector('#rp-w');
   await t.fill('#rp-w', 'Fallen gestellt, zu dritt.');
+  { const sw = t.getByRole('radio', { name: 'Stundensatz' }); if (await sw.count()) await sw.click(); } // Abrechnung nach Aufwand (Standard ist Pauschalbetrag)
   await t.getByRole('button', { name: 'Abschliessen und Rapport ablegen' }).click();
   await t.waitForSelector('.modal', { state: 'detached', timeout: 15000 }); await t.waitForTimeout(300);
   data = await store(t);

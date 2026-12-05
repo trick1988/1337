@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Customer, Invoice, InvoiceLine, Job, Site, StockItem } from '../../lib/data';
+import { flatLabel, sortRates, type CompanySettings, type Customer, type FlatRate, type Invoice, type InvoiceLine, type Job, type Site, type StockItem } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
@@ -135,6 +135,8 @@ function Editor({ edit }: ModProps) {
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const settingsQ = useRows<CompanySettings>('company_settings');
   const stock = useRows<StockItem>('stock_items', { order: ['name', 'asc'] }, canUse(me, 'lager'));
+  const ratesQ = useRows<FlatRate>('flat_rates');
+  const rates = useMemo(() => sortRates(ratesQ.rows ?? []), [ratesQ.rows]);
   const { people, name: personName } = usePeople();
   const st = settingsQ.rows?.[0] ?? null;
   const [f, setF] = useState<Invoice | null>(null);
@@ -244,6 +246,11 @@ function Editor({ edit }: ModProps) {
       return buildInvoicePdf({ inv: doc, customer, site: where, company: { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, settings: st, reminder, logo: await loadLogo(st?.logo_path) });
     }, `${reminder ? 'Zahlungserinnerung' : label}-${doc.number}.pdf`).catch((x) => toast((x as Error).message, true));
   }
+  /** Pauschale als Position: der Kunde sieht den Text ohne Klammern, ohne Preis bleibt er zum Eintragen leer (0) */
+  function addFlat(rateId: string) {
+    const r = rates.find((x) => x.id === rateId);
+    if (r) set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: flatLabel(r.name, r.label), qty: 1, unit: 'Pauschal', price: Number(r.price ?? 0) }]);
+  }
   function addMaterial(itemId: string) {
     const it = stock.rows?.find((s) => s.id === itemId);
     if (it) set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: it.name, qty: 1, unit: it.unit, price: Number(it.sale_price ?? it.price ?? 0) }]);
@@ -309,6 +316,7 @@ function Editor({ edit }: ModProps) {
             <button className="btn sm" onClick={() => set('lines', [...inv.lines, blankLine()])}><Icon name="plus" size={16} />Position</button>
             <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Arbeitszeit', qty: 1, unit: 'Std.', price: Number(st?.hourly_rate ?? 120) }])}>+ Arbeitszeit</button>
             {Number(st?.travel_fee) > 0 && <button className="btn sm" onClick={() => set('lines', [...inv.lines.filter((l) => l.text.trim()), { text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st!.travel_fee) }])}>+ Anfahrt</button>}
+            {rates.length > 0 && <select aria-label="Pauschale einfügen" value="" onChange={(e) => addFlat(e.target.value)} className="sm"><option value="">+ Pauschale</option>{rates.map((r) => <option key={r.id} value={r.id}>{r.name}{r.price != null ? ` (${chf(Number(r.price))})` : ' (Preis eintragen)'}</option>)}</select>}
             {stock.rows && stock.rows.length > 0 && <select aria-label="Material aus dem Lager" value="" onChange={(e) => addMaterial(e.target.value)} className="sm"><option value="">+ Material aus dem Lager</option>{stock.rows.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sale_price != null ? ` (${chf(Number(s.sale_price))})` : ''}</option>)}</select>}
           </div>
         )}
