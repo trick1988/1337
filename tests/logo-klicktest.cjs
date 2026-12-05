@@ -13,6 +13,18 @@ const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  '
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const toast = async (p, want) => { await p.locator('.toast.on', { hasText: want }).waitFor({ timeout: 8000 }).catch(() => undefined); return p.locator('.toast').innerText(); };
+const zlib = require('zlib');
+/** Textzeilen des PDFs mit Position in mm von oben (aus «x y Td (Text) Tj») */
+const texts = (buf) => {
+  const out = [];
+  for (const m of buf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)endstream/g)) {
+    let t; try { t = zlib.inflateSync(Buffer.from(m[1], 'latin1'), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('latin1'); } catch { continue; }
+    for (const x of t.matchAll(/([\d.]+) ([\d.]+) Td\s*\(((?:[^()\\]|\\.)*)\) Tj/g)) out.push({ x: x[1] * 25.4 / 72, y: (841.89 - x[2]) * 25.4 / 72, s: x[3] });
+  }
+  return out;
+};
+/** Unterkante des Logos in mm von oben (aus «w 0 0 h x y cm /I.. Do») */
+const logoBottom = (buf) => { for (const m of buf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)endstream/g)) { let t; try { t = zlib.inflateSync(Buffer.from(m[1], 'latin1'), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('latin1'); } catch { continue; } const c = t.match(/[\d.]+ 0 0 [\d.]+ [\d.-]+ ([\d.-]+) cm\s*\/I\d+ Do/); if (c) return (841.89 - c[1]) * 25.4 / 72; } return null; };
 const hasImage = (buf) => !!buf && buf.toString('latin1').includes('/Subtype /Image');
 const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v11')));
 /** Demo-Daten in ein anderes Gerät übernehmen, ohne die Anmeldung */
@@ -72,6 +84,15 @@ async function uploadLogo(p, file) {
   // Rechnung und Offerte mit Logo
   const rPdf = await invoicePdf(p, ctx, 'rechnung');
   ok(hasImage(rPdf) && rPdf.length < 200000, 'Rechnungs-PDF mit Logo (' + (rPdf ? rPdf.length : 0) + ' Bytes)');
+  // Absender auf Höhe der Kundenadresse: Firmenname auf der Linie des Kundennamens, Kontaktzeilen auf denselben Linien
+  const rInv = (await db(p)).data.invoices.find((i) => i.kind === 'rechnung');
+  const rCust = (await db(p)).data.customers.find((c) => c.id === rInv.customer_id);
+  const tx = texts(rPdf), coName = tx.find((t) => t.s.startsWith('Muster Sch')), cuName = tx.find((t) => t.s === rCust.name);
+  const left = tx.filter((t) => t.x < 100 && coName && t.y > coName.y + 1 && t.y < coName.y + 20), right = tx.filter((t) => t.x > 100 && cuName && t.y > cuName.y + 1 && t.y < cuName.y + 20);
+  ok(!!coName && !!cuName && Math.abs(coName.y - cuName.y) < 0.2 && Math.abs(coName.y - 46) < 0.2, `Rechnung: Firmenname auf gleicher Höhe wie der Kundenname (${coName ? coName.y.toFixed(1) : '–'} / ${cuName ? cuName.y.toFixed(1) : '–'} mm)`);
+  ok(left.length >= 2 && left.every((t, k) => right[k] && Math.abs(t.y - right[k].y) < 0.2), 'Rechnung: Adresszeilen links und rechts auf denselben Linien');
+  const lb = logoBottom(rPdf);
+  ok(lb != null && coName && coName.y - 4.6 - lb >= 5, `Rechnung: genug Abstand zwischen Logo und Firmenname (${lb != null && coName ? (coName.y - 4.6 - lb).toFixed(1) : '–'} mm)`);
   const oPdf = await invoicePdf(p, ctx, 'offerte');
   ok(hasImage(oPdf), 'Offerten-PDF mit Logo');
 
@@ -143,6 +164,8 @@ async function uploadLogo(p, file) {
   const lPdf = await grabPdf(ctx, () => p.getByRole('button', { name: 'PDF', exact: true }).click());
   if (lPdf) fs.writeFileSync(S + 'logo-rand-lohn.pdf', lPdf);
   ok(ratio(lPdf) > 3, 'Lohnabrechnung mit zugeschnittenem Logo');
+  const ltx = lPdf ? texts(lPdf) : [], lCo = ltx.find((t) => t.s.startsWith('Muster Sch')), lPe = ltx.find((t) => t.s === 'Sandra Meier' && t.x > 100);
+  ok(!!lCo && !!lPe && Math.abs(lCo.y - lPe.y) < 0.2, 'Lohnabrechnung: Firmenname auf gleicher Höhe wie der Name der Mitarbeiterin');
   const store3 = await copyStore(p);
   const m3 = await b.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce', locale: 'de-CH' });
   const mp3 = await m3.newPage(); watch(mp3);

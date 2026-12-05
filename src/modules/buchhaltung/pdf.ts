@@ -26,7 +26,7 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const L = 20, R = 190;
   const ca = splitAddress(o.company.address);
 
-  // Absender: Logo gross oben links, Firmenname und Kontakt darunter
+  // Absender: Logo oben links, Firmenname und Kontakt auf Höhe der Empfängeradresse
   const contact = [o.company.address, [st?.phone, st?.email].filter(Boolean).join(' · '), st?.website].filter(Boolean) as string[];
   letterhead(doc, L, o.company, contact, o.logo);
 

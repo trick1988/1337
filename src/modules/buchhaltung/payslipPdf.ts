@@ -28,7 +28,7 @@ export async function buildPayslipPdf(o: PayslipPdfInput): Promise<Blob> {
   const M = ym(slip.month);
   const L = 20, R = 190;
 
-  // Absender: Logo gross oben links, Firmenname und Kontakt darunter
+  // Absender: Logo oben links, Firmenname und Kontakt auf Höhe der Empfängeradresse
   const contact = [o.company.address, [cs?.phone, cs?.email].filter(Boolean).join(' · '), cs?.website].filter(Boolean) as string[];
   letterhead(doc, L, o.company, contact, o.logo);
 
