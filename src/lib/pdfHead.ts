@@ -1,7 +1,7 @@
 // Briefkopf für Rechnung, Offerte, Zahlungserinnerung und Lohnabrechnung (A4, mm):
-// Firmenlogo gross oben links, darunter Firmenname und Kontakt, rechts das Adressfenster.
+// Firmenlogo oben links in Einheitsgrösse, darunter Firmenname und Kontakt, rechts das Adressfenster.
 import type { jsPDF as JsPDF } from 'jspdf';
-import { fitLogo, type Logo } from './logo';
+import { drawLogo, type Logo } from './logo';
 
 const NAVY: [number, number, number] = [18, 41, 74], BLUE: [number, number, number] = [37, 99, 235], MUTED: [number, number, number] = [90, 105, 125];
 /** Linke Spalte bis kurz vor das Adressfenster (x = 118 mm) */
@@ -12,9 +12,8 @@ export const ADDRESS_Y = 46;
 export function letterhead(doc: JsPDF, L: number, company: { name: string }, contact: string[], logo?: Logo | null) {
   let y = 22;
   if (logo) {
-    // Logo bis 80 × 28 mm (weisser Rand ist schon weggeschnitten), Firmenname rückt darunter
-    const s = fitLogo(logo, 80, 28);
-    doc.addImage(logo.data, logo.fmt, L, 12, s.w, s.h);
+    // Logo in Einheitsgrösse (höchstens 62 × 24 mm, weisser Rand ist schon weggeschnitten), Firmenname rückt darunter
+    const s = drawLogo(doc, logo, L, 12);
     y = 12 + s.h + 8;
   }
   doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold');

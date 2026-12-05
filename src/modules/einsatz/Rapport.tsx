@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMe } from '../../auth/AuthContext';
-import { addr } from '../../components/kit';
+import { Icon } from '../../components/Icon';
+import { addr, FileButton } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
-import { backend } from '../../lib/backend';
+import { backend, isDemo } from '../../lib/backend';
 import { articleFallback, crewOf, type Customer, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
+import { imageForPdf, reportPhoto } from '../../lib/files';
 import { dateCH } from '../../lib/format';
-import { companyLogo, fitLogo, type Logo } from '../../lib/logo';
+import { companyLogo, drawLogo, type Logo } from '../../lib/logo';
 import { usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
@@ -78,9 +80,14 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void
 }
 
 interface Rep { work: string; finding: string; start: string; end: string; signer: string; sig: string | null }
+/** Foto im Rapport: JPEG als Data-URL, Grösse in Pixeln, Beschriftung frei */
+interface Photo { id: string; data: string; w: number; h: number; caption: string }
+const MAX_PHOTOS = 12;
+/** Grösster Rapport, den der Speicher annimmt (Server 10 MB, Demo 2.5 MB), mit etwas Reserve */
+const MAX_PDF = isDemo ? 2.4e6 : 9.5e6;
 
 /** Rapport als PDF (A4) erstellen. jsPDF wird erst hier geladen. */
-async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string, logo: Logo | null) {
+async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; address: string | null }, tech: string, logo: Logo | null, photos: Photo[] = []) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const L = 18, W = 174, navy = [18, 41, 74] as const, blue = [37, 99, 235] as const;
@@ -93,8 +100,8 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
   };
   const head = (t: string) => { y += 4; need(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(blue[0], blue[1], blue[2]); doc.text(t.toUpperCase(), L, y); y += 6; };
 
-  // Firmenlogo gross oben links (höchstens 80 × 28 mm, weisser Rand weggeschnitten), der Kopf rückt darunter
-  if (logo) { const s = fitLogo(logo, 80, 28); doc.addImage(logo.data, logo.fmt, L, 12, s.w, s.h); y = 12 + s.h + 8; }
+  // Firmenlogo oben links in Einheitsgrösse wie auf Rechnung und Offerte (höchstens 62 × 24 mm), der Kopf rückt darunter
+  if (logo) { const s = drawLogo(doc, logo, L, 12); y = 12 + s.h + 8; }
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(company.name, L, y);
   doc.setFontSize(18); doc.text('Arbeitsrapport', L + W, y, { align: 'right' });
@@ -139,6 +146,28 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
   y += 24; doc.setDrawColor(150, 160, 175); doc.setLineWidth(0.3); doc.line(L, y, L + 80, y);
   y += 4.5; doc.setFontSize(8.5); doc.setTextColor(90, 105, 125); doc.text(`Unterschrift Kunde${r.signer ? ': ' + r.signer : ''}`, L, y);
   doc.text(`Erstellt am ${new Date().toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })}`, L + W, y, { align: 'right' });
+
+  // Fotos: zwei pro Zeile, Beschriftung darunter, Seitenumbruch zwischen den Zeilen
+  if (photos.length) {
+    y += 8; head(`Fotos (${photos.length})`);
+    const gap = 6, cw = (W - gap) / 2, maxH = 66;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    for (let i = 0; i < photos.length; i += 2) {
+      const row = photos.slice(i, i + 2);
+      const dims = row.map((p) => { const k = Math.min(cw / p.w, maxH / p.h); return { w: p.w * k, h: p.h * k }; });
+      const caps = row.map((p, j) => (doc.splitTextToSize(p.caption.trim() ? `${i + j + 1}. ${p.caption.trim()}` : `Foto ${i + j + 1}`, cw) as string[]).slice(0, 2));
+      const imgH = Math.max(...dims.map((d) => d.h)), rowH = imgH + 3 + Math.max(...caps.map((c) => c.length)) * 4 + 5;
+      need(rowH);
+      row.forEach((p, j) => {
+        const x = L + j * (cw + gap), d = dims[j], ix = x + (cw - d.w) / 2;
+        doc.addImage(p.data, 'JPEG', ix, y, d.w, d.h);
+        doc.setDrawColor(214, 222, 232); doc.setLineWidth(0.2); doc.rect(ix, y, d.w, d.h);
+        doc.setTextColor(navy[0], navy[1], navy[2]);
+        caps[j].forEach((l, k) => doc.text(l, x, y + imgH + 4.5 + k * 4));
+      });
+      y += rowH;
+    }
+  }
   return doc.output('blob');
 }
 
@@ -148,12 +177,29 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   const { name } = usePeople();
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [r, setR] = useState<Rep>({ work: job.report ?? '', finding: '', start: job.start_time, end: job.end_time, signer: job.contact_name ?? '', sig: null });
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [adding, setAdding] = useState<string | null>(null);
   const [book, setBook] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const reload = () => { void loadCtx(job, me).then(setCtx).catch(() => setCtx({ moves: [] })); };
   useEffect(reload, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof Rep) => (e: { target: { value: string } }) => setR((o) => ({ ...o, [k]: e.target.value }));
+
+  /** Fotos verkleinern (höchstens 1024 Pixel) und anhängen, höchstens 12 pro Rapport */
+  async function addPhotos(files: File[]) {
+    const room = MAX_PHOTOS - photos.length, list = files.slice(0, Math.max(0, room));
+    setErr(files.length > list.length ? `Höchstens ${MAX_PHOTOS} Fotos pro Rapport. ${files.length - list.length} ${files.length - list.length === 1 ? 'Foto wurde' : 'Fotos wurden'} nicht übernommen.` : null);
+    for (let i = 0; i < list.length; i++) {
+      setAdding(list.length > 1 ? `Foto ${i + 1} von ${list.length} wird vorbereitet …` : 'Foto wird vorbereitet …');
+      try {
+        const p = await reportPhoto(list[i]);
+        setPhotos((o) => (o.length >= MAX_PHOTOS ? o : [...o, { id: Math.random().toString(36).slice(2), ...p, caption: '' }]));
+      } catch (e) { setErr((e as Error).message); }
+    }
+    setAdding(null);
+  }
+  const setCaption = (id: string, caption: string) => setPhotos((o) => o.map((p) => (p.id === id ? { ...p, caption } : p)));
 
   async function submit() {
     setErr(null);
@@ -163,7 +209,18 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
       let path: string | null = null, fname: string | null = null;
       if (job.customer_id && ctx) {
         setBusy('Rapport wird erstellt …');
-        const blob = await buildPdf(job, ctx, r, { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null }, (crewOf(job).length ? crewOf(job) : [me.profile.id]).map(name).join(', '), await companyLogo());
+        const company = { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null };
+        const tech = (crewOf(job).length ? crewOf(job) : [me.profile.id]).map(name).join(', ');
+        const logo = await companyLogo();
+        let blob = await buildPdf(job, ctx, r, company, tech, logo, photos);
+        // Zu gross für den Speicher: Fotos schrittweise kleiner rechnen
+        for (const [max, q] of [[860, 0.62], [700, 0.55], [540, 0.5]] as const) {
+          if (blob.size <= MAX_PDF || !photos.length) break;
+          setBusy('Fotos werden verkleinert …');
+          const small = await Promise.all(photos.map(async (p) => ({ ...p, ...(await imageForPdf(p.data, max, q)) })));
+          blob = await buildPdf(job, ctx, r, company, tech, logo, small);
+        }
+        if (blob.size > MAX_PDF) throw new Error('Der Rapport mit allen Fotos ist zu gross. Bitte ein paar Fotos entfernen.');
         const street = (ctx.site?.street ?? ctx.site?.name ?? job.title).replace(/[^\wäöüÄÖÜ -]+/g, '').trim().replace(/\s+/g, '-');
         fname = `Rapport-${job.date}-${street}.pdf`;
         setBusy('Wird beim Kunden abgelegt …');
@@ -171,14 +228,15 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
       }
       const rep = [r.work.trim(), r.finding.trim() && `Befund: ${r.finding.trim()}`].filter(Boolean).join('\n\n');
       const res = await backend.rpc<{ document_id: string | null; invoice_number: string | null }>('complete_job', { j: job.id, rep, t_start: r.start, t_end: r.end, path, fname });
-      toast(`Erledigt. ${res.document_id ? 'Rapport beim Kunden unter «Dokumente» abgelegt.' : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt.` : ''}`);
+      const withPics = res.document_id && photos.length ? ` mit ${photos.length === 1 ? '1 Foto' : `${photos.length} Fotos`}` : '';
+      toast(`Erledigt. ${res.document_id ? `Rapport${withPics} beim Kunden unter «Dokumente» abgelegt.` : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt.` : ''}`);
       onDone();
     } catch (e) { setErr((e as Error).message); setBusy(null); }
   }
 
   return (
     <Modal title={`Rapport: ${job.title}`} onClose={onClose} wide
-      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx}>{busy ?? 'Abschliessen und Rapport ablegen'}</button></>}>
+      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx || !!adding}>{busy ?? 'Abschliessen und Rapport ablegen'}</button></>}>
       {!ctx ? <Spinner /> : (
         <div className="form">
           <p className="muted small">{[ctx.customer?.name, addr(ctx.site)].filter(Boolean).join(' · ') || 'Ohne Kunde'} · {dateCH(job.date)}</p>
@@ -188,6 +246,29 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
           </div>
           <div className="fl"><label htmlFor="rp-w">Ausgeführte Arbeiten *</label><textarea id="rp-w" rows={4} value={r.work} onChange={set('work')} placeholder="z. B. 12 Köderboxen kontrolliert, 3 Köder ersetzt, Eingänge abgedichtet" /></div>
           <div className="fl"><label htmlFor="rp-f">Befund und Empfehlung</label><textarea id="rp-f" rows={2} value={r.finding} onChange={set('finding')} placeholder="z. B. Frassspuren im Lager, Tür schliesst nicht dicht" /></div>
+          {job.customer_id && (
+            <div className="fl rpics" role="group" aria-label="Fotos zum Rapport">
+              <span className="flab">Fotos (optional){photos.length ? ` · ${photos.length} von ${MAX_PHOTOS}` : ''}</span>
+              {!!photos.length && (
+                <ul className="rpgrid">
+                  {photos.map((p, i) => (
+                    <li key={p.id} className="rpic">
+                      <img src={p.data} alt={`Foto ${i + 1}`} />
+                      <button type="button" className="rpdel" aria-label={`Foto ${i + 1} entfernen`} onClick={() => setPhotos((o) => o.filter((x) => x.id !== p.id))}>×</button>
+                      <input aria-label={`Beschriftung Foto ${i + 1}`} value={p.caption} maxLength={120} placeholder="Beschriftung (optional)" onChange={(e) => setCaption(p.id, e.target.value)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {photos.length < MAX_PHOTOS && (
+                <div className="row wrap">
+                  <FileButton className="btn sm" accept="image/*" capture="environment" onFiles={(f) => void addPhotos(f)} disabled={!!adding || !!busy}><Icon name="camera" size={16} />Foto aufnehmen</FileButton>
+                  <FileButton className="btn sm" accept="image/*" multiple onFiles={(f) => void addPhotos(f)} disabled={!!adding || !!busy}>Bilder wählen</FileButton>
+                </div>
+              )}
+              <span className="muted small">{adding ?? `Die Fotos kommen mit Beschriftung in den Rapport (PDF), höchstens ${MAX_PHOTOS}.`}</span>
+            </div>
+          )}
           {ctx.checks && <p className="note small">Monitoring: {ctx.checks.total} Fallen im Plan, {ctx.checks.bad.length ? `${ctx.checks.bad.length} mit Befund (${ctx.checks.bad.map((b) => b.code).join(', ')})` : 'keine Befunde'}. Kommt automatisch in den Rapport.</p>}
           {canUse(me, 'lager') && (
             <div className="fl"><span className="flab">Material</span>
@@ -198,7 +279,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
           <div className="fl"><span className="flab">Unterschrift Kunde (optional)</span><SignaturePad onChange={(sig) => setR((o) => ({ ...o, sig }))} /></div>
           <div className="fl"><label htmlFor="rp-n">Name der unterschreibenden Person</label><input id="rp-n" value={r.signer} onChange={set('signer')} /></div>
           <p className={'billnote ' + job.billing}>{job.billing === 'rechnung' ? 'Mit Rechnung: Nach dem Abschliessen entsteht ein Rechnungsentwurf mit Arbeitszeit und Material für die Buchhaltung.' : 'Ohne Rechnung: Es wird nur der Rapport abgelegt.'}</p>
-          {!job.customer_id && <p className="warn">Dieser Auftrag hat keinen Kunden. Der Rapport wird nur am Auftrag gespeichert.</p>}
+          {!job.customer_id && <p className="warn">Dieser Auftrag hat keinen Kunden. Der Rapport wird nur am Auftrag gespeichert (ohne PDF und Fotos).</p>}
           <ErrorBox msg={err} />
         </div>
       )}

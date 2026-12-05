@@ -55,6 +55,15 @@ export function preparePhoto(file: File): Promise<PreparedImage> {
   return fromImage(file, 1600, 0.8);
 }
 
+/** Foto für den Rapport: höchstens 1024 Pixel (im PDF über 300 dpi), JPEG, als Data-URL fürs PDF (ein Handyfoto etwa 80–200 KB) */
+export async function reportPhoto(file: File): Promise<{ data: string; w: number; h: number }> {
+  if (!isImage(file)) throw new Error(`«${file.name}» ist kein Bild.`);
+  if (file.size > 40e6) throw new Error(`«${file.name}» ist grösser als 40 MB.`);
+  const p = await fromImage(file, 1024, 0.72);
+  const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Foto konnte nicht gelesen werden.')); r.readAsDataURL(p.blob); });
+  return { data, w: p.width, h: p.height };
+}
+
 /** Bild (auch SVG) als JPEG-Data-URL für PDFs, höchstens max Pixel. Liefert auch die Grösse. */
 export async function imageForPdf(src: string, max: number, quality = 0.82): Promise<{ data: string; w: number; h: number }> {
   // Über einen Blob laden: so bleibt die Zeichenfläche auch bei Dateien vom Server lesbar
@@ -73,23 +82,35 @@ export async function imageForPdf(src: string, max: number, quality = 0.82): Pro
   } finally { URL.revokeObjectURL(url); }
 }
 
-/** Firmenlogo: PNG (Transparenz bleibt), höchstens 900 × 360 Pixel. SVG wird scharf in diese Grösse gerechnet. */
+/**
+ * Firmenlogo: PNG (Transparenz bleibt), höchstens 2400 × 960 Pixel, damit es im PDF scharf bleibt.
+ * SVG wird scharf in diese Grösse gerechnet. Ein Foto als Logo wird bei Bedarf als JPEG abgelegt (kleiner).
+ */
 export async function prepareLogo(file: File): Promise<PreparedImage> {
   if (!isImage(file)) throw new Error('Bitte das Logo als Bild wählen (PNG, JPG oder SVG).');
-  if (file.size > 5e6) throw new Error('Das Logo ist grösser als 5 MB.');
+  if (file.size > 10e6) throw new Error('Das Logo ist grösser als 10 MB.');
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Dieses Bild lässt sich nicht lesen. Bitte das Logo als PNG oder JPG hochladen.')); i.src = url; });
-    const w = img.naturalWidth, h = img.naturalHeight;
+    const svg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+    // SVG ohne feste Grösse meldet manchmal 0 oder 150 Pixel: dann von 300 × 150 ausgehen und gross rechnen
+    const w = img.naturalWidth || (svg ? 300 : 0), h = img.naturalHeight || (svg ? 150 : 0);
     if (!w || !h) throw new Error('Dieses Bild lässt sich nicht lesen. Bitte das Logo als PNG oder JPG hochladen.');
-    const fit = Math.min(900 / w, 360 / h);
-    const k = file.type === 'image/svg+xml' ? fit : Math.min(1, fit); // Fotos nicht vergrössern
+    const fit = Math.min(2400 / w, 960 / h);
+    const k = svg ? fit : Math.min(1, fit); // Fotos nicht vergrössern
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
     const ctx = c.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, c.width, c.height);
-    return { blob: await canvasToBlob(c, 'image/png'), width: c.width, height: c.height, name: 'firmenlogo.png' };
+    let blob = await canvasToBlob(c, 'image/png');
+    if (blob.size > 2e6) {
+      // Sehr grosses PNG (meist ein Foto): auf weissem Grund als JPEG, gut 10-mal kleiner
+      ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      blob = await canvasToBlob(c, 'image/jpeg', 0.92);
+      return { blob, width: c.width, height: c.height, name: 'firmenlogo.jpg' };
+    }
+    return { blob, width: c.width, height: c.height, name: 'firmenlogo.png' };
   } finally { URL.revokeObjectURL(url); }
 }
 

@@ -450,6 +450,14 @@ fieldset.newc { border-color: #b9cdf6; background: #fbfdff; }
 .sig canvas { width: 100%; min-width: 0; max-width: 100%; height: 130px; border: 1.5px dashed #b8c6d8; border-radius: 12px; background: #fff; touch-action: none; cursor: crosshair; }
 .sigline { position: absolute; left: 14px; right: 14px; top: 98px; border-top: 1px solid #d5deea; padding-top: 2px; font-size: 11px; color: var(--muted); pointer-events: none; }
 .sig .linkbtn { justify-self: end; }
+/* Rapport: Fotos mit Beschriftung */
+.rpics { gap: 8px; }
+.rpgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.rpic { position: relative; display: grid; gap: 5px; min-width: 0; }
+.rpic img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; background: #eef2f7; }
+.rpic input { width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; font-size: 13.5px; }
+.rpdel { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(18, 41, 74, .78); color: #fff; font-size: 19px; line-height: 1; cursor: pointer; }
+.rpdel:hover { background: var(--navy); }
 .billnote { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; background: var(--sky); color: var(--blue-d); }
 .billnote.ohne { background: var(--ground); color: var(--muted-2); }
 ul.plain { margin: 0; padding-left: 18px; }
