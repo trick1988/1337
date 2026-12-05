@@ -85,9 +85,9 @@ export function Import({ edit }: ModProps) {
         }
         const q = num(l.qty);
         await backend.insert('stock_moves', clean({ item_id: it.id, qty: q, note: note.trim() || 'Lieferung' }));
-        // Schreibweise des Lieferanten merken, wenn sie vom Artikelnamen abweicht
+        // Schreibweise des Lieferanten merken, wenn sie vom Artikelnamen abweicht (nur sichere oder von Hand gewählte Zuordnungen)
         const a = aliasKey(l.name);
-        if (a.length >= 2 && a !== key(it.name) && !(it.sku && l.sku && key(it.sku) === key(l.sku))) {
+        if (l.sure && a.length >= 2 && a !== key(it.name) && !(it.sku && l.sku && key(it.sku) === key(l.sku))) {
           const old = known.get(a);
           if (!old) { const n = await backend.insert<StockAlias>('stock_aliases', { item_id: it.id, alias: a }).catch(() => null); if (n) known.set(a, n); }
           else if (old.item_id !== it.id) await backend.update('stock_aliases', old.id, { item_id: it.id }).catch(() => undefined);

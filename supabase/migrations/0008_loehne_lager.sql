@@ -81,6 +81,8 @@ create table if not exists public.pay_settings (
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
+-- Eintritt: 13. Monatslohn im Dezember und Ferienanspruch im Eintrittsjahr anteilig
+alter table public.pay_settings add column if not exists entry_date date check (entry_date is null or entry_date between '1950-01-01' and '2100-12-31');
 
 -- ---------- Abzüge der Firma ----------
 create table if not exists public.pay_company (

@@ -106,6 +106,8 @@ export interface PaySettings extends Row {
   /** Provision: Satz in % auf dem Umsatz über der Schwelle pro Monat; erst bei Zahlung oder schon bei Rechnung; Auszahlung alle n Monate ab comm_start */
   commission: boolean; comm_threshold: number; comm_rate: number; comm_basis: 'zahlung' | 'rechnung'; comm_interval: number; comm_start: string; comm_gross: boolean;
   bvg_amount: number; qst_pct: number; ahv_no: string | null; iban: string | null; note: string | null; updated_at: string;
+  /** Eintritt: 13. Monatslohn im Dezember und Ferienanspruch im Eintrittsjahr anteilig */
+  entry_date?: string | null;
 }
 export interface PayCompany extends Row { ahv_pct: number; alv_pct: number; alv_max: number; nbu_pct: number; ktg_pct: number; slip_text: string | null }
 export type LeaveKind = 'ferien' | 'ferien_korrektur' | 'ueberstunden';

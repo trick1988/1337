@@ -89,11 +89,21 @@ export function workdays(from: string, to: string) {
   for (let d = new Date(from + 'T12:00:00'), end = new Date(to + 'T12:00:00'); d <= end; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 !== 0) n++;
   return n;
 }
-/** Ferien im Jahr des Monats (Stand Monatsende) und Überstunden-Saldo (Stand Monatsende) */
-export function balances(s: Pick<PaySettings, 'vacation_days' | 'workload'>, leave: LeaveEntry[], M: string) {
+/** Anteil des Jahres ab dem Eintritt (1 = ganzes Jahr, z. B. 0.25 bei Eintritt am 1. Oktober) */
+export function yearShare(entry: string | null | undefined, year: number) {
+  if (!entry || entry <= `${year}-01-01`) return 1;
+  if (entry > `${year}-12-31`) return 0;
+  const day = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+  return (day(`${year}-12-31`) - day(entry) + 86400000) / (day(`${year}-12-31`) - day(`${year}-01-01`) + 86400000);
+}
+const dmy = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
+/** Ferien im Jahr des Monats (Stand Monatsende) und Überstunden-Saldo (Stand Monatsende). Im Eintrittsjahr anteilig (auf halbe Tage gerundet). */
+export function balances(s: Pick<PaySettings, 'vacation_days' | 'workload'> & { entry_date?: string | null }, leave: LeaveEntry[], M: string) {
   const year = Number(M.slice(0, 4)), end = lastDay(M), y0 = `${year}-01-01`;
   const inYear = (e: LeaveEntry) => e.date >= y0 && e.date <= end;
-  const entitlement = r2(num(s.vacation_days) * num(s.workload || 100) / 100);
+  const share = yearShare(s.entry_date, year);
+  const full = num(s.vacation_days) * num(s.workload || 100) / 100;
+  const entitlement = share < 1 ? Math.round(full * share * 2) / 2 : r2(full);
   const taken = r2(leave.filter((e) => e.kind === 'ferien' && inYear(e)).reduce((x, e) => x + num(e.amount), 0));
   const correction = r2(leave.filter((e) => e.kind === 'ferien_korrektur' && inYear(e)).reduce((x, e) => x + num(e.amount), 0));
   const overtime = r2(leave.filter((e) => e.kind === 'ueberstunden' && e.date <= end).reduce((x, e) => x + num(e.amount), 0));
@@ -141,7 +151,11 @@ export function buildPayslip(i: BuildInput): { lines: PayLine[]; info: PayInfo; 
     const sal = r05(num(s.monthly_salary));
     lines.push(auto({ text: `Monatslohn${workload < 100 ? ` (Pensum ${workload} %)` : ''}`, kind: 'lohn', amount: sal }));
     if (s.thirteenth === 'monatlich') lines.push(auto({ text: 'Anteil 13. Monatslohn', kind: 'lohn', base: sal, rate: THIRTEENTH_PCT, amount: r05(sal / 12) }));
-    if (s.thirteenth === 'dezember' && M.endsWith('-12')) lines.push(auto({ text: '13. Monatslohn', kind: 'lohn', amount: sal }));
+    if (s.thirteenth === 'dezember' && M.endsWith('-12')) {
+      // Bei Eintritt während des Jahres anteilig (pro rata temporis)
+      const share = yearShare(s.entry_date, Number(M.slice(0, 4)));
+      if (share > 0) lines.push(auto({ text: share < 1 ? `13. Monatslohn anteilig ab ${dmy(s.entry_date!)}` : '13. Monatslohn', kind: 'lohn', ...(share < 1 ? { base: sal, rate: r2(share * 100) } : {}), amount: r05(sal * share) }));
+    }
   } else {
     const wage = r05(hours * num(s.hourly_rate));
     lines.push(auto({ text: 'Stundenlohn', kind: 'lohn', base: hours, unit: 'Std.', rate: num(s.hourly_rate), amount: wage }));

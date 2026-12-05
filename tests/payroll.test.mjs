@@ -19,6 +19,19 @@ const inv = (id, date, net, status, paid_at = null, seller = P) => ({ id, kind: 
 const S = (o = {}) => ({ profile_id: P, pay_type: 'monat', monthly_salary: 5000, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'nein', vacation_days: 25,
   commission: true, comm_threshold: 20000, comm_rate: 15, comm_basis: 'zahlung', comm_interval: 1, comm_start: '2026-01-01', comm_gross: false, bvg_amount: 0, qst_pct: 0, ...o });
 
+// ---------- Eintritt während des Jahres ----------
+eq(m.yearShare(null, 2026), 1, 'Ohne Eintritt: ganzes Jahr');
+eq(m.yearShare('2020-05-01', 2026), 1, 'Eintritt in einem früheren Jahr: ganzes Jahr');
+eq(Math.round(m.yearShare('2026-10-01', 2026) * 1000) / 1000, 0.252, 'Eintritt 1. Oktober: 92 von 365 Tagen');
+eq(m.yearShare('2027-01-01', 2026), 0, 'Eintritt erst nächstes Jahr: nichts');
+{
+  const dez = (e) => m.buildPayslip({ s: S({ commission: false, thirteenth: 'dezember', monthly_salary: 5200, entry_date: e }), month: '2026-12', co: null, times: [], invoices: [], earlier: [], leave: [] }).lines.filter((l) => /13\./.test(l.text));
+  eq(dez(null).map((l) => [l.text, l.amount]), [['13. Monatslohn', 5200]], 'Dezember: voller 13. Monatslohn');
+  eq(dez('2026-10-01').map((l) => [l.text, l.amount]), [['13. Monatslohn anteilig ab 01.10.2026', 1310.7]], 'Eintritt 1. Oktober: 13. Monatslohn anteilig');
+  eq(m.balances({ vacation_days: 25, workload: 100, entry_date: '2026-07-01' }, [], '2026-12').vacation.entitlement, 12.5, 'Ferien im Eintrittsjahr anteilig (1. Juli: 12.5 Tage)');
+  eq(m.balances({ vacation_days: 25, workload: 100, entry_date: '2025-07-01' }, [], '2026-12').vacation.entitlement, 25, 'Ferien im Folgejahr voll');
+}
+
 // ---------- Monate ----------
 eq(m.ymAdd('2026-11', 3), '2027-02', 'Monate addieren über den Jahreswechsel');
 eq(m.ymDiff('2026-11', '2027-02'), 3, 'Monatsabstand');

@@ -214,8 +214,9 @@ export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
 // ---------- Zuordnung zu Lagerartikeln ----------
 /** Vergleichsschlüssel: klein, ohne Akzente, «ae/oe/ue» = «ä/ö/ü», Zahlen von Einheiten getrennt («300g» = «300 g») */
 export const key = (s: string | null | undefined) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss')
-  .replace(/([aou])e/g, '$1').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)[.,](\d)/g, '$1_$2').replace(/[^a-z0-9_]+/g, ' ').trim();
+  .replace(/([aou])e/g, '$1').replace(/(\d)\s?mi\b/g, '$1 ml').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)[.,](\d)/g, '$1_$2').replace(/[^a-z0-9_]+/g, ' ').trim();
 const skuKey = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const VARIANTS = [new Set(['klein', 'mittel', 'gross', 'mini', 'maxi', 'xs', 'xl', 'xxl']), new Set(['schwarz', 'weiss', 'rot', 'blau', 'grun', 'gelb', 'braun', 'grau', 'transparent']), new Set(['links', 'rechts'])];
 const STOP = new Set(['inkl', 'mit', 'und', 'fur', 'der', 'die', 'das', 'von', 'zu', 'ca', 'neu', 'art', 'nr', 'stk', 'stuck', 'st', 'x', 'je', 'pro', 'a']);
 const tokens = (s: string) => key(s).split(' ').filter((t) => t && !STOP.has(t) && (t.length >= 2 || /\d/.test(t)));
 function lev(a: string, b: string) {
@@ -252,6 +253,8 @@ function simParts(a: string, b: string): { score: number; dice: number } {
   let score = Math.max(dice, cover * 0.9 * Math.min(1, (B.length + 1) / 3));
   const NA = A.filter((t) => /\d/.test(t)), NB = B.filter((t) => /\d/.test(t));
   if (NA.length && NB.length && !NA.some((x) => NB.includes(x))) score *= 0.4;
+  // Andere Grösse oder Farbe (klein ≠ mittel ≠ gross) ist ein anderer Artikel
+  for (const g of VARIANTS) { const va = A.filter((t) => g.has(t)), vb = B.filter((t) => g.has(t)); if (va.length && vb.length && !va.some((x) => vb.includes(x))) score *= 0.4; }
   return { score: Math.min(1, score), dice };
 }
 

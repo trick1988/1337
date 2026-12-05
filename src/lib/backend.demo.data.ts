@@ -58,7 +58,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   planner_prefs: { people_order: [] },
   plan_articles: { color: '#2563EB', shape: 'square', sort: 100, active: true },
   plan_item_photos: { note: null },
-  pay_settings: { pay_type: 'monat', monthly_salary: 0, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'nein', vacation_days: 25, commission: false, comm_threshold: 0, comm_rate: 0, comm_basis: 'zahlung', comm_interval: 1, comm_gross: false, bvg_amount: 0, qst_pct: 0, ahv_no: null, iban: null, note: null },
+  pay_settings: { pay_type: 'monat', monthly_salary: 0, hourly_rate: 0, workload: 100, holiday_pct: 0, thirteenth: 'nein', vacation_days: 25, commission: false, comm_threshold: 0, comm_rate: 0, comm_basis: 'zahlung', comm_interval: 1, comm_gross: false, bvg_amount: 0, qst_pct: 0, ahv_no: null, iban: null, note: null, entry_date: null },
   pay_company: { ahv_pct: 5.3, alv_pct: 1.1, alv_max: 148200, nbu_pct: 0, ktg_pct: 0, slip_text: null },
   leave_entries: { date_to: null, note: null },
   payslips: { status: 'entwurf', lines: [], info: {}, gross: 0, deductions: 0, net: 0, released_at: null }

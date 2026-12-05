@@ -237,7 +237,7 @@ function PayForm({ pid, cur, onSaved }: { pid: string; cur: PaySettings | null; 
     holiday_pct: String(c?.holiday_pct ?? (c ? 0 : 8.33)), thirteenth: c?.thirteenth ?? 'dezember', vacation_days: String(c?.vacation_days ?? 25),
     commission: c?.commission ?? false, comm_threshold: String(c?.comm_threshold ?? 20000), comm_rate: String(c?.comm_rate ?? 15), comm_basis: c?.comm_basis ?? 'zahlung',
     comm_interval: String(c?.comm_interval ?? 1), comm_start: ym(c?.comm_start ?? today()), comm_gross: c?.comm_gross ?? false,
-    bvg_amount: String(c?.bvg_amount ?? 0), qst_pct: String(c?.qst_pct ?? 0), ahv_no: c?.ahv_no ?? '', iban: c?.iban ?? '', note: c?.note ?? ''
+    bvg_amount: String(c?.bvg_amount ?? 0), qst_pct: String(c?.qst_pct ?? 0), ahv_no: c?.ahv_no ?? '', iban: c?.iban ?? '', note: c?.note ?? '', entry_date: c?.entry_date ?? ''
   }));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -254,7 +254,8 @@ function PayForm({ pid, cur, onSaved }: { pid: string; cur: PaySettings | null; 
       ?? N('vacation_days', 0, 60, 'die Ferientage')
       ?? (f.commission ? N('comm_threshold', 0, 1e8, 'die Schwelle') ?? N('comm_rate', 0, 100, 'den Provisionssatz') : null)
       ?? N('bvg_amount', 0, 1e5, 'den BVG-Abzug') ?? N('qst_pct', 0, 50, 'die Quellensteuer')
-      ?? (f.ahv_no.trim() && !/^756\.\d{4}\.\d{4}\.\d{2}$/.test(f.ahv_no.trim()) ? 'Die AHV-Nummer hat die Form 756.1234.5678.97.' : null);
+      ?? (f.ahv_no.trim() && !/^756\.\d{4}\.\d{4}\.\d{2}$/.test(f.ahv_no.trim()) ? 'Die AHV-Nummer hat die Form 756.1234.5678.97.' : null)
+      ?? (f.entry_date && !(f.entry_date >= '1950-01-01' && f.entry_date <= '2100-12-31') ? 'Bitte das Eintrittsdatum prüfen.' : null);
   }
   async function save() {
     const e = check(); if (e) { setErr(e); return; }
@@ -264,7 +265,7 @@ function PayForm({ pid, cur, onSaved }: { pid: string; cur: PaySettings | null; 
       holiday_pct: monthly ? 0 : num(f.holiday_pct), thirteenth: f.thirteenth, vacation_days: num(f.vacation_days),
       commission: f.commission, comm_threshold: num(f.comm_threshold), comm_rate: num(f.comm_rate), comm_basis: f.comm_basis, comm_interval: num(f.comm_interval),
       comm_start: `${f.comm_start}-01`, comm_gross: f.comm_gross, bvg_amount: num(f.bvg_amount), qst_pct: num(f.qst_pct),
-      ahv_no: f.ahv_no.trim() || null, iban: f.iban.trim() || null, note: f.note.trim() || null
+      ahv_no: f.ahv_no.trim() || null, iban: f.iban.trim() || null, note: f.note.trim() || null, entry_date: f.entry_date || null
     };
     try {
       if (cur) await backend.update('pay_settings', cur.id, row); else await backend.insert('pay_settings', { profile_id: pid, ...row });
@@ -297,6 +298,8 @@ function PayForm({ pid, cur, onSaved }: { pid: string; cur: PaySettings | null; 
             <datalist id="pf-fl">{HOLIDAY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</datalist><span className="muted small">8.33 % = 4 Wochen, 10.64 % = 5 Wochen</span></div>}
           <div className="fl"><label htmlFor="pf-v">Ferientage pro Jahr (bei 100 %)</label><input id="pf-v" inputMode="decimal" value={f.vacation_days} onChange={inp('vacation_days')} />
             <span className="muted small">Anspruch bei {dec(num(f.workload) || 100)} %: {dec(num(f.vacation_days) * (num(f.workload) || 100) / 100)} Tage</span></div>
+          <div className="fl"><label htmlFor="pf-e">Eintritt</label><input id="pf-e" type="date" value={f.entry_date} onChange={inp('entry_date')} />
+            <span className="muted small">Im Eintrittsjahr: 13. Monatslohn und Ferien anteilig</span></div>
         </div>
       </section>
 
