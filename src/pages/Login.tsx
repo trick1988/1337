@@ -1,9 +1,38 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { backend } from '../lib/backend';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../lib/backend.demo';
 import { LogoMark } from '../components/Logo';
 import { Icon } from '../components/Icon';
 import { ErrorBox } from '../components/ui';
+
+// Kurzes Vorstellungsvideo (alle Module in rund 2 Minuten, mit Musik). Liegt in public/video/, lädt erst beim Anklicken.
+const VIDEO = import.meta.env.BASE_URL + 'video/trick2-module.mp4';
+const POSTER = import.meta.env.BASE_URL + 'video/trick2-module-poster.jpg';
+
+function PlayMark({ size }: { size: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>;
+}
+
+function VideoDialog({ onClose }: { onClose: () => void }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  const vid = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    document.addEventListener('keydown', k);
+    // Startet sofort; blockiert ein Browser das automatische Abspielen, bleibt der Abspielknopf sichtbar
+    vid.current?.play().catch(() => {});
+    return () => document.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div className="modal vmodal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="vsheet" role="dialog" aria-modal="true" aria-label="Video: Trick2 in 2 Minuten">
+        <header><h2>Trick2 in 2 Minuten</h2><button className="iconbtn" onClick={onClose} aria-label="Schliessen" autoFocus><Icon name="x" /></button></header>
+        <video ref={vid} src={VIDEO} poster={POSTER} controls playsInline preload="auto" />
+      </div>
+    </div>
+  );
+}
 
 export default function Login({ authError }: { authError: string | null }) {
   const [email, setEmail] = useState('');
@@ -11,6 +40,7 @@ export default function Login({ authError }: { authError: string | null }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [video, setVideo] = useState(false);
   const demo = backend.mode === 'demo';
 
   async function go(e?: FormEvent, em = email, p = pw) {
@@ -35,6 +65,14 @@ export default function Login({ authError }: { authError: string | null }) {
           <li><Icon name="check" size={18} />Jede Person sieht nur ihre Module</li>
           <li><Icon name="check" size={18} />Fr. 40.– pro Lizenz und Monat</li>
         </ul>
+        <button type="button" className="lvideo" onClick={() => setVideo(true)}>
+          <span className="lvthumb">
+            <img src={POSTER} alt="" width={960} height={540} />
+            <span className="lvplay"><PlayMark size={26} /></span>
+            <span className="lvdur">2:15</span>
+          </span>
+          <span className="lvtext"><b>Video ansehen</b><span>Alle Module in 2 Minuten</span></span>
+        </button>
       </section>
       <section className="lform">
         <form className="card form" onSubmit={go}>
@@ -58,6 +96,7 @@ export default function Login({ authError }: { authError: string | null }) {
           </div>
         )}
       </section>
+      {video && <VideoDialog onClose={() => setVideo(false)} />}
     </div>
   );
 }
