@@ -15,7 +15,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4981);
 const URL = 'http://localhost:4981/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v14';
+const KEY = 'trick2-demo-v15';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };

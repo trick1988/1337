@@ -19,7 +19,8 @@ export const MODULES: ModuleDef[] = [
   { key: 'maschinen', label: 'Maschinenverwaltung', short: 'Maschinen', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12h2M3 12h2M12 3v2M12 19v2', desc: 'Geräte, Standorte, Wartung' },
   { key: 'nachrichten', label: 'Interne Nachrichten', short: 'Nachrichten', icon: 'M21 12a8 8 0 0 1-12 7l-6 2 2-6A8 8 0 1 1 21 12', desc: 'Direktnachrichten, Gruppen, Firmenchat' },
   { key: 'mitarbeiterbereich', label: 'Mitarbeiterbereich', short: 'Meine Dokumente', icon: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6', desc: 'Ausweise, Auszüge und Verträge hochladen' },
-  { key: 'buchhaltung', label: 'Buchhaltung', short: 'Buchhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', desc: 'Offerten, Rechnungen, Schnittstellen zu bexio & Co.' }
+  { key: 'buchhaltung', label: 'Buchhaltung', short: 'Buchhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', desc: 'Offerten, Rechnungen, Schnittstellen zu bexio & Co.' },
+  { key: 'cockpit', label: 'Cockpit', short: 'Cockpit', icon: 'M3 3v18h18M7 16v-3M11 16V9M15 16v-5M19 16V6', desc: 'Umsatz, Kosten, Gewinn und Auslastung' }
 ];
 export const moduleByKey = (k: string) => MODULES.find((m) => m.key === k);
 export const ICON_SETTINGS = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';

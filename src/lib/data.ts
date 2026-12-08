@@ -6,7 +6,7 @@ export type Table =
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
-  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts';
+  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -95,6 +95,8 @@ export interface Shift extends Row { profile_id: string; type_id: string | null;
 /** Eigene Reihenfolge der Mitarbeitenden im Plan (0005_karte_takt.sql), pro Person */
 export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
 export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode;
+  /** Kosten pro Arbeitsstunde fürs Cockpit (0015_cockpit.sql), leer = aus Löhnen und Stunden berechnet */
+  hour_cost?: number | null;
   /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
   mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean }
 
@@ -211,6 +213,9 @@ export type ContractStatus = 'aktiv' | 'pausiert' | 'gekuendigt';
 export type VisitUnit = 'woche' | 'monat';
 /** Abrechnung: Preis pro Monat, Quartal, Halbjahr, Jahr oder Einsatz; «keine» = Einsätze normal nach Aufwand verrechnen */
 export type BillEvery = 'monat' | 'quartal' | 'halbjahr' | 'jahr' | 'einsatz' | 'keine';
+// Cockpit (0015_cockpit.sql): Ausgaben wie Miete, Versicherung, Telefon, mit Beleg
+export type ExpenseCategory = 'miete' | 'versicherung' | 'telefon' | 'buero' | 'fahrzeug' | 'werbung' | 'material' | 'unterhalt' | 'weiterbildung' | 'beratung' | 'gebuehren' | 'andere';
+export interface Expense extends Row { date: string; category: ExpenseCategory; supplier: string | null; text: string | null; amount: number; vat_rate: number; file_path: string | null; file_name: string | null; created_by: string | null }
 export interface Contract extends Row {
   customer_id: string; site_id: string | null; title: string; status: ContractStatus;
   /** Laufzeit: end_date = Ende der ersten Laufzeit (leer = unbefristet), danach um renew_months verlängert (0 = endet) */

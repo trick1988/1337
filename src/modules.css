@@ -970,3 +970,55 @@ fieldset.vtform { border: 0; padding: 0; margin: 0; min-width: 0; }
 .vtrow2 { grid-template-columns: 110px 1fr; }
 .vtcancel { display: grid; gap: 10px; padding: 12px; border: 1px solid #f3c7c3; border-radius: 12px; background: #fffafa; }
 .vtnone { display: block; padding: 9px 12px; }
+
+/* Cockpit (Kennzahlen): Umsatz Blau, Kosten Orange (#e76624, geprüft auf Weiss und für Farbsehschwäche) */
+.cktools { flex-wrap: wrap; gap: 8px 12px; }
+.ckperiod { margin: 0; }
+.ckkpis .kpi { align-content: start; }
+.ckdelta { font-size: 12.5px !important; color: var(--muted); }
+.ckdelta.good { color: #15803d !important; }
+.ckdelta.bad { color: var(--red) !important; }
+.ckneg { color: var(--red); }
+.ckgrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ckchart { display: grid; gap: 10px; }
+.cklegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--muted-2); }
+.cklegend .btn { margin-left: auto; }
+.cksw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.cksw.rev, .ckbar.rev { background: #2563EB; }
+.cksw.cost, .ckbar.cost { background: #e76624; }
+.ckplot { position: relative; height: 220px; margin-left: 58px; }
+.ckgrid > div { position: absolute; left: 0; right: 0; border-top: 1px solid #e8eef5; }
+.ckgrid > div:first-child { border-top-color: #b8c6d8; }
+.ckgrid span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ckcols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.ckcol { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 100%; padding: 0 2px; border-radius: 6px; outline: none; cursor: default; }
+.ckcol:hover, .ckcol.on { background: rgba(37, 99, 235, .06); }
+.ckcol:focus-visible { box-shadow: inset 0 0 0 2px var(--blue); }
+.ckbar { display: block; width: min(24px, 44%); border-radius: 4px 4px 0 0; min-height: 0; }
+.cktip { position: absolute; top: 4px; z-index: 2; display: grid; gap: 2px; min-width: 170px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-l); font-size: 12.5px; pointer-events: none; white-space: nowrap; }
+.ckx { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-left: 58px; font-size: 11.5px; color: var(--muted); text-align: center; }
+.ckrank, .ckload { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ckrank li { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 118px; align-items: center; gap: 10px; font-size: 14px; }
+.ckload li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 56px; align-items: center; gap: 12px; font-size: 14px; }
+.cklbl { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.cklbl em { font-style: normal; }
+.cktrack { display: block; height: 12px; border-radius: 4px; background: var(--sky-2); overflow: hidden; }
+.ckrank .cktrack { background: transparent; }
+.cktrack i { display: block; height: 100%; background: #2563EB; border-radius: 0 4px 4px 0; }
+.ckval { display: grid; justify-items: end; text-align: right; white-space: nowrap; }
+.ckval b { font-weight: 600; }
+.cktbl td:first-child, .cktbl th:first-child { text-align: left; }
+.cktbl td.ckwrap { white-space: normal; min-width: 200px; text-align: left; }
+.cktbl .l { text-align: left; }
+.cktbl tfoot td { font-weight: 700; border-top: 1px solid var(--line); }
+.cksub { margin: 14px 0 4px; font-size: 14px; color: var(--muted-2); }
+@media (max-width: 900px) {
+  .ckgrid2 { grid-template-columns: minmax(0, 1fr); }
+  .ckplot, .ckx { margin-left: 46px; }
+  .ckplot { height: 190px; }
+  .ckx { font-size: 10.5px; }
+  .ckload li { grid-template-columns: minmax(0, 1fr) 56px; }
+  .ckload li .cktrack { grid-column: 1 / -1; grid-row: 2; }
+  .ckrank li { grid-template-columns: minmax(0, 1fr) 118px; }
+  .ckrank li .cktrack { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -11,7 +11,7 @@ interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
-  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free'>[];
+  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
 }
@@ -52,7 +52,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
@@ -72,7 +72,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   lead_forms: { enabled: true, title: 'Wobei dürfen wir helfen?', intro: null, problems: [], notify_office: true, notify_email: null, confirm_customer: true, privacy_url: null },
   ad_costs: {},
   contracts: { site_id: null, status: 'aktiv', end_date: null, renew_months: 12, notice_months: 3, cancel_date: null, visit_every: 6, visit_unit: 'woche', next_visit: null,
-    visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null }
+    visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null },
+  expenses: { category: 'andere', supplier: null, text: null, vat_rate: 8.1, file_path: null, file_name: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -201,6 +202,8 @@ export function demoData(ctx: Ctx): DataApi {
       case 'leads': case 'lead_forms': case 'ad_costs': return has('anfragen', w);
       // Serviceverträge (wie die Policies in 0014_vertraege.sql)
       case 'contracts': return has('vertraege', w);
+      // Cockpit: Ausgaben sehen mit dem Modul, erfassen mit «bearbeiten» (wie die Policies in 0015_cockpit.sql)
+      case 'expenses': return has('cockpit', w);
     }
     return false;
   }
@@ -569,6 +572,24 @@ export function demoData(ctx: Ctx): DataApi {
     if (x.status !== 'gewonnen') x.won_at = null;
     if (x.status !== 'verloren') x.lost_reason = null;
   }
+  // wie expenses_guard und die Prüfungen in 0015_cockpit.sql
+  const EXPENSE_CATS = ['miete', 'versicherung', 'telefon', 'buero', 'fahrzeug', 'werbung', 'material', 'unterhalt', 'weiterbildung', 'beratung', 'gebuehren', 'andere'];
+  function expenseGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'expenses') return;
+    if (old) { x.created_by = old.created_by; x.created_at = old.created_at; } else if (uid()) x.created_by = uid();
+    x.supplier = squash(x.supplier) || null; x.text = squash(x.text) || null;
+    if (!EXPENSE_CATS.includes(String(x.category))) fail('Bitte eine Kategorie wählen.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date ?? '')) || String(x.date) < '2000-01-01' || String(x.date) > '2100-12-31') fail('Bitte das Datum prüfen.');
+    const a = Number(x.amount), v = Number(x.vat_rate);
+    if (!Number.isFinite(a) || a < 0 || a > 1e7) fail('Bitte den Betrag prüfen.');
+    if (!Number.isFinite(v) || v < 0 || v > 30) fail('Bitte den MWST-Satz prüfen.');
+    if (String(x.supplier ?? '').length > 120 || String(x.text ?? '').length > 200) fail('Text zu lang.');
+    if (!x.file_path) x.file_name = null;
+    else if (!old || x.file_path !== old.file_path) {
+      const [c, kind, who] = String(x.file_path).split('/');
+      if (c !== x.company_id || kind !== 'personal' || (uid() && who !== uid())) fail('Ungültiger Beleg.');
+    }
+  }
   // wie contracts_guard, contract_link_guard und die eindeutigen Indizes in 0014_vertraege.sql
   const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   function contractGuard(t: Table, x: Row, old?: Row) {
@@ -638,6 +659,55 @@ export function demoData(ctx: Ctx): DataApi {
     const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id);
     if (v && (v.km == null || Number(v.km) < Number(x.km))) v.km = Number(x.km);
   };
+  // wie cockpit_data in 0015_cockpit.sql: alle Zahlen für das Cockpit in einem Aufruf
+  const zurichDay = (iso: unknown) => new Date(String(iso)).toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+  function cockpitData(from: string, to: string) {
+    const co = myCo();
+    if (!co || !has('cockpit')) fail('Kein Zugriff auf das Cockpit.');
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    const span = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5;
+    if (!iso.test(from) || !iso.test(to) || !(span >= 0) || span > 1200) fail('Ungültiger Zeitraum.');
+    const inRange = (d: unknown) => d != null && String(d).slice(0, 10) >= from && String(d).slice(0, 10) <= to;
+    const mine = (t: Table) => rowsOf(t).filter((x) => x.company_id === co);
+    const byDate = (a: Row, b: Row) => String(a.date ?? '').localeCompare(String(b.date ?? ''));
+    const inv = mine('invoices').filter((i) => inRange(i.date) || (i.kind === 'rechnung' && i.status === 'versendet') || inRange(i.paid_at)).sort(byDate);
+    const invJobs = new Set(inv.map((i) => i.job_id).filter(Boolean));
+    const jb = mine('jobs').filter((j) => inRange(j.date) || invJobs.has(j.id)).sort(byDate);
+    const jobIds = new Set<unknown>(jb.map((j) => j.id));
+    const pick = (x: Row, keys: string[]) => Object.fromEntries(keys.map((k) => [k, x[k] ?? null]));
+    const items = new Map<unknown, number>(mine('stock_items').map((s) => [s.id, Number(s.price ?? 0)]));
+    const ps = new Map(mine('pay_settings').map((p) => [p.profile_id, p]));
+    const wages = new Map<string, { month: string; gross: number; extra: number; n: number }>();
+    for (const p of mine('payslips')) {
+      const w = wages.get(String(p.month)) ?? { month: String(p.month), gross: 0, extra: 0, n: 0 };
+      const sp = (Array.isArray(p.lines) ? p.lines as Row[] : []).filter((l) => l.kind === 'spesen').reduce((a, l) => a + Number(l.amount ?? 0), 0);
+      w.gross += Number(p.gross ?? 0); w.extra += sp + Number(ps.get(p.profile_id)?.bvg_amount ?? 0); w.n += 1;
+      wages.set(w.month, w);
+    }
+    const pc = mine('pay_company')[0], cs = mine('company_settings')[0];
+    const custIds = new Set([...inv, ...jb].map((x) => x.customer_id));
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    return {
+      invoices: inv.map((i) => pick(i, ['id', 'kind', 'number', 'title', 'status', 'date', 'due_date', 'paid_at', 'customer_id', 'job_id', 'seller_id', 'contract_id', 'vat_rate', 'lines'])),
+      jobs: jb.map((j) => pick(j, ['id', 'title', 'customer_id', 'assignee_id', 'team_ids', 'date', 'start_time', 'end_time', 'status', 'contract_id'])),
+      time: mine('time_entries').filter((t) => inRange(t.date) || jobIds.has(t.job_id)).map((t) => pick(t, ['profile_id', 'date', 'start_time', 'end_time', 'break_min', 'job_id'])),
+      material: mine('stock_moves').filter((m) => Number(m.qty) < 0 && items.has(m.item_id) && (inRange(zurichDay(m.created_at)) || jobIds.has(m.job_id)))
+        .map((m) => ({ date: zurichDay(m.created_at), job_id: m.job_id ?? null, cost: r2(-Number(m.qty) * items.get(m.item_id)!) })),
+      wages: [...wages.values()].sort((a, b) => a.month.localeCompare(b.month)),
+      vehicles: [
+        ...mine('vehicle_receipts').filter((r) => r.amount != null && inRange(r.date)).map((r) => ({ date: r.date, cost: Number(r.amount) })),
+        ...mine('service_logs').filter((l) => l.vehicle_id && l.cost != null && inRange(l.date)).map((l) => ({ date: l.date, cost: Number(l.cost) }))
+      ],
+      machines: mine('service_logs').filter((l) => l.machine_id && l.cost != null && inRange(l.date)).map((l) => ({ date: l.date, cost: Number(l.cost) })),
+      ads: mine('ad_costs').filter((a) => String(a.month) >= from.slice(0, 7) + '-01' && String(a.month) <= to).map((a) => ({ month: a.month, amount: Number(a.amount) })),
+      expenses: mine('expenses').filter((e) => inRange(e.date)).map((e) => ({ date: e.date, category: e.category, amount: Number(e.amount), vat_rate: Number(e.vat_rate) })),
+      customers: mine('customers').filter((c) => custIds.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
+      people: ctx.people().filter((p) => p.company_id === co && p.active && p.role !== 'superadmin')
+        .map((p) => ({ id: p.id, full_name: p.full_name, workload: Number(ps.get(p.id)?.workload ?? 100) }))
+        .sort((a, b) => a.full_name.localeCompare(b.full_name)),
+      settings: { weekly_hours: Number(cs?.weekly_hours ?? 42), hour_cost: cs?.hour_cost ?? null, employer_pct: pc ? Number(pc.ahv_pct) + Number(pc.alv_pct) : 6.4 }
+    };
+  }
   function nextNumber(co: string, kind: 'rechnung' | 'offerte') {
     const pre = `${kind === 'rechnung' ? 'R' : 'O'}-${new Date().getFullYear()}-`;
     const n = rowsOf('invoices').filter((y) => y.company_id === co && String(y.number).startsWith(pre)).map((y) => Number(String(y.number).slice(pre.length)) || 0);
@@ -665,7 +735,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -680,7 +750,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status;
       Object.assign(x!, next);
@@ -701,6 +771,7 @@ export function demoData(ctx: Ctx): DataApi {
         const co = myCo() ?? fail('Nicht erlaubt.');
         return nextNumber(co, args.k === 'offerte' ? 'offerte' : 'rechnung') as never;
       }
+      if (fn === 'cockpit_data') return cockpitData(String(args.p_from ?? ''), String(args.p_to ?? '')) as never;
       if (fn === 'complete_job') {
         const co = myCo() ?? fail('Nicht erlaubt.');
         const jb = rowsOf('jobs').find((y) => y.id === args.j && y.company_id === co) ?? fail('Auftrag nicht gefunden.');
@@ -811,7 +882,8 @@ export function demoData(ctx: Ctx): DataApi {
       if (!m || parts[0] !== myCo()) fail('Nicht erlaubt.');
       // fremde persönliche Datei: mit «Mitarbeiterbereich bearbeiten», oder ein Tankbeleg für wen alle Belege sehen darf
       if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)
-        && !(canFleetAll() && rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
+        && !(canFleetAll() && rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo()))
+        && !(has('cockpit') && rowsOf('expenses').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
     async removeFile(path) { delete S().files[path]; await ctx.done(); },

@@ -11,7 +11,7 @@ const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
-const KEY = 'trick2-demo-v14';
+const KEY = 'trick2-demo-v15';
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const item = async (p, code) => (await db(p)).data.plan_items.find((i) => i.code === code && i.plan_id === PLAN);
 let PLAN = '';
@@ -141,7 +141,8 @@ async function pdfText(buf) {
   await lbl(p, 'Köderbox mittel (KBM001)').click();
   ok(await seen(p.locator('.epanel .photos', { hasText: 'Fotos (3)' })), 'KBM001: 3 Fotos vorhanden');
   ok(await p.locator('.epanel .phgroup').count() === 2, 'Fotos nach Datum gruppiert (2 Kontrollen)');
-  const yesterday = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  // 10 Tage zurück: nie der Montag dieser Woche und nie der Tag der Beispielfotos (sonst landen die Fotos in deren Gruppe)
+  const yesterday = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 10); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   await p.fill('#ph-d', yesterday);
   await p.locator('.epanel .phadd input[type=file]').setInputFiles([await jpeg(p, 'Foto A', '#2f5d8a'), await jpeg(p, 'Foto B', '#7a4a2a')]);
   ok(await seen(p.locator('.toast.on', { hasText: '2 Fotos vom' }), 15000), 'Zwei Fotos auf einmal hochgeladen');
@@ -200,7 +201,7 @@ async function pdfText(buf) {
   const ctx2 = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'de-CH', storageState: await ctx.storageState() });
   const r = await ctx2.newPage(); watch(r);
   await r.goto('http://localhost:4993/index.html');
-  await r.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v14')); d.session = null; localStorage.setItem('trick2-demo-v14', JSON.stringify(d)); });
+  await r.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v15')); d.session = null; localStorage.setItem('trick2-demo-v15', JSON.stringify(d)); });
   await loginMail(r, 'daniel.steiner@muster-sb.ch');
   await openPlan(r);
   ok(await r.locator('.etools .tool', { hasText: 'Fliegenlampe' }).count() === 0 && await r.locator('.etools .tool', { hasText: /^Artikel$/ }).count() === 0, 'Daniel (nur lesen): keine Artikel-Werkzeuge');

@@ -343,7 +343,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
         ] }
       ] } })
   ];
-  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal' })];
+  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal' })];
   // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
   const fr = (name: string, price: number | null, sort: number, label: string | null = null) => r({ name, label, price, sort });
   const flat_rates = [
@@ -549,8 +549,94 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   };
   jobs.push(cjob('Monitoring HACCP', cB, sB, 'e2', -28, '07:30', '09:00', vB), cjob('Monitoring Areal', cL, sL, 'e5', -12, '13:00', '15:30', vL));
 
+  // Cockpit (0015_cockpit.sql): Verlauf der letzten zwei Jahre für Umsatz, Kosten und Vorjahresvergleich.
+  // Sammelrechnungen ohne Verkäufer (keine Provision), Nummern nur aus Lücken der Nummernfolge, damit die nächste Nummer gleich bleibt.
+  // Am Schluss, damit die IDs oben gleich bleiben.
+  const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const SEASON = [0.8, 0.78, 0.9, 1.0, 1.1, 1.25, 1.32, 1.3, 1.12, 1.0, 0.92, 0.85];
+  const FREE = [...Array.from({ length: 29 }, (_, i) => i + 1), 31, 32, 35, 37, 39, 40];
+  const usedNo = new Map<string, number>();
+  const numberIn = (y: string) => {
+    const i = usedNo.get(y) ?? 0; usedNo.set(y, i + 1);
+    return `R-${y}-${String(i < FREE.length ? FREE[i] : 100 + i).padStart(3, '0')}`;
+  };
+  const dayIn = (m: string, d: number) => on(m, Math.min(d, 28));
+  const paidAfter = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return localISO(d); };
+  const hist = (title: string, cust: string, date: string, lines: ReturnType<typeof L>[], job_id: string | null = null, pay = 18) =>
+    r({ kind: 'rechnung', number: numberIn(date.slice(0, 4)), title, customer_id: cust, job_id, date, due_date: paidAfter(date, 30), status: 'bezahlt', lines, vat_rate: 8.1, notes: null,
+      sent_at: date, paid_at: paidAfter(date, pay), seller_id: null }, ts(date));
+  const monitorCust = [cH, cB, cL, cV, cW, cR, cS];
+  const jobCust: [string, string][] = [[cL, sL], [cW, sW], [cR, sR], [cV, sV1], [cH, sH], [cP, sPr]];
+  for (let k = 23; k >= 1; k--) {
+    const m = mAgo(k), mi = Number(m.slice(5, 7)) - 1, y = m.slice(0, 4);
+    const target = 58000 * SEASON[mi] * (k >= 12 ? 0.92 : 1) * (1 + (((k * 37) % 9) - 4) / 100);
+    if (k === 1) {
+      // Vormonat: eine Sammelrechnung zusätzlich zu den Rechnungen oben
+      invoices.push(hist(`Sammelrechnung Monitoring ${MON[mi]} ${y}`, cV, dayIn(m, 5), [L('Monitoring-Kontrolle gemäss Vertrag', 80, 'Einsatz', 240), L('Köderblock Nachfüllung', 60, 'kg', 28)]));
+      continue;
+    }
+    const visits = Math.round((target * 0.48) / 240);
+    invoices.push(hist(`Sammelrechnung Monitoring ${MON[mi]} ${y}`, monitorCust[k % monitorCust.length], dayIn(m, 5), [L('Monitoring-Kontrolle gemäss Vertrag', visits, 'Einsatz', 240)], null, 12 + (k % 9)));
+    const rest = target - visits * 240;
+    const wasps = mi >= 4 && mi <= 8 ? Math.round((rest * 0.3) / 290) : Math.round((rest * 0.06) / 290);
+    const hours = Math.round((rest * 0.32) / 125), trips = Math.round(hours / 2.5);
+    const boxes = Math.max(0, Math.round((rest - wasps * 290 - hours * 125 - trips * 45) * 0.7 / 58));
+    const bait = Math.max(0, Math.round((rest - wasps * 290 - hours * 125 - trips * 45 - boxes * 58) / 28));
+    invoices.push(hist(`Sammelrechnung Einsätze ${MON[mi]} ${y}`, monitorCust[(k + 3) % monitorCust.length], dayIn(m, 26), [
+      L('Arbeitszeit Techniker', hours, 'Std', 125), L('Anfahrtspauschale', trips, 'Pauschal', 45), L('Wespennest (klein)', wasps, 'Pauschal', 290),
+      L('Köderbox gross inkl. Montage', boxes, 'Stk.', 58), L('Köderblock Nachfüllung', bait, 'kg', 28)
+    ].filter((l) => l.qty > 0), null, 10 + (k % 13)));
+  }
+  // Verrechnete Einzelaufträge der letzten drei Monate (für «Gewinn pro Auftrag» und die Auslastung)
+  const hjob = (title: string, cust: string, st: string, who: string, date: string, from: string, to: string, team: string[] = []) => {
+    const s0 = site(st);
+    return r({ title, customer_id: cust, site_id: st, contact_name: s0.contact_name, contact_email: s0.contact_email, contact_phone: s0.contact_phone, assignee_id: who, team_ids: team,
+      date, start_time: from, end_time: to, status: 'erledigt', notes: null, report: 'Arbeiten gemäss Auftrag ausgeführt.', billing: 'rechnung', bill_mode: null,
+      done_at: ts(date, to), created_by: 'e1', contract_id: null }, ts(paidAfter(date, -5)));
+  };
+  const single: [string, number, string, string, string, string[], ReturnType<typeof L>[]][] = [
+    ['Rattenbekämpfung Lagerhalle', 3, 'e4', '07:30', '12:00', ['e5'], [L('Arbeitszeit Techniker', 9, 'Std', 125), L('Anfahrtspauschale', 1, 'Pauschal', 45), L('Köderbox gross inkl. Montage', 18, 'Stk.', 58)]],
+    ['Wespennest Estrich', 3, 'e3', '13:00', '14:00', [], [L('Wespennest (gross)', 1, 'Pauschal', 350), L('Anfahrtspauschale', 1, 'Pauschal', 45)]],
+    ['Schabenbekämpfung Personalküche', 2, 'e2', '06:30', '09:30', [], [L('Arbeitszeit Techniker', 3, 'Std', 125), L('Anfahrtspauschale', 1, 'Pauschal', 45), L('Schaben-Gel und Fallen', 1, 'Pauschal', 180)]],
+    ['Taubenabwehr Innenhof', 2, 'e2', '08:00', '16:30', ['e4'], [L('Arbeitszeit Techniker', 15, 'Std', 125), L('Taubenabwehr-Netz inkl. Montage', 24, 'm²', 38)]],
+    ['Bettwanzen Behandlung Zimmer 12', 1, 'e5', '09:00', '12:30', [], [L('Bettwanzen Behandlung', 1, 'Pauschal', 980), L('Anfahrtspauschale', 1, 'Pauschal', 45)]],
+    ['Mäusebekämpfung Keller', 1, 'e3', '13:30', '17:30', [], [L('Arbeitszeit Techniker', 4, 'Std', 125), L('Köderbox klein inkl. Montage', 6, 'Stk.', 32)]]
+  ];
+  single.forEach(([title, k, who, from, to, team, lines], i) => {
+    const [cust, st] = jobCust[i % jobCust.length], date = dayIn(mAgo(k), 6 + i * 3);
+    const j = hjob(title, cust, st, who, date, from, to, team);
+    jobs.push(j);
+    invoices.push(hist(title, cust, paidAfter(date, 1), lines, String(j.id), 14));
+  });
+  // Ausgaben (Belege ohne Lohn): Miete, Telefon, Büro, Fahrzeuge, Material, Versicherung, Treuhand, Gebühren
+  const EX = (date: string, category: string, supplier: string, text: string, amount: number, vat_rate: number) =>
+    r({ date, category, supplier, text, amount, vat_rate, file_path: null, file_name: null, created_by: 'e7' }, ts(date, '17:00'));
+  const expenses: Row[] = [];
+  for (let k = 23; k >= 0; k--) {
+    const m = mAgo(k), mi = Number(m.slice(5, 7)) - 1, last = k === 0 ? now.getDate() : 28;
+    const add = (d: number, ...a: [string, string, string, number, number]) => { if (d <= last) expenses.push(EX(on(m, d), ...a)); };
+    const w = 1 + (((k * 53) % 11) - 5) / 50;
+    add(1, 'miete', 'Immobilien Tössfeld AG', 'Miete Büro und Lager', 3200, 0);
+    add(1, 'fahrzeug', 'Leasing Beispiel AG', 'Leasing 3 Lieferwagen', 1485, 8.1);
+    add(3, 'gebuehren', 'Bank Beispiel', 'Kontoführung und Zahlungsverkehr', 42, 0);
+    add(5, 'telefon', 'Kommunikation Nord AG', 'Telefon und Internet', Math.round(296 * w * 20) / 20, 8.1);
+    add(12, 'material', 'Schädlingsbedarf Grosshandel AG', 'Köder, Gel und Insektizide', Math.round(2350 * SEASON[mi] * w * 20) / 20, 8.1);
+    add(18, 'fahrzeug', 'Tankkarte Muster', 'Treibstoff Tankkarte', Math.round(980 * SEASON[mi] * w * 20) / 20, 8.1);
+    if (k % 2 === 0) add(20, 'buero', 'Papeterie Zentrum GmbH', 'Büromaterial und Druckerpatronen', Math.round(240 * w * 20) / 20, 8.1);
+    if (mi === 0) add(10, 'versicherung', 'Versicherung Beispiel AG', 'Betriebs- und Haftpflichtversicherung', 4860, 0);
+    if (mi % 3 === 0) add(15, 'beratung', 'Treuhand Muster GmbH', 'Treuhand Quartalsabschluss', 1650, 8.1);
+    if (mi % 4 === 1) add(22, 'unterhalt', 'Reinigung Blitz GmbH', 'Reinigung Lager und Fahrzeuge', 380, 8.1);
+    if (mi === 2 || mi === 9) add(24, 'weiterbildung', 'Kurszentrum Schädlingsbekämpfung', 'Weiterbildung Fachbewilligung', 950, 0);
+    if (mi === 3) add(8, 'werbung', 'Druckerei Beispiel AG', 'Flyer und Fahrzeugbeschriftung', 1240, 8.1);
+  }
+  // Werbekosten früherer Monate (die letzten drei Monate stehen oben bei den Anfragen)
+  for (let k = 23; k >= 3; k--) {
+    ad_costs.push(r({ month: `${mAgo(k)}-01`, source: 'google_ads', amount: 380 + ((k * 41) % 180) }));
+    if (k % 3 !== 0) ad_costs.push(r({ month: `${mAgo(k)}-01`, source: 'facebook', amount: 60 + ((k * 17) % 70) }));
+  }
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),

@@ -23,7 +23,8 @@ const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
   fahrzeuge: lazy(() => import('../modules/flotte/Fahrzeuge')),
   maschinen: lazy(() => import('../modules/flotte/Maschinen')),
   mitarbeiterbereich: lazy(() => import('../modules/personal/Personal')),
-  buchhaltung: lazy(() => import('../modules/buchhaltung/Buchhaltung'))
+  buchhaltung: lazy(() => import('../modules/buchhaltung/Buchhaltung')),
+  cockpit: lazy(() => import('../modules/cockpit/Cockpit'))
 };
 
 export default function ModulePage() {
