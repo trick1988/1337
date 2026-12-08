@@ -11,7 +11,7 @@ const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
-const KEY = 'trick2-demo-v15';
+const KEY = 'trick2-demo-v16';
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const item = async (p, code) => (await db(p)).data.plan_items.find((i) => i.code === code && i.plan_id === PLAN);
 let PLAN = '';
@@ -201,7 +201,7 @@ async function pdfText(buf) {
   const ctx2 = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'de-CH', storageState: await ctx.storageState() });
   const r = await ctx2.newPage(); watch(r);
   await r.goto('http://localhost:4993/index.html');
-  await r.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v15')); d.session = null; localStorage.setItem('trick2-demo-v15', JSON.stringify(d)); });
+  await r.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v16')); d.session = null; localStorage.setItem('trick2-demo-v16', JSON.stringify(d)); });
   await loginMail(r, 'daniel.steiner@muster-sb.ch');
   await openPlan(r);
   ok(await r.locator('.etools .tool', { hasText: 'Fliegenlampe' }).count() === 0 && await r.locator('.etools .tool', { hasText: /^Artikel$/ }).count() === 0, 'Daniel (nur lesen): keine Artikel-Werkzeuge');

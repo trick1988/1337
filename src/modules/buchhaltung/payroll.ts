@@ -1,7 +1,8 @@
 // Lohnabrechnung: Monats- und Stundenlohn, Provision (Schwelle pro Monat, bei Rechnung oder bei Zahlung, Auszahlung alle n Monate),
 // 13. Monatslohn, Abzüge, Ferien und Überstunden. Reine Rechenfunktionen ohne Datenbank (getestet in tests/payroll.test.mjs).
-import type { CommMonth, Invoice, LeaveEntry, PayCompany, PayInfo, PayLine, PaySettings, Payslip, TimeEntry } from '../../lib/data';
+import type { CommMonth, ExpenseClaim, Invoice, LeaveEntry, PayCompany, PayInfo, PayLine, PaySettings, Payslip, TimeEntry } from '../../lib/data';
 import { r05, totals } from './invoice';
+import { claimLines } from '../spesen/spesen';
 
 const r2 = (n: number) => Math.round(n * 100 + Number.EPSILON * 100) / 100;
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -135,6 +136,7 @@ export interface BuildInput {
   earlier: Payslip[];                // frühere Abrechnungen der Person (für bereits ausbezahlte Provision)
   leave: LeaveEntry[];
   manual?: PayLine[];                // von Hand ergänzte Zeilen (Bonus, Spesen, Abzug …), bleiben beim Neuberechnen erhalten
+  claims?: ExpenseClaim[];           // genehmigte Spesen aus dem Modul «Spesen» für diese Abrechnung (claimsForSlip)
 }
 
 /** Lohnzeilen, Summen und Angaben einer Abrechnung */
@@ -177,7 +179,7 @@ export function buildPayslip(i: BuildInput): { lines: PayLine[]; info: PayInfo; 
   pct('Krankentaggeld', g, num(co.ktg_pct));
   if (num(s.bvg_amount) > 0) lines.push(auto({ text: 'BVG (Pensionskasse)', kind: 'abzug', amount: r05(num(s.bvg_amount)) }));
   pct('Quellensteuer', g, num(s.qst_pct));
-  lines.push(...manual.filter((l) => l.kind === 'abzug'), ...manual.filter((l) => l.kind === 'spesen'));
+  lines.push(...manual.filter((l) => l.kind === 'abzug'), ...claimLines(i.claims ?? []), ...manual.filter((l) => l.kind === 'spesen'));
 
   const deductions = r2(lines.filter((l) => l.kind === 'abzug').reduce((x, l) => x + l.amount, 0));
   const spesen = r2(lines.filter((l) => l.kind === 'spesen').reduce((x, l) => x + l.amount, 0));

@@ -115,7 +115,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
                   const p = cur.perms[m.key];
                   return (
                     <div className="rrow" key={m.key}>
-                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}{m.key === 'fahrzeuge' && <small className="rhint">{cur.fleet_all ? 'mit Belegen aller' : 'Belege aller: Schalter oben'}</small>}{m.key === 'einsatzplanung' && <small className="rhint">{cur.price_free ? 'mit eigenen Preisen' : 'Preise: Schalter oben'}</small>}</span></span>
+                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'spesen' && <small className="rhint">bearbeiten = Spesen aller freigeben</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}{m.key === 'fahrzeuge' && <small className="rhint">{cur.fleet_all ? 'mit Belegen aller' : 'Belege aller: Schalter oben'}</small>}{m.key === 'einsatzplanung' && <small className="rhint">{cur.price_free ? 'mit eigenen Preisen' : 'Preise: Schalter oben'}</small>}</span></span>
                       <span><Toggle on={!!p} label={`${m.label}: Zugriff`} onChange={(v) => setPerm(m.key, v, false)} /></span>
                       <span><Check on={!!p?.edit} disabled={!p} label={`${m.label}: bearbeiten`} onChange={(v) => setPerm(m.key, true, v)} /></span>
                     </div>

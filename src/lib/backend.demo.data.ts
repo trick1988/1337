@@ -52,7 +52,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true,
+    km_rate: 0.7, exp_receipt_min: 0, exp_limits: {}, exp_flats: [] },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
@@ -75,14 +76,16 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
     visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null },
   expenses: { category: 'andere', supplier: null, text: null, vat_rate: 8.1, file_path: null, file_name: null },
   dunnings: { fee: 0, sent: 'pdf', created_by: null },
-  payments: { invoice_id: null, currency: 'CHF', reference: null, debtor: null, message: null, source: 'hand', bank_key: null, created_by: null }
+  payments: { invoice_id: null, currency: 'CHF', reference: null, debtor: null, message: null, source: 'hand', bank_key: null, created_by: null },
+  expense_claims: { text: null, vat_rate: 0, km: null, km_rate: null, job_id: null, customer_id: null, file_path: null, file_name: null, status: 'offen', reason: null,
+    decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
-  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del']],
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del']],
@@ -208,6 +211,12 @@ export function demoData(ctx: Ctx): DataApi {
       case 'expenses': return has('cockpit', w);
       // Mahnwesen und Zahlungen: wie die Buchhaltung (wie die Policies in 0016_mahnwesen.sql)
       case 'dunnings': case 'payments': return has('buchhaltung', w);
+      // Spesen: eigene erfassen und sehen; mit «bearbeiten» alle freigeben; die Lohnverwaltung liest mit (wie die Policies in 0017_spesen.sql)
+      case 'expense_claims':
+        if (op === 'r') return (has('spesen') && (x.profile_id === uid() || has('spesen', true))) || canPayroll();
+        if (op === 'i') return has('spesen') && x.profile_id === uid();
+        if (op === 'u') return has('spesen') && (x.profile_id === uid() || has('spesen', true));
+        return has('spesen') && ((x.profile_id === uid() && ['offen', 'abgelehnt'].includes(String(x.status))) || (isAdmin() && !x.payslip_id));
     }
     return false;
   }
@@ -653,6 +662,154 @@ export function demoData(ctx: Ctx): DataApi {
     }
     if (x.bank_key && rowsOf('payments').some((y) => y.id !== x.id && y.company_id === x.company_id && y.bank_key === x.bank_key)) fail('Diese Gutschrift ist schon eingelesen.');
   }
+  // wie expense_claims_guard und die Prüfungen in 0017_spesen.sql
+  const CLAIM_CATS = ['verpflegung', 'uebernachtung', 'oev', 'parkieren', 'material', 'telefon', 'uebriges', 'km', 'pauschale'];
+  const LIMIT_CATS = CLAIM_CATS.slice(0, 7);
+  const isObj = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
+  const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
+  function claimSettings(x: Row) {
+    if (x.km_rate !== undefined && !between(x.km_rate, 0, 5)) fail('Bitte den Kilometer-Ansatz prüfen (Fr. 0.00 bis 5.00).');
+    if (x.exp_receipt_min != null && !between(x.exp_receipt_min, 0, 10000)) fail('Bitte den Betrag für die Belegpflicht prüfen (Fr. 0 bis 10 000).');
+    if (x.exp_limits !== undefined && (!isObj(x.exp_limits) || Object.entries(x.exp_limits).some(([k, v]) => !LIMIT_CATS.includes(k) || typeof v !== 'number' || !between(v, 0, 100000)))) fail('Bitte die Höchstbeträge prüfen.');
+    if (x.exp_flats !== undefined) {
+      const f = x.exp_flats;
+      if (!Array.isArray(f) || f.length > 20 || f.some((e) => !isObj(e) || typeof e.label !== 'string' || typeof e.amount !== 'number' || String(e.label).trim().length < 1 || String(e.label).trim().length > 60 || !between(e.amount, 0, 1000))
+        || new Set(f.map((e) => String((e as Row).label).trim().toLowerCase())).size !== f.length) fail('Bitte die Pauschalen prüfen (Name 1 bis 60 Zeichen, jeder Name einmal, Betrag bis Fr. 1000).');
+    }
+    if (x.km_rate !== undefined) x.km_rate = Number(x.km_rate);
+    if (x.exp_receipt_min != null) x.exp_receipt_min = Number(x.exp_receipt_min);
+  }
+  function claimGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'company_settings') return claimSettings(x);
+    if (t !== 'expense_claims') return;
+    const me = uid(), now = new Date().toISOString();
+    if (!Number.isFinite(Number(x.amount ?? 0)) || !Number.isFinite(Number(x.vat_rate ?? 0)) || (x.km != null && x.km !== '' && !Number.isFinite(Number(x.km)))) fail('Bitte den Betrag prüfen.');
+    let content: boolean, resubmit = false;
+    if (old) {
+      x.company_id = old.company_id; x.profile_id = old.profile_id; x.created_at = old.created_at;
+      x.payslip_id = old.payslip_id; x.km_rate = old.km_rate;
+      content = ['date', 'category', 'text', 'job_id', 'customer_id', 'file_path'].some((k) => (x[k] ?? null) !== (old[k] ?? null))
+        || num(x.amount) !== num(old.amount) || num(x.km) !== num(old.km);
+    } else {
+      if (me) x.profile_id = me;
+      if (!personIn(x.company_id, x.profile_id)) fail('Diese Person gehört nicht zur Firma.');
+      Object.assign(x, { status: 'offen', reason: null, decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null, km_rate: null, created_at: now });
+      content = true;
+    }
+    x.amount = num(x.amount) ?? 0; x.vat_rate = num(x.vat_rate) ?? 0; x.km = num(x.km);
+    const cs = rowsOf('company_settings').find((y) => y.company_id === x.company_id);
+    const rate = Number(cs?.km_rate ?? 0.7), min = !cs || cs.exp_receipt_min === undefined ? 0 : (cs.exp_receipt_min as number | null);
+    const flats = Array.isArray(cs?.exp_flats) ? cs!.exp_flats as Row[] : [];
+
+    if (content) {
+      if (old && me) {
+        if (old.profile_id !== me) fail('Spesen ändert nur die Person, die sie erfasst hat.');
+        if (!['offen', 'abgelehnt'].includes(String(old.status))) fail('Genehmigte oder ausbezahlte Spesen lassen sich nicht mehr ändern.');
+      }
+      // Abgelehnte Spesen korrigiert: wieder offen zur Freigabe
+      if (old && old.status === 'abgelehnt') {
+        resubmit = true;
+        Object.assign(x, { status: 'offen', reason: null, decided_by: null, decided_at: null, payout: null, paid_at: null });
+      }
+      x.text = squash(x.text) || null;
+      if (!CLAIM_CATS.includes(String(x.category))) fail('Bitte eine Kategorie wählen.');
+      if (!ISO.test(String(x.date ?? '')) || String(x.date) < '2000-01-01' || String(x.date) > plusDays(1)) fail('Bitte das Datum prüfen (nicht in der Zukunft).');
+      if (x.category === 'km') {
+        if (x.km == null || !(Number(x.km) > 0)) fail('Bitte die gefahrenen Kilometer angeben.');
+        if (!x.text) fail('Bitte die Strecke angeben (z. B. Winterthur – Zürich und zurück).');
+        if (x.km_rate == null) x.km_rate = rate;
+        x.km = Math.round(Number(x.km) * 10) / 10;
+        x.amount = Math.round(Number(x.km) * Number(x.km_rate) * 100) / 100; x.vat_rate = 0;
+      } else { x.km = null; x.km_rate = null; }
+      if (x.category === 'pauschale' && (!old || x.category !== old.category || x.text !== old.text || Number(x.amount) !== Number(old.amount))) {
+        const f = flats.find((e) => String(e?.label ?? '').trim().toLowerCase() === String(x.text ?? '').toLowerCase()) ?? fail('Diese Pauschale gibt es im Spesenreglement nicht.');
+        x.text = String(f.label).trim(); x.amount = Number(f.amount);
+      }
+      if (x.category === 'pauschale') x.vat_rate = 0;
+      // Beleg: nur aus dem eigenen Ordner; Pflicht nach Reglement (nicht bei Kilometern und Pauschalen)
+      if (!x.file_path) { x.file_path = null; x.file_name = null; }
+      else if (!old || x.file_path !== old.file_path) {
+        const f = String(x.file_path);
+        if (!f.startsWith(`${String(x.company_id)}/personal/${String(x.profile_id)}/`) || f.includes('..')) fail('Ungültiger Beleg.');
+      }
+      if (!['km', 'pauschale'].includes(String(x.category)) && !x.file_path && min != null && Number(x.amount) > Number(min))
+        fail(Number(min) === 0 ? 'Bitte den Beleg fotografieren oder hochladen.' : `Über Fr. ${Number(min).toFixed(2)} braucht es einen Beleg. Bitte fotografieren oder hochladen.`);
+      // Auftrag und Kunde aus der eigenen Firma (der Auftrag bringt seinen Kunden mit)
+      if (x.job_id && (!old || x.job_id !== old.job_id)) {
+        const j = rowsOf('jobs').find((y) => y.id === x.job_id && y.company_id === x.company_id) ?? fail('Auftrag nicht gefunden.');
+        if (!x.customer_id) x.customer_id = j.customer_id ?? null;
+      }
+      if (x.customer_id && (!old || x.customer_id !== old.customer_id) && !rowsOf('customers').some((y) => y.id === x.customer_id && y.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    }
+
+    if (old) {
+      // MWST-Satz (für die Vorsteuer): die Person, solange offen, oder wer freigibt, bis ausbezahlt
+      if (Number(x.vat_rate) !== Number(old.vat_rate) && !['km', 'pauschale'].includes(String(x.category)) && me
+        && !((old.profile_id === me && ['offen', 'abgelehnt'].includes(String(old.status))) || (has('spesen', true) && ['offen', 'genehmigt'].includes(String(old.status)) && !old.payslip_id)))
+        fail('Den MWST-Satz ändern die Person (solange offen) und wer Spesen freigibt.');
+      if (x.status !== old.status && !resubmit) {
+        if (me) {
+          if (!has('spesen', true)) fail('Spesen freigeben dürfen der Admin und Personen mit «Spesen bearbeiten».');
+          if (old.profile_id === me && !isAdmin()) fail('Eigene Spesen gibt eine andere Person frei.');
+        }
+        if (old.payslip_id) fail('Diese Spesen sind in einer Lohnabrechnung. Bitte zuerst dort entfernen (neu berechnen).');
+        if (x.status === 'ausbezahlt' && old.status !== 'genehmigt') fail('Auszahlen lassen sich nur genehmigte Spesen.');
+        if (old.status === 'ausbezahlt' && x.status !== 'genehmigt') fail('Ausbezahlte Spesen lassen sich nur auf «genehmigt» zurücksetzen.');
+        const keep = { decided_by: old.decided_by ?? null, decided_at: old.decided_at ?? null, reason: old.reason ?? null };
+        if (x.status === 'genehmigt') Object.assign(x, old.status !== 'ausbezahlt' ? { decided_by: me || null, decided_at: now, reason: null } : keep, { payout: null, paid_at: null });
+        else if (x.status === 'abgelehnt') {
+          x.reason = squash(x.reason) || null;
+          if (!x.reason) fail('Bitte einen Grund für die Ablehnung angeben.');
+          Object.assign(x, { decided_by: me || null, decided_at: now, payout: null, paid_at: null });
+        } else if (x.status === 'offen') Object.assign(x, { decided_by: null, decided_at: null, reason: null, payout: null, paid_at: null });
+        else if (x.status === 'ausbezahlt') {
+          Object.assign(x, keep, { payout: 'separat', paid_at: x.paid_at || todayISO() });
+          if (!ISO.test(String(x.paid_at)) || String(x.paid_at) < String(x.date) || String(x.paid_at) > plusDays(1)) fail('Bitte das Datum der Auszahlung prüfen.');
+        } else fail('Ungültiger Status.');
+      } else if (!resubmit) {
+        Object.assign(x, { decided_by: old.decided_by ?? null, decided_at: old.decided_at ?? null, reason: old.reason ?? null, payout: old.payout ?? null, paid_at: old.paid_at ?? null });
+      }
+    }
+    // Spalten wie in der Tabelle
+    if (!between(x.amount, 0, 100000)) fail('Bitte den Betrag prüfen.');
+    if (!between(x.vat_rate, 0, 30)) fail('Bitte den MWST-Satz prüfen.');
+    if (x.km != null && !between(x.km, 0.1, 10000)) fail('Bitte die Kilometer prüfen.');
+    if (String(x.text ?? '').length > 200 || String(x.reason ?? '').length > 300 || String(x.file_path ?? '').length > 300 || String(x.file_name ?? '').length > 200) fail('Text zu lang.');
+    x.amount = Math.round(Number(x.amount) * 100) / 100; x.vat_rate = Math.round(Number(x.vat_rate) * 100) / 100;
+    x.updated_at = now;
+  }
+  // wie payslip_claims_fix: Lohnzeilen mit «claims» nur aus genehmigten Spesen der Person bis Ende des Lohnmonats, Betrag = Summe
+  function claimFix(t: Table, x: Row, old?: Row) {
+    if (t !== 'payslips' || !Array.isArray(x.lines) || !(x.lines as unknown[]).some((l) => isObj(l) && 'claims' in l)) return;
+    const month = String(old ? old.month : x.month);
+    if (!ISO.test(month)) return;   // payGuard meldet den Fehler
+    const [y, m] = month.split('-').map(Number), mEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const seen = new Set<unknown>(), out: unknown[] = [];
+    for (const l of x.lines as unknown[]) {
+      if (!isObj(l) || !('claims' in l)) { out.push(l); continue; }
+      const ids = Array.isArray(l.claims) ? (l.claims as unknown[]).filter((e) => typeof e === 'string') : [];
+      const ok = rowsOf('expense_claims').filter((c) => ids.includes(c.id) && !seen.has(c.id) && c.company_id === x.company_id && c.profile_id === x.profile_id
+        && ['genehmigt', 'ausbezahlt'].includes(String(c.status)) && (c.payslip_id == null || c.payslip_id === x.id) && (c.payout ?? 'lohn') === 'lohn' && String(c.date) <= mEnd)
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
+      if (!ok.length) continue;
+      ok.forEach((c) => seen.add(c.id));
+      out.push({ ...l, kind: 'spesen', claims: ok.map((c) => c.id), amount: Math.round(ok.reduce((a, c) => a + Number(c.amount), 0) * 100) / 100 });
+    }
+    x.lines = out;
+  }
+  // wie payslip_claims_sync: Spesen mit der Abrechnung verknüpfen; mit der Freigabe des Lohns «ausbezahlt»
+  function claimSync(s: Row) {
+    const ids = new Set((s.lines as Row[]).flatMap((l) => (isObj(l) && Array.isArray(l.claims) ? l.claims as unknown[] : [])));
+    const now = new Date().toISOString(), done = s.status === 'freigegeben';
+    for (const c of rowsOf('expense_claims')) {
+      if (c.payslip_id === s.id && !ids.has(c.id)) Object.assign(c, { payslip_id: null, payout: null, paid_at: null, status: 'genehmigt', updated_at: now });
+      else if (ids.has(c.id) && c.company_id === s.company_id && c.profile_id === s.profile_id)
+        Object.assign(c, { payslip_id: s.id, payout: 'lohn', status: done ? 'ausbezahlt' : 'genehmigt', paid_at: done ? zurichDay(s.released_at ?? now) : null, updated_at: now });
+    }
+  }
+  // wie payslip_claims_free: Abrechnung gelöscht, ihre Spesen warten wieder auf den nächsten Lohn
+  const claimFree = (slipId: unknown) => rowsOf('expense_claims').filter((c) => c.payslip_id === slipId)
+    .forEach((c) => Object.assign(c, { payslip_id: null, payout: null, paid_at: null, status: 'genehmigt', updated_at: new Date().toISOString() }));
   /** wie dunnings_sync: Stufe und Frist am Beleg aus der höchsten Mahnung */
   function dunSync(invId: unknown) {
     const inv = rowsOf('invoices').find((y) => y.id === invId);
@@ -762,7 +919,7 @@ export function demoData(ctx: Ctx): DataApi {
     const wages = new Map<string, { month: string; gross: number; extra: number; n: number }>();
     for (const p of mine('payslips')) {
       const w = wages.get(String(p.month)) ?? { month: String(p.month), gross: 0, extra: 0, n: 0 };
-      const sp = (Array.isArray(p.lines) ? p.lines as Row[] : []).filter((l) => l.kind === 'spesen').reduce((a, l) => a + Number(l.amount ?? 0), 0);
+      const sp = (Array.isArray(p.lines) ? p.lines as Row[] : []).filter((l) => l.kind === 'spesen' && !('claims' in l)).reduce((a, l) => a + Number(l.amount ?? 0), 0);
       w.gross += Number(p.gross ?? 0); w.extra += sp + Number(ps.get(p.profile_id)?.bvg_amount ?? 0); w.n += 1;
       wages.set(w.month, w);
     }
@@ -783,6 +940,8 @@ export function demoData(ctx: Ctx): DataApi {
       machines: mine('service_logs').filter((l) => l.machine_id && l.cost != null && inRange(l.date)).map((l) => ({ date: l.date, cost: Number(l.cost) })),
       ads: mine('ad_costs').filter((a) => String(a.month) >= from.slice(0, 7) + '-01' && String(a.month) <= to).map((a) => ({ month: a.month, amount: Number(a.amount) })),
       expenses: mine('expenses').filter((e) => inRange(e.date)).map((e) => ({ date: e.date, category: e.category, amount: Number(e.amount), vat_rate: Number(e.vat_rate) })),
+      spesen: mine('expense_claims').filter((c) => ['genehmigt', 'ausbezahlt'].includes(String(c.status)) && inRange(c.date))
+        .map((c) => ({ date: c.date, category: c.category, amount: Number(c.amount), vat_rate: Number(c.vat_rate) })),
       customers: mine('customers').filter((c) => custIds.has(c.id)).map((c) => ({ id: c.id, name: c.name })),
       people: ctx.people().filter((p) => p.company_id === co && p.active && p.role !== 'superadmin')
         .map((p) => ({ id: p.id, full_name: p.full_name, workload: Number(ps.get(p.id)?.workload ?? 100) }))
@@ -814,16 +973,17 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'planner_prefs') { x.profile_id ??= uid(); if (rowsOf(t).some((y) => y.profile_id === x.profile_id)) fail('Pro Person nur eine Reihenfolge.'); }
       if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
-      if (t === 'vehicle_receipts') x.profile_id = uid();
+      if (t === 'vehicle_receipts' || t === 'expense_claims') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
       if (t === 'invoices') leadsFromInvoice(x);
       if (t === 'dunnings') dunSync(x.invoice_id);
       if (t === 'payments') paySync(x.invoice_id, false);
+      if (t === 'payslips') claimSync(x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -834,7 +994,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       Object.assign(x!, next);
@@ -842,12 +1002,14 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') receiptKm(x!);
       if (t === 'invoices') leadsFromInvoice(x!);
       if (t === 'jobs') leadsFromJob(x!, before);
+      if (t === 'payslips') claimSync(x!);
       await ctx.done();
     },
     async remove(t, id) {
       const x = rowsOf(t).find((y) => y.id === id);
       if (!x || !allowed(t, 'd', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
+      if (t === 'payslips') claimFree(id);
       removeRow(t, id);
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
       if (t === 'payments') paySync(x!.invoice_id, true);
@@ -970,10 +1132,15 @@ export function demoData(ctx: Ctx): DataApi {
       // fremde persönliche Datei: mit «Mitarbeiterbereich bearbeiten», oder ein Tankbeleg für wen alle Belege sehen darf
       if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)
         && !(canFleetAll() && rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo()))
-        && !(has('cockpit') && rowsOf('expenses').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
+        && !(has('cockpit') && rowsOf('expenses').some((r) => r.file_path === path && r.company_id === myCo()))
+        && !((has('spesen', true) || canPayroll()) && rowsOf('expense_claims').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
-    async removeFile(path) { delete S().files[path]; await ctx.done(); },
+    async removeFile(path) {
+      // wie claim_file_locked: der Beleg genehmigter oder ausbezahlter Spesen bleibt (die Ablage meldet dann keinen Fehler)
+      if (!rowsOf('expense_claims').some((c) => c.file_path === path && ['genehmigt', 'ausbezahlt'].includes(String(c.status)))) delete S().files[path];
+      await ctx.done();
+    },
     async geocode(p) {
       const hit = DEMO_GEO[placeKey(p)];
       return hit ? { ...hit } : cachedGeocode(p, geocodeSwiss);

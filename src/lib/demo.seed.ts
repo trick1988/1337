@@ -1,7 +1,7 @@
 // Beispieldaten der Module für die Demo-Firma «Muster Schädlingsbekämpfung AG» (c1).
 // Alle Firmen, Personen und Adressen sind erfunden.
 import { localISO } from './format';
-import type { Invoice, LeaveEntry, PaySettings, Payslip, Row, TimeEntry } from './data';
+import type { ExpenseClaim, Invoice, LeaveEntry, PaySettings, Payslip, Row, TimeEntry } from './data';
 import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
 import { totals } from '../modules/buchhaltung/invoice';
 import { addDays as addD, addMonths as addM, endOfMonth } from '../modules/vertraege/contract';
@@ -343,7 +343,8 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
         ] }
       ] } })
   ];
-  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal' })];
+  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal',
+    km_rate: 0.7, exp_receipt_min: 0, exp_limits: { verpflegung: 30, uebernachtung: 180 }, exp_flats: [{ label: 'Mittagessen auswärts', amount: 20 }, { label: 'Pikett-Nachtessen', amount: 25 }] })];
   // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
   const fr = (name: string, price: number | null, sort: number, label: string | null = null) => r({ name, label, price, sort });
   const flat_rates = [
@@ -444,11 +445,51 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     LV('e1', 'ueberstunden', on(prev, 28), 4, 'Quartalsabschluss'),
     LV('e1', 'ueberstunden', on(cur, 1), -2, 'Kompensiert')
   ];
-  // Vormonat: freigegebene Abrechnungen (im Mitarbeiterbereich sichtbar)
+  // Spesen (0017_spesen.sql): offen, genehmigt, abgelehnt, ausbezahlt mit dem Lohn des Vormonats oder separat.
+  // Eigene IDs, damit die IDs der übrigen Beispieldaten gleich bleiben.
+  let sn = 0;
+  const sp = (who: string, d: string, category: string, text: string, amount: number, vat_rate: number, o: Record<string, unknown> = {}): Row => {
+    const created = ts(d, '18:10');
+    return { id: 'sp' + ++sn, company_id: C, profile_id: who, date: d, category, text, amount, vat_rate, km: null, km_rate: null, job_id: null, customer_id: null,
+      file_path: null, file_name: null, status: 'offen', reason: null, decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null,
+      created_at: created, updated_at: created, ...o };
+  };
+  const spf = (who: string, f: string) => ({ file_path: `${C}/personal/${who}/demo-${f}.svg`, file_name: `${f}.svg` });
+  const ok = (by: string, d: string) => ({ status: 'genehmigt', decided_by: by, decided_at: ts(d, '09:15') });
+  // im laufenden Monat (am Monatsanfang alle am 1.), damit sie noch auf keiner Lohnabrechnung stehen
+  const cm = (k: number) => { const d = inDays(-k); return d < `${cur}-01` ? `${cur}-01` : d; };
+  const expense_claims: Row[] = [
+    sp('e2', cm(1), 'verpflegung', 'Mittagessen Baustelle Hotel Seeblick', 38.5, 8.1, { ...spf('e2', 'spesen-essen'), customer_id: cH }),
+    sp('e2', cm(2), 'km', 'Winterthur – Frauenfeld und zurück (Lieferwagen in der Garage)', 25.2, 0, { km: 36, km_rate: 0.7 }),
+    sp('e2', cm(4), 'parkieren', 'Parkhaus Altstadt Frauenfeld', 8, 8.1, spf('e2', 'spesen-park')),
+    sp('e3', cm(6), 'material', 'Arbeitshandschuhe Baumarkt', 24.9, 8.1, { ...spf('e3', 'spesen-handschuhe'), status: 'abgelehnt', reason: 'Handschuhe bitte im Lager beziehen, sie sind vorrätig.', decided_by: 'e1', decided_at: ts(cm(5), '08:40') }),
+    sp('e3', cm(3), 'oev', 'Bus Frauenfeld Bahnhof – Lindenhof und zurück', 8.8, 8.1, spf('e3', 'spesen-bus')),
+    sp('e2', cm(8), 'pauschale', 'Mittagessen auswärts', 20, 0, ok('e1', cm(7))),
+    sp('e3', cm(9), 'km', 'Winterthur – Schaffhausen und zurück', 43.4, 0, { km: 62, km_rate: 0.7, ...ok('a1', cm(8)) }),
+    sp('e1', cm(2), 'telefon', 'Guthaben Pikett-Handy', 20, 8.1, spf('e1', 'spesen-handy')),
+    // Vormonat: mit dem Lohn ausbezahlt (in der Abrechnung unten) und einmal separat bar ausbezahlt
+    sp('e2', on(prev, 12), 'oev', 'Zugbillett Winterthur – Bern (Weiterbildung)', 47.6, 8.1, { ...spf('e2', 'spesen-zug'), ...ok('e1', on(prev, 13)) }),
+    sp('e2', on(prev, 18), 'pauschale', 'Mittagessen auswärts', 20, 0, ok('e1', on(prev, 19))),
+    sp('e3', on(prev, 5), 'uebernachtung', 'Hotel Kurs Fachbewilligung Bern', 145, 3.8, { ...spf('e3', 'spesen-hotel'), ...ok('a1', on(prev, 6)), status: 'ausbezahlt', payout: 'separat', paid_at: on(prev, 9) })
+  ];
+  const spesenFiles: Record<string, string> = {
+    [spf('e2', 'spesen-essen').file_path]: receiptSvg('RESTAURANT SEEBLICK', [['2 x Tagesmenü', '33.00'], ['2 x Mineral', '5.50'], ['inkl. MWST 8.1 %', '2.89']], '38.50', cm(1)),
+    [spf('e2', 'spesen-park').file_path]: receiptSvg('PARKHAUS ALTSTADT', [['Einfahrt 13:05', ''], ['Ausfahrt 16:50', ''], ['Parkgebühr', '8.00']], '8.00', cm(4)),
+    [spf('e3', 'spesen-handschuhe').file_path]: receiptSvg('BAUMARKT BEISPIEL', [['Arbeitshandschuhe Gr. 8', '24.90'], ['inkl. MWST 8.1 %', '1.87']], '24.90', cm(6)),
+    [spf('e3', 'spesen-bus').file_path]: receiptSvg('STADTBUS FRAUENFELD', [['Einzelbillett 2. Kl.', '4.40'], ['Einzelbillett 2. Kl.', '4.40']], '8.80', cm(3)),
+    [spf('e1', 'spesen-handy').file_path]: receiptSvg('KIOSK BAHNHOF', [['Guthaben Prepaid', '20.00'], ['inkl. MWST 8.1 %', '1.50']], '20.00', cm(2)),
+    [spf('e2', 'spesen-zug').file_path]: receiptSvg('SBB BILLETT', [['Winterthur – Bern', ''], ['Halbtax, retour 2. Kl.', '47.60']], '47.60', on(prev, 12)),
+    [spf('e3', 'spesen-hotel').file_path]: receiptSvg('HOTEL BAHNHOF BERN', [['1 Nacht Einzelzimmer', '135.00'], ['Kurtaxe', '10.00'], ['inkl. MWST 3.8 %', '5.33']], '145.00', on(prev, 5))
+  };
+
+  // Vormonat: freigegebene Abrechnungen (im Mitarbeiterbereich sichtbar), mit den genehmigten Spesen des Monats
   const earlier: Payslip[] = [];
+  const prevEnd = endOfMonth(`${prev}-01`);
   const payslips = pay_settings.map((s) => {
-    const b = buildPayslip({ month: prev, s, co: pay_company[0] as never, times: time_entries as TimeEntry[], invoices: invoices as Invoice[], earlier, leave: leave_entries });
+    const claims = expense_claims.filter((c) => c.profile_id === s.profile_id && c.status === 'genehmigt' && String(c.date) <= prevEnd && String(c.date) >= `${prev}-01`) as unknown as ExpenseClaim[];
+    const b = buildPayslip({ month: prev, s, co: pay_company[0] as never, times: time_entries as TimeEntry[], invoices: invoices as Invoice[], earlier, leave: leave_entries, claims });
     const p = r({ profile_id: s.profile_id, month: `${prev}-01`, status: 'freigegeben', ...b, released_at: ts(on(prev, 25), '17:00'), created_by: 'e7', updated_at: ts(on(prev, 25), '17:00') }, ts(on(prev, 25), '16:00')) as Payslip;
+    for (const c of claims) Object.assign(c, { payslip_id: p.id, payout: 'lohn', status: 'ausbezahlt', paid_at: on(prev, 25) });
     earlier.push(p);
     return p;
   });
@@ -636,9 +677,9 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   }
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims },
     files: {
-      ...rapportFiles, ...photoFiles, ...receiptFiles,
+      ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [fp]: floorPlan(), [mp]: areaMap(),

@@ -3,7 +3,7 @@
 // Jede Person sieht nur, was zu ihren freigegebenen Modulen gehört.
 import { useEffect, useState } from 'react';
 import { backend } from './backend';
-import { DOC_KINDS, type CompanySettings, type Contract, type Customer, type Doc, type Invoice, type Machine, type Vehicle } from './data';
+import { DOC_KINDS, type CompanySettings, type Contract, type Customer, type Doc, type ExpenseClaim, type Invoice, type Machine, type Vehicle } from './data';
 import { dateCH, daysUntil, localISO } from './format';
 import { addDays, deadlineSoon, dueBills, dueVisits, term } from '../modules/vertraege/contract';
 import { dunSettings, nextStep } from '../modules/buchhaltung/dunning';
@@ -39,6 +39,15 @@ export async function loadReminders(me: Me): Promise<Reminder[]> {
       const d = docs.filter((x) => x.kind === k.key).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
       if (d?.valid_until) add('doc' + k.key, `${k.label} läuft ab`, d.valid_until, '/m/mitarbeiterbereich');
     }
+  }
+  // Spesen (0017_spesen.sql): offene zur Freigabe (wer freigibt), abgelehnte eigene zum Korrigieren
+  if (canUse(me, 'spesen')) {
+    const cl = await safe(backend.list<ExpenseClaim>('expense_claims', { in: ['status', ['offen', 'abgelehnt']] }));
+    const admin = me.profile.role === 'admin';
+    const open = canUse(me, 'spesen', true) ? cl.filter((c) => c.status === 'offen' && (c.profile_id !== me.profile.id || admin)) : [];
+    if (open.length) out.push({ key: 'spf', text: open.length === 1 ? '1 Spesen-Eintrag freigeben' : `${open.length} Spesen-Einträge freigeben`, when: 'offen', to: '/m/spesen?ansicht=freigeben', level: 2 });
+    const back = cl.filter((c) => c.status === 'abgelehnt' && c.profile_id === me.profile.id);
+    if (back.length) out.push({ key: 'spa', text: back.length === 1 ? 'Spesen abgelehnt' : `${back.length} Spesen abgelehnt`, when: 'bitte korrigieren', to: '/m/spesen', level: 3 });
   }
   const overdue = invs.filter((i) => i.kind === 'rechnung' && i.due_date && daysUntil(i.due_date) < 0);
   // Serviceverträge: Kündigungsfrist läuft ab, Einsätze einplanen, Abo-Rechnungen erstellen

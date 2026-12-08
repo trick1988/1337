@@ -12,9 +12,11 @@ export interface CTime { profile_id: string; date: string; start_time: string; e
 export interface CCost { date: string; cost: number; job_id?: string | null }
 export interface CWage { month: string; gross: number; extra: number; n: number }
 export interface CExpense { date: string; category: ExpenseCategory; amount: number; vat_rate: number }
+/** Genehmigte und ausbezahlte Spesen der Mitarbeitenden (0017_spesen.sql) */
+export interface CClaim { date: string; category: string; amount: number; vat_rate: number }
 export interface CockpitData {
   invoices: CInvoice[]; jobs: CJob[]; time: CTime[]; material: CCost[]; wages: CWage[]; vehicles: CCost[]; machines: CCost[];
-  ads: { month: string; amount: number }[]; expenses: CExpense[]; customers: { id: string; name: string }[];
+  ads: { month: string; amount: number }[]; expenses: CExpense[]; spesen?: CClaim[]; customers: { id: string; name: string }[];
   people: { id: string; full_name: string; workload: number }[];
   settings: { weekly_hours: number; hour_cost: number | null; employer_pct: number };
 }
@@ -102,15 +104,16 @@ export const EXPENSE_CATS: { key: ExpenseCategory; label: string; vat: number }[
   { key: 'andere', label: 'Andere', vat: 8.1 }
 ];
 export const catLabel = (k: string) => EXPENSE_CATS.find((c) => c.key === k)?.label ?? k;
-export type CostGroup = 'loehne' | 'material' | 'fahrzeuge' | 'maschinen' | 'werbung' | Exclude<ExpenseCategory, 'material' | 'fahrzeug' | 'werbung'>;
+export type CostGroup = 'loehne' | 'spesen' | 'material' | 'fahrzeuge' | 'maschinen' | 'werbung' | Exclude<ExpenseCategory, 'material' | 'fahrzeug' | 'werbung'>;
 export const COST_LABEL: Record<CostGroup, string> = {
-  loehne: 'Löhne', material: 'Material', fahrzeuge: 'Fahrzeuge', maschinen: 'Maschinen', werbung: 'Werbung',
+  loehne: 'Löhne', spesen: 'Spesen', material: 'Material', fahrzeuge: 'Fahrzeuge', maschinen: 'Maschinen', werbung: 'Werbung',
   miete: 'Miete', versicherung: 'Versicherungen', telefon: 'Telefon und Internet', buero: 'Büro und Software', unterhalt: 'Unterhalt',
   weiterbildung: 'Weiterbildung', beratung: 'Treuhand und Beratung', gebuehren: 'Gebühren und Bank', andere: 'Andere Ausgaben'
 };
 /** Woraus sich eine Kostenart zusammensetzt (für den Hinweis beim Zeigen) */
 export const COST_HINT: Partial<Record<CostGroup, string>> = {
-  loehne: 'Bruttolöhne mit Arbeitgeberbeitrag AHV/ALV, BVG und Spesen',
+  loehne: 'Bruttolöhne mit Arbeitgeberbeitrag AHV/ALV, BVG und Spesen von Hand',
+  spesen: 'Genehmigte und ausbezahlte Spesen der Mitarbeitenden, ohne Vorsteuer',
   material: 'Lager-Abgänge zum Einkaufspreis und Ausgaben «Material»',
   fahrzeuge: 'Tankbelege, Service und Reparaturen, Ausgaben «Fahrzeuge»',
   maschinen: 'Wartung und Prüfung der Maschinen',
@@ -160,6 +163,7 @@ export function summarize(d: CockpitData, from: string, to: string): Summary {
   d.machines.filter((x) => between(x.date, from, to)).forEach((x) => { costs.maschinen += num(x.cost); });
   d.ads.filter((x) => x.month.slice(0, 10) >= monthOf(from) && x.month.slice(0, 10) <= to).forEach((x) => { costs.werbung += num(x.amount); });
   d.expenses.filter((x) => between(x.date, from, to)).forEach((x) => { costs[groupOf(x.category)] += expenseNet(x); });
+  (d.spesen ?? []).filter((x) => between(x.date, from, to)).forEach((x) => { costs.spesen += expenseNet(x); });
   (Object.keys(costs) as CostGroup[]).forEach((k) => { costs[k] = r2(costs[k]); });
   const costTotal = r2(Object.values(costs).reduce((s, x) => s + x, 0));
   const profit = r2(revenue - costTotal);

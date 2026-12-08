@@ -99,6 +99,11 @@ eq(s.costTotal, 11039.53, 'Kosten total');
 eq([s.profit, s.margin, s.estimated], [-10389.53, -1598.4, ['2027-03-01']], 'Gewinn, Marge, geschätzter Lohnmonat');
 eq(C.summarize(d, '2027-03-01', '2027-03-31').costs.loehne, 11140, 'Ganzer Monat: ganzer geschätzter Lohn');
 eq(C.summarize(d, '2027-02-01', '2027-02-10').costs.loehne, 11140, 'Abgerechneter Lohn zählt ganz, auch im angebrochenen Monat');
+// Spesen (0017_spesen.sql): eigene Kostenart ohne Vorsteuer, nur im Zeitraum
+const ds = { ...d, spesen: [{ date: '2027-03-05', category: 'verpflegung', amount: 108.1, vat_rate: 8.1 }, { date: '2027-03-06', category: 'km', amount: 29.4, vat_rate: 0 }, { date: '2027-03-20', category: 'km', amount: 50, vat_rate: 0 }] };
+const ss = C.summarize(ds, '2027-03-01', '2027-03-17');
+eq([ss.costs.spesen, ss.costTotal, s.costs.spesen], [129.4, 11168.93, 0], 'Spesen als Kostenart ohne Vorsteuer (100 + 29.40), nicht ausserhalb des Zeitraums, ohne Spesen 0');
+eq(C.COST_LABEL.spesen, 'Spesen', 'Bezeichnung der Kostenart');
 const r = C.costRanking(s);
 eq(r.slice(0, 2).map((x) => x.key), ['loehne', 'miete'], 'Kostenarten absteigend');
 ok(r.every((x) => x.amount > 0) && Math.abs(r.reduce((a, x) => a + x.share, 0) - 1) < 1e-9, 'Anteile ergeben 100 %, keine leeren');

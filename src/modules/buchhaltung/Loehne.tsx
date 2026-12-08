@@ -8,7 +8,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Invoice, LeaveEntry, LeaveKind, PayCompany, PayInfo, PayLine, PaySettings, Payslip, TimeEntry } from '../../lib/data';
+import type { CompanySettings, ExpenseClaim, Invoice, LeaveEntry, LeaveKind, PayCompany, PayInfo, PayLine, PaySettings, Payslip, TimeEntry } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
@@ -19,6 +19,7 @@ import {
   payLabel, revenueByMonth, sums, targetHours, todayYm, workdays, ym, ymAdd
 } from './payroll';
 import { openPayslipPdf } from './payslipOpen';
+import { claimsForSlip } from '../spesen/spesen';
 
 /** Löhne sehen und bearbeiten: Admin oder berechtigte Person, jeweils mit Zugriff auf die Buchhaltung (wie can_payroll in 0008) */
 export const canPayroll = (me: Me) => canUse(me, 'buchhaltung') && (me.profile.role === 'admin' || !!me.profile.payroll);
@@ -43,23 +44,26 @@ const LEAVE: Record<LeaveKind, string> = { ferien: 'Ferien', ferien_korrektur: '
 const STATUS: Record<Payslip['status'], [string, string]> = { entwurf: ['Entwurf', 'amber'], freigegeben: ['Freigegeben', 'green'] };
 const validYm = (m: string | undefined) => (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : todayYm());
 
-interface Inputs { times: TimeEntry[]; invoices: Invoice[]; earlier: Payslip[]; leave: LeaveEntry[] }
+interface Inputs { times: TimeEntry[]; invoices: Invoice[]; earlier: Payslip[]; leave: LeaveEntry[]; claims: ExpenseClaim[] }
 /** Alles, was für die Abrechnungen eines Monats nötig ist (nur die betroffenen Personen) */
 async function inputsFor(ss: PaySettings[], M: string): Promise<Inputs> {
   const ids = ss.map((s) => s.profile_id);
   const hourly = ss.filter((s) => s.pay_type === 'stunde').map((s) => s.profile_id);
   const comm = ss.filter((s) => s.commission).map((s) => s.profile_id);
-  if (!ids.length) return { times: [], invoices: [], earlier: [], leave: [] };
-  const [times, invoices, earlier, leave] = await Promise.all([
+  if (!ids.length) return { times: [], invoices: [], earlier: [], leave: [], claims: [] };
+  const [times, invoices, earlier, leave, claims] = await Promise.all([
     hourly.length ? backend.list<TimeEntry>('time_entries', { in: ['profile_id', hourly], gte: ['date', `${M}-01`], lte: ['date', lastDay(M)] }) : Promise.resolve([] as TimeEntry[]),
     comm.length ? backend.list<Invoice>('invoices', { eq: { kind: 'rechnung' }, in: ['seller_id', comm], gte: ['date', `${ymAdd(M, -30)}-01`] }) : Promise.resolve([] as Invoice[]),
     backend.list<Payslip>('payslips', { in: ['profile_id', ids], gte: ['month', `${ymAdd(M, -24)}-01`] }),
-    backend.list<LeaveEntry>('leave_entries', { in: ['profile_id', ids] })
+    backend.list<LeaveEntry>('leave_entries', { in: ['profile_id', ids] }),
+    // Genehmigte Spesen aus dem Modul «Spesen» (0017_spesen.sql) kommen ohne Abzüge auf die Abrechnung
+    backend.list<ExpenseClaim>('expense_claims', { in: ['profile_id', ids], lte: ['date', lastDay(M)] }).then((l) => l.filter((c) => c.status === 'genehmigt' || c.status === 'ausbezahlt')).catch(() => [] as ExpenseClaim[])
   ]);
-  return { times, invoices, earlier, leave };
+  return { times, invoices, earlier, leave, claims };
 }
-function build(s: PaySettings, M: string, i: Inputs, co: PayCompany | null, manual?: PayLine[]) {
-  const b = buildPayslip({ month: M, s, co, times: i.times, invoices: i.invoices, earlier: i.earlier.filter((p) => p.profile_id === s.profile_id), leave: i.leave, manual });
+function build(s: PaySettings, M: string, i: Inputs, co: PayCompany | null, manual?: PayLine[], slipId: string | null = null) {
+  const b = buildPayslip({ month: M, s, co, times: i.times, invoices: i.invoices, earlier: i.earlier.filter((p) => p.profile_id === s.profile_id), leave: i.leave, manual,
+    claims: claimsForSlip(i.claims, s.profile_id, M, slipId) });
   return { ...b, info: { ...b.info, text: co?.slip_text ?? null } as PayInfo };
 }
 function MonthNav({ value, onChange }: { value: string; onChange: (m: string) => void }) {
@@ -522,7 +526,7 @@ function Slip() {
       if (slip && !recalc) { setLines(slip.lines ?? []); setInfo(slip.info ?? {}); setDirty(false); return; }
       if (s && inp) {
         const manual = (recalc ? lines : slip?.lines ?? []).filter((l) => !l.auto);
-        const b = build(s, M, inp, co, manual.map((l) => ({ ...l, amount: num(l.amount) || 0 })));
+        const b = build(s, M, inp, co, manual.map((l) => ({ ...l, amount: num(l.amount) || 0 })), slip?.id ?? null);
         setLines(keepRaw(b.lines, manual)); setInfo(b.info); setDirty(true);
       }
     } catch (e) { setErr((e as Error).message); }
@@ -542,9 +546,11 @@ function Slip() {
     setDirty(true);
     if (!st.s || !st.inp || ro) { setLines(next); return; }
     const manual = next.filter((l) => !l.auto);
-    const b = build(st.s, M, st.inp, st.co, manual.map((l) => ({ ...l, amount: num(l.amount) || 0 })));
+    const b = build(st.s, M, st.inp, st.co, manual.map((l) => ({ ...l, amount: num(l.amount) || 0 })), st.slip?.id ?? null);
     setLines(keepRaw(b.lines, manual)); setInfo(b.info);
   };
+  /** Genehmigte Spesen, die noch nicht in dieser Abrechnung stehen (z. B. nach dem Erstellen genehmigt) */
+  const newClaims = !ro && st.inp ? claimsForSlip(st.inp.claims, pid, M, slip?.id ?? null).filter((c) => !lines.some((l) => l.claims?.includes(c.id))) : [];
   const setLine = (k: number, p: Partial<PayLine>) => change(lines.map((l, i) => (i === k ? { ...l, ...p } : l)));
   const c = info.commission;
 
@@ -597,6 +603,7 @@ function Slip() {
           {!ro && st.s && <button className="btn sm" onClick={() => void load(true)} disabled={busy} title="Lohn, Stunden, Provision und Abzüge neu berechnen. Eigene Zeilen bleiben."><Icon name="refresh" size={16} />Neu berechnen</button>}
         </div>
         {!slip && <p className="note small">Vorschlag aus Lohnangaben{st.s?.pay_type === 'stunde' ? ', Zeiterfassung' : ''}{st.s?.commission ? ' und Rechnungen' : ''}. Prüfen, ergänzen und speichern.</p>}
+        {newClaims.length > 0 && <p className="note small" role="status">{newClaims.length === 1 ? '1 genehmigter Spesen-Eintrag ist' : `${newClaims.length} genehmigte Spesen-Einträge sind`} noch nicht in dieser Abrechnung. «Neu berechnen» nimmt sie auf.</p>}
         {ro && <p className="note small">Freigegeben: {person?.full_name.split(' ')[0] ?? 'Die Person'} sieht diese Abrechnung im Mitarbeiterbereich. Zum Ändern zuerst die Freigabe aufheben.</p>}
         <div className="payl">
           {(['lohn', 'abzug', 'spesen'] as PayLine['kind'][]).map((kind) => {

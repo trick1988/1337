@@ -17,6 +17,7 @@ const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
   einsatzplanung: lazy(() => import('../modules/einsatz/Einsatz')),
   monitoring: lazy(() => import('../modules/monitoring/Monitoring')),
   zeiterfassung: lazy(() => import('../modules/zeit/Zeit')),
+  spesen: lazy(() => import('../modules/spesen/Spesen')),
   personalplanung: lazy(() => import('../modules/planung/Personalplanung')),
   lager: lazy(() => import('../modules/lager/Lager')),
   nachrichten: lazy(() => import('../modules/chat/Chat')),

@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v15';  // v15: Modul «Cockpit» (0015)
+const KEY = 'trick2-demo-v16';  // v16: Modul «Spesen» (0017)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -25,7 +25,7 @@ function seed(): DemoDB {
     ({ id, name, branch, address: null, status, license_count: lic, price_per_license: 40, subscription_until: until, created_at: '2026-01-10T09:00:00Z', modules: mods, extra_used: extra });
   const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
     ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
-  const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], ['monitoring']);
+  const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'spesen', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], ['monitoring']);
   const mod = seedModuleData();
   // Jede Firma hat den Grundbestand an Artikeln (c1 hat ihn schon, plus einen eigenen)
   mod.data.plan_articles = [...(mod.data.plan_articles ?? []), ...['c2', 'c3', 'c4', 'c5', 'c6'].flatMap(defaultArticles)];
@@ -42,13 +42,13 @@ function seed(): DemoDB {
     users: [
       u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
       u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
-      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring'])), fleet_all: true },
+      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten', 'spesen'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'spesen'])), fleet_all: true },
       { ...u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech), price_free: true },
-      u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
-      u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
-      u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
+      u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
+      u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
+      u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
       u('e6', 'c1', 'mitarbeiter', 'Nina Roth', 'nina.roth@muster-sb.ch', 'Lernende', P(['zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'])),
-      { ...u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'cockpit', 'zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'], ['kunden', 'buchhaltung', 'cockpit'])), payroll: true },
+      { ...u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'cockpit', 'zeiterfassung', 'spesen', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'], ['kunden', 'buchhaltung', 'cockpit'])), payroll: true },
       u('e8', 'c1', 'mitarbeiter', 'Sven Huber', 'sven.huber@muster-sb.ch', 'Pikett', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'fahrzeuge', 'mitarbeiterbereich', 'nachrichten']), false),
       u('a2', 'c2', 'admin', 'Petra Kunz', 'petra.kunz@wachdienst-beispiel.ch', 'Geschäftsführerin'),
       u('a3', 'c3', 'admin', 'Erika Baumann', 'erika.baumann@musterdorf.ch', 'Gemeindeschreiberin'),
@@ -243,8 +243,8 @@ export function resetDemo() { try { localStorage.removeItem(KEY); } catch { /* e
 export const DEMO_ACCOUNTS = [
   { email: 'inhaber@trick2.ch', label: 'Superadmin', who: 'Trick2 Inhaber' },
   { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
-  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · 13 Module (ohne Cockpit) · Teamleiterin · sieht alle Fahrzeugbelege' },
-  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 8 Module · Gruppe A · trägt Preise selbst ein' },
+  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · 14 Module (ohne Cockpit) · Teamleiterin · gibt Spesen frei' },
+  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 9 Module · Gruppe A · trägt Preise selbst ein' },
   { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' },
   { email: 'beat.hug@muster-sb.ch', label: 'Buchhaltung', who: 'Beat Hug · verwaltet die Löhne · Cockpit und Ausgaben' }
 ];

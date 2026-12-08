@@ -13,6 +13,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'kunden', label: 'Kunden', short: 'Kunden', icon: 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', desc: 'Rechnungsnehmer, Einsatzorte, Kontakte' },
   { key: 'vertraege', label: 'Serviceverträge', short: 'Service­verträge', icon: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M9 15a3 3 0 1 0 .9-2.1M9.5 11l.4 1.9 1.9-.4', desc: 'Wiederkehrende Einsätze, Laufzeit, Abo-Rechnungen' },
   { key: 'zeiterfassung', label: 'Zeiterfassung', short: 'Zeit­erfassung', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', desc: 'Stempeln und Wochenübersicht' },
+  { key: 'spesen', label: 'Spesen', short: 'Spesen', icon: 'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l12-4v4M16.5 13.5h1', desc: 'Belege fotografieren, Kilometer, Freigabe und Auszahlung mit dem Lohn' },
   { key: 'personalplanung', label: 'Personalplanung', short: 'Personal­planung', icon: 'M3 4h18v16H3zM3 9h18M3 14.5h18M9 4v16M15 4v16', desc: 'Gruppen, Schichten und Pausen planen' },
   { key: 'lager', label: 'Lagerverwaltung', short: 'Lager', icon: 'M3 8l9-5 9 5v10l-9 5-9-5zM3 8l9 5 9-5M12 13v10', desc: 'Bestände, Mindestmengen, Buchungen' },
   { key: 'fahrzeuge', label: 'Fahrzeugverwaltung', short: 'Fahrzeuge', icon: 'M3 16V9l3-4h9l4 4h2v7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4', desc: 'Flotte, MFK, Fahrzeugausweise' },

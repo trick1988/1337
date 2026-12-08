@@ -1028,3 +1028,24 @@ fieldset.vtform { border: 0; padding: 0; margin: 0; min-width: 0; }
   .ckrank li { grid-template-columns: minmax(0, 1fr) 118px; }
   .ckrank li .cktrack { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* ---------- Spesen ---------- */
+.spthumb { cursor: default; color: var(--blue); }
+.sprow .lmain .pill { margin-left: 4px; vertical-align: 1px; }
+.sp-reason { color: #b42318; }
+.sp-warn { gap: 6px; margin-top: 3px; }
+.sp-act { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.spgroup { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.spgroup:first-of-type { border-top: 0; margin-top: 0; }
+.spgroup h3 { margin: 0; font-size: 15px; }
+.sp-rules { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.sp-fs { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
+.sp-fs legend { padding: 0 4px; font-weight: 600; color: var(--navy); font-size: 14px; }
+.sp-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sp-flat { gap: 8px; }
+.sp-flat input { flex: 1; min-width: 0; }
+.sp-flat .sp-amt { flex: 0 0 96px; }
+.sp-pay { align-items: end; }
+@media (max-width: 640px) {
+  .sprow .sp-act { flex-basis: 100%; margin-left: 64px; justify-content: flex-start; }
+}

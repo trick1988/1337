@@ -8,7 +8,8 @@ const js = (code) => ts.transpileModule(code, { compilerOptions: { module: ts.Mo
 const url = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 const format = url(js(src('../src/lib/format.ts')));
 const invoice = url(js(src('../src/modules/buchhaltung/invoice.ts')).replace("'../../lib/format'", `'${format}'`));
-const m = await import(url(js(src('../src/modules/buchhaltung/payroll.ts')).replace("'./invoice'", `'${invoice}'`)));
+const spesen = url(js(src('../src/modules/spesen/spesen.ts')).replace("'../../lib/format'", `'${format}'`));
+const m = await import(url(js(src('../src/modules/buchhaltung/payroll.ts')).replace("'./invoice'", `'${invoice}'`).replace("'../spesen/spesen'", `'${spesen}'`)));
 
 let fails = 0;
 const ok = (c, msg) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', msg); };

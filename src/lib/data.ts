@@ -6,7 +6,7 @@ export type Table =
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
-  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments';
+  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -105,6 +105,8 @@ export interface CompanySettings extends Row { iban: string | null; email: strin
   hour_cost?: number | null;
   /** Mahnwesen (0016_mahnwesen.sql): Tage nach Fälligkeit bis zur Erinnerung, neue Frist, Gebühr pro Stufe */
   dun_days?: number; dun_terms?: number; dun_fee1?: number; dun_fee2?: number; dun_fee3?: number;
+  /** Spesenreglement (0017_spesen.sql): Ansatz pro km, Beleg Pflicht über Betrag (0 = immer, leer = freiwillig), Höchstbeträge, Pauschalen */
+  km_rate?: number; exp_receipt_min?: number | null; exp_limits?: Partial<Record<ClaimCategory, number>>; exp_flats?: FlatAllowance[];
   /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
   mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean }
 
@@ -179,7 +181,9 @@ export interface PayCompany extends Row { ahv_pct: number; alv_pct: number; alv_
 export type LeaveKind = 'ferien' | 'ferien_korrektur' | 'ueberstunden';
 /** Ferien in Tagen, Überstunden in Stunden (+ geleistet, − kompensiert oder ausbezahlt) */
 export interface LeaveEntry extends Row { profile_id: string; kind: LeaveKind; date: string; date_to: string | null; amount: number; note: string | null; created_by: string | null }
-export interface PayLine { text: string; kind: 'lohn' | 'abzug' | 'spesen'; base?: number | null; rate?: number | null; unit?: string | null; amount: number; auto?: boolean }
+export interface PayLine { text: string; kind: 'lohn' | 'abzug' | 'spesen'; base?: number | null; rate?: number | null; unit?: string | null; amount: number; auto?: boolean;
+  /** Spesen aus dem Modul «Spesen» (0017_spesen.sql): Betrag = Summe dieser Spesen, mit der Freigabe des Lohns ausbezahlt */
+  claims?: string[] }
 /** Provision eines Monats: Umsatz, Provision, früher schon ausbezahlt, mit dieser Abrechnung ausbezahlt */
 export interface CommMonth { month: string; revenue: number; commission: number; paid_before: number; amount: number }
 export interface PayInfo {
@@ -224,6 +228,16 @@ export type BillEvery = 'monat' | 'quartal' | 'halbjahr' | 'jahr' | 'einsatz' | 
 // Cockpit (0015_cockpit.sql): Ausgaben wie Miete, Versicherung, Telefon, mit Beleg
 export type ExpenseCategory = 'miete' | 'versicherung' | 'telefon' | 'buero' | 'fahrzeug' | 'werbung' | 'material' | 'unterhalt' | 'weiterbildung' | 'beratung' | 'gebuehren' | 'andere';
 export interface Expense extends Row { date: string; category: ExpenseCategory; supplier: string | null; text: string | null; amount: number; vat_rate: number; file_path: string | null; file_name: string | null; created_by: string | null }
+// Spesen (0017_spesen.sql): Beleg, Kilometer mit dem Privatauto oder Pauschale; Freigabe und Auszahlung mit dem Lohn oder separat
+export type ClaimCategory = 'verpflegung' | 'uebernachtung' | 'oev' | 'parkieren' | 'material' | 'telefon' | 'uebriges' | 'km' | 'pauschale';
+export type ClaimStatus = 'offen' | 'genehmigt' | 'abgelehnt' | 'ausbezahlt';
+export interface FlatAllowance { label: string; amount: number }
+export interface ExpenseClaim extends Row {
+  profile_id: string; date: string; category: ClaimCategory; text: string | null; amount: number; vat_rate: number;
+  km: number | null; km_rate: number | null; job_id: string | null; customer_id: string | null; file_path: string | null; file_name: string | null;
+  status: ClaimStatus; reason: string | null; decided_by: string | null; decided_at: string | null;
+  payout: 'lohn' | 'separat' | null; payslip_id: string | null; paid_at: string | null; updated_at: string;
+}
 export interface Contract extends Row {
   customer_id: string; site_id: string | null; title: string; status: ContractStatus;
   /** Laufzeit: end_date = Ende der ersten Laufzeit (leer = unbefristet), danach um renew_months verlängert (0 = endet) */
