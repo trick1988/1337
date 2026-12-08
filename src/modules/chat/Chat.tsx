@@ -301,7 +301,7 @@ function GroupDialog({ info, onClose, onDone }: { info?: Info; onClose: () => vo
     <Modal title={info ? `Mitglieder · ${info.title}` : 'Neue Gruppe'} onClose={onClose}
       footer={<>{info?.ch.kind === 'gruppe' && <button className="btn danger" onClick={() => void del()}>Gruppe löschen</button>}<span className="sp" /><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="grp" disabled={busy || !sel}>{info ? 'Speichern' : 'Erstellen'}</button></>}>
       <form id="grp" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <div className="fl"><label htmlFor="g-n">Name</label><input id="g-n" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Aussendienst, Werkhof" /></div>
+        <div className="fl"><label htmlFor="g-n">Name</label><input id="g-n" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Techniker, Werkhof" /></div>
         <fieldset className="box"><legend>Mitglieder ({sel?.size ?? 0})</legend>
           {!sel ? <Spinner /> : (
             <div className="checks">

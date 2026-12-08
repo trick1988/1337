@@ -1,6 +1,6 @@
 # Trick2
 
-Abo-Software für Aussendienst-Betriebe (Schädlingsbekämpfung, Security, Gemeinden, Werkhöfe …).
+Abo-Software für Betriebe jeder Branche (z. B. Schädlingsbekämpfung, Security, Hauswartung, Reinigung, Gemeinden, Werkhöfe …): Jede Firma nutzt die Module, die sie braucht.
 React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supabase. Neue Versionen lädt die App von selbst, sobald gerade kein Dialog offen ist und nichts eingetippt wird.
 **Alles läuft auf Gratis-Stufen.**
 

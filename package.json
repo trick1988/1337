@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.2.0",
   "type": "module",
-  "description": "Trick2 – Software für Aussendienst-Betriebe (Etappe 2: Grundgerüst)",
+  "description": "Trick2 – modulare Software für Betriebe jeder Branche",
   "engines": {
     "node": ">=20.19"
   },

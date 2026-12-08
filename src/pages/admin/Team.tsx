@@ -13,7 +13,7 @@ import type { AuditEntry, Company, Employee, ModuleKey, Perm, Scope } from '../.
 // Ohne Angabe sieht die Person in den persönlichen Modulen nur die eigenen Einträge («all» = Einträge aller).
 type Preset = { label: string; on: ModuleKey[]; edit: ModuleKey[]; del?: ModuleKey[]; all?: ModuleKey[] };
 const PRESETS: Record<string, Preset> = {
-  tech: { label: 'Techniker/in (Aussendienst)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['monitoring', 'zeiterfassung'] },
+  tech: { label: 'Techniker/in', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['monitoring', 'zeiterfassung'] },
   lead: { label: 'Teamleiter/in (plant Gruppen und Schichten)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['personalplanung', 'monitoring', 'zeiterfassung'], del: ['personalplanung'] },
   dispo: { label: 'Disposition', on: ['einsatzplanung', 'monitoring', 'kunden', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'maschinen', 'nachrichten', 'mitarbeiterbereich', 'buchhaltung'], edit: ['einsatzplanung', 'monitoring', 'kunden', 'lager', 'buchhaltung'], del: ['einsatzplanung', 'kunden', 'lager'], all: ['einsatzplanung', 'zeiterfassung', 'personalplanung', 'fahrzeuge', 'maschinen'] },
   buch: { label: 'Buchhaltung', on: ['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'nachrichten', 'mitarbeiterbereich'], edit: ['kunden', 'buchhaltung'], del: ['buchhaltung'], all: ['zeiterfassung', 'personalplanung'] },

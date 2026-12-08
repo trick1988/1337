@@ -29,7 +29,7 @@ export default function Login({ authError }: { authError: string | null }) {
     <div className="login">
       <section className="lbrand">
         <div className="lmark"><LogoMark size={56} /><span>Trick2</span></div>
-        <p className="lclaim">Einsatzplanung, Monitoringpläne und Team. Für Betriebe im Aussendienst.</p>
+        <p className="lclaim">Einsatzplanung, Monitoringpläne und Team. Für jeden Betrieb, mit den Modulen, die Sie brauchen.</p>
         <ul className="lpoints">
           <li><Icon name="check" size={18} />Auf Handy und Computer</li>
           <li><Icon name="check" size={18} />Jede Person sieht nur ihre Module</li>

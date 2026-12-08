@@ -92,7 +92,7 @@ ok((await rows(U.D, `select * from storage.objects where name like '%/personal/%
 await denied(U.B, `insert into storage.objects(bucket_id,name) values ('files','${C1}/shared/x.jpg')`, 'Datei in Ordner fremder Firma');
 // Nachrichten
 await denied(U.T, `insert into channels(kind,name) values ('gruppe','Meine Gruppe')`, 'Mitarbeitende erstellen keine Gruppen');
-const g = await one(U.A, `insert into channels(kind,name) values ('gruppe','Aussendienst') returning id`);
+const g = await one(U.A, `insert into channels(kind,name) values ('gruppe','Techniker') returning id`);
 await as(U.A, `insert into channel_members(channel_id,profile_id) values ('${g.id}','${U.T}'),('${g.id}','${U.A}')`);
 await as(U.T, `insert into messages(channel_id,body) values ('${g.id}','Bin unterwegs')`);
 ok((await rows(U.L, `select * from messages where channel_id='${g.id}'`)).length === 0, 'Nicht-Mitglieder lesen Gruppe nicht');

@@ -93,7 +93,7 @@ export default defineConfig(({ mode }) => {
       manifest: {
         name: 'Trick2',
         short_name: 'Trick2',
-        description: 'Einsatzplanung, Monitoringpläne und Team für Aussendienst-Betriebe',
+        description: 'Einsatzplanung, Monitoringpläne und Team für jeden Betrieb',
         lang: 'de-CH',
         theme_color: '#12294A',
         background_color: '#F6F9FC',

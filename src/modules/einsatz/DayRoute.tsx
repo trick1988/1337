@@ -20,7 +20,7 @@ const placeOf = (s: Site) => `${s.id}|${addr(s)}`;
 
 /**
  * Tageskarte: Termine eines Tages vom ersten bis zum letzten, mit Pausen, als Route auf der Landeskarte
- * und als zeitliche Liste. Für die Disposition mit allen Mitarbeitenden, für den Aussendienst mit der eigenen Route.
+ * und als zeitliche Liste. Für die Disposition mit allen Mitarbeitenden, für Mitarbeitende unterwegs mit der eigenen Route.
  */
 export function DayRoute({ date, jobs, shifts, people, sites, cName, origin, only, onOpen, title, showList = true, id }: {
   date: string; jobs: Job[]; shifts: Shift[]; people: RoutePerson[]; sites: Site[]; cName: (id: string | null) => string;

@@ -301,7 +301,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   // Nachrichten
   const users = ['a1', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8'];
   const chF = r({ kind: 'firma', name: 'Firmenchat', created_by: null });
-  const chA = r({ kind: 'gruppe', name: 'Aussendienst', created_by: 'a1' });
+  const chA = r({ kind: 'gruppe', name: 'Techniker', created_by: 'a1' });
   const chD = r({ kind: 'direkt', name: null, created_by: 'e1' });
   const channels = [chF, chA, chD];
   const ago = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
