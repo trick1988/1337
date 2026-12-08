@@ -34,14 +34,17 @@ export interface Profile {
   created_at: string;
   /** darf Löhne verwalten (vom Admin vergeben, 0008_loehne_lager.sql) */
   payroll?: boolean;
-  /** sieht die Tankbelege und Quittungen aller Mitarbeitenden (vom Admin vergeben, 0009_fahrzeug_belege.sql) */
+  /** früher: sieht die Tankbelege aller (0009_fahrzeug_belege.sql); seit 0018 «Fahrzeuge: alle» in den Rechten */
   fleet_all?: boolean;
   /** trägt beim Abschluss Preise selbst ein: leere Pauschalen, eigene Pauschalen, Preis anpassen (vom Admin vergeben, 0010_pauschalen.sql) */
   price_free?: boolean;
 }
 
-/** Zugriff = Schlüssel vorhanden; edit = darf bearbeiten */
-export type PermMap = Partial<Record<ModuleKey, { edit: boolean }>>;
+/** Wessen Einträge jemand in einem Modul sieht: nur eigene, ausgewählte Personen oder alle (0018_rechte_personen.sql) */
+export type Scope = 'eigene' | 'personen' | 'alle';
+/** Recht in einem Modul: Zugriff = Schlüssel vorhanden; edit = bearbeiten; del = löschen; scope/people = wessen Einträge */
+export interface Perm { edit: boolean; del: boolean; scope: Scope; people: string[] }
+export type PermMap = Partial<Record<ModuleKey, Perm>>;
 
 export interface Employee extends Profile { perms: PermMap }
 
@@ -56,7 +59,7 @@ export interface NewEmployee {
   password: string;
   job_title: string;
   role: 'admin' | 'mitarbeiter';
-  permissions: { module_key: ModuleKey; can_edit: boolean }[];
+  permissions: { module_key: ModuleKey; can_edit: boolean; can_delete?: boolean; scope?: Scope }[];
 }
 
 export interface NewCompany {
@@ -92,7 +95,8 @@ export interface Backend {
   listEmployees(companyId: string): Promise<Employee[]>;
   createEmployee(input: NewEmployee): Promise<void>;
   updateEmployee(id: string, patch: ProfilePatch): Promise<void>;
-  setPermission(profileId: string, module: ModuleKey, access: boolean, edit: boolean): Promise<void>;
+  /** Recht setzen (null = kein Zugriff) */
+  setPermission(profileId: string, module: ModuleKey, perm: Perm | null): Promise<void>;
   setEmployeePassword(profileId: string, password: string): Promise<void>;
   setLicenseCount(companyId: string, count: number): Promise<void>;
   listCompanies(): Promise<Company[]>;

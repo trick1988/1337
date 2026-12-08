@@ -11,6 +11,7 @@ import type { ReceiptKind, Vehicle, VehicleReceipt } from '../../lib/data';
 import { isImagePath, openFile, prepareDocument } from '../../lib/files';
 import { chf, dateCH, intCH } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
+import { canPerson, seesOthers } from '../../lib/modules';
 import { today } from '../shared';
 
 export const RECEIPT_KIND: Record<ReceiptKind, string> = { tankkarte: 'Tankkarte', tanken: 'Getankt, selbst bezahlt', quittung: 'Andere Quittung' };
@@ -22,15 +23,19 @@ const KIND_HINT: Record<ReceiptKind, string> = {
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
-/** Sieht die angemeldete Person die Belege aller? (Admin oder vom Admin berechtigt) */
+/** Sieht die angemeldete Person neben den eigenen auch Belege anderer? (Admin, «Fahrzeuge: Alle» oder ausgewählte Personen) */
 export function useSeesAll() {
-  const me = useMe();
-  return me.profile.role === 'admin' || !!me.profile.fleet_all;
+  return seesOthers(useMe(), 'fahrzeuge');
 }
-/** Darf die Person diesen Beleg ändern oder löschen? (eigener Beleg oder Admin) */
+/** Darf die Person diesen Beleg ändern? (eigener Beleg oder «bearbeiten» für diese Person) */
 function useCanChange() {
   const me = useMe();
-  return (r: VehicleReceipt) => r.profile_id === me.profile.id || me.profile.role === 'admin';
+  return (r: VehicleReceipt) => r.profile_id === me.profile.id || canPerson(me, 'fahrzeuge', r.profile_id, 'bearbeiten');
+}
+/** Darf die Person diesen Beleg löschen? (eigener Beleg oder «löschen» für diese Person) */
+function useCanRemove() {
+  const me = useMe();
+  return (r: VehicleReceipt) => r.profile_id === me.profile.id || canPerson(me, 'fahrzeuge', r.profile_id, 'loeschen');
 }
 
 /** Vorschaubild; ein Klick öffnet den Beleg in voller Grösse */
@@ -111,7 +116,7 @@ export function ReceiptDialog({ vehicles, vehicleId, initial, onClose, onDone }:
   vehicles: Vehicle[]; vehicleId?: string; initial?: VehicleReceipt; onClose: () => void; onDone: (msg: string) => void;
 }) {
   const me = useMe();
-  const canChange = useCanChange();
+  const canRemove = useCanRemove();
   const mineV = vehicles.find((v) => v.driver_id === me.profile.id);
   const [f, setF] = useState({
     vehicle_id: initial?.vehicle_id ?? vehicleId ?? mineV?.id ?? (vehicles.length === 1 ? vehicles[0].id : ''),
@@ -186,7 +191,7 @@ export function ReceiptDialog({ vehicles, vehicleId, initial, onClose, onDone }:
   return (
     <Modal title={initial ? 'Beleg ändern' : 'Beleg hochladen'} onClose={onClose}
       footer={<>
-        {initial && canChange(initial) && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => void del()} disabled={busy}>Löschen</button>}
+        {initial && canRemove(initial) && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => void del()} disabled={busy}>Löschen</button>}
         <button className="btn" onClick={onClose}>Abbrechen</button>
         <button className="btn pri" form="rcpt" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Speichern'}</button>
       </>}>

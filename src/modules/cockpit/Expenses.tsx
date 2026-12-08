@@ -2,6 +2,7 @@
 // Regeln in supabase/migrations/0015_cockpit.sql: sehen mit dem Modul, erfassen und ändern mit «bearbeiten».
 // Der Beleg liegt im persönlichen Ordner der Person, die ihn hochlädt; wer das Cockpit sieht, darf ihn öffnen.
 import { useEffect, useState } from 'react';
+import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
 import { FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner } from '../../components/ui';
@@ -10,6 +11,7 @@ import type { Expense, ExpenseCategory } from '../../lib/data';
 import { openFile, prepareDocument } from '../../lib/files';
 import { chf, dateCH } from '../../lib/format';
 import { useRows } from '../../lib/hooks';
+import { canDelete } from '../../lib/modules';
 import { today } from '../shared';
 import { EXPENSE_CATS, catLabel, expenseNet, type Period } from './cockpit';
 
@@ -75,6 +77,7 @@ export function Expenses({ p, edit, version, onOpen }: { p: Period; edit: boolea
 
 /** Ausgabe erfassen oder ändern, mit Foto oder PDF des Belegs */
 export function ExpenseDialog({ initial, onClose, onDone }: { initial: Expense | null; onClose: () => void; onDone: (msg: string) => void }) {
+  const mayDel = canDelete(useMe(), 'cockpit');
   const [f, setF] = useState({
     date: initial?.date ?? today(), category: (initial?.category ?? 'andere') as ExpenseCategory, supplier: initial?.supplier ?? '', text: initial?.text ?? '',
     amount: initial ? String(initial.amount) : '', vat: String(initial?.vat_rate ?? 8.1)
@@ -138,7 +141,7 @@ export function ExpenseDialog({ initial, onClose, onDone }: { initial: Expense |
   return (
     <Modal title={initial ? 'Ausgabe ändern' : 'Ausgabe erfassen'} onClose={onClose}
       footer={<>
-        {initial && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => void del()} disabled={busy}>Löschen</button>}
+        {initial && mayDel && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => void del()} disabled={busy}>Löschen</button>}
         <button className="btn" onClick={onClose}>Abbrechen</button>
         <button className="btn pri" form="exp-f" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Speichern'}</button>
       </>}>

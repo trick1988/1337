@@ -9,7 +9,7 @@ import { backend } from '../../lib/backend';
 import { crewOf, onJob, type Customer, type CustomerDoc, type Job, type JobStatus, type Plan, type PlannerPrefs, type Shift, type Site } from '../../lib/data';
 import { firstName } from '../../lib/format';
 import { useNarrow, usePeople, useRows } from '../../lib/hooks';
-import { canUse } from '../../lib/modules';
+import { canDelete, canPerson, canUse, seesAll } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { JOB_STATUS, WD, addDays, dayLabel, isoWeek, mondayOf, today, weekday } from '../shared';
 import { JobDialog, type JobDraft } from './JobDialog';
@@ -82,7 +82,8 @@ function Planner({ edit }: ModProps) {
   const [order, setOrder] = useState<string[] | null>(null);
   const myOrder = order ?? prefs.rows?.[0]?.people_order ?? [];
   const rank = new Map(myOrder.map((id, i) => [id, i]));
-  const sorted = active.map((p, i) => ({ p, k: rank.get(p.id) ?? 1e6 + i })).sort((a, b) => a.k - b.k).map((x) => x.p);
+  // Disposition: ohne «Alle» nur die Personen, deren Einsätze man sehen darf
+  const sorted = active.filter((p) => seesAll(me, 'einsatzplanung') || canPerson(me, 'einsatzplanung', p.id)).map((p, i) => ({ p, k: rank.get(p.id) ?? 1e6 + i })).sort((a, b) => a.k - b.k).map((x) => x.p);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   function saveOrder(ids: string[]) {
     setOrder(ids);
@@ -372,7 +373,7 @@ function JobDetail({ edit }: ModProps) {
       </div>
       {canUse(me, 'lager') && <JobMaterial job={j} />}
 
-      {edit && <div><button className="btn danger" onClick={() => void del()}>Auftrag löschen</button></div>}
+      {edit && canDelete(me, 'einsatzplanung') && <div><button className="btn danger" onClick={() => void del()}>Auftrag löschen</button></div>}
       {editing && customers.rows && sites.rows && (
         <JobDialog initial={j} customers={customers.rows} sites={sites.rows} people={people} jobs={dayJobs.rows ?? []}
           onClose={() => setEditing(false)} onData={() => { void customers.reload(); void sites.reload(); }}

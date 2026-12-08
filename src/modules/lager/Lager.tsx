@@ -68,7 +68,7 @@ function List({ edit }: ModProps) {
   );
 }
 
-function Detail({ edit }: ModProps) {
+function Detail({ edit, del: mayDel }: ModProps) {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const { name } = usePeople();
@@ -115,7 +115,7 @@ function Detail({ edit }: ModProps) {
           ))}
         </div>
       </section>
-      {edit && <div><button className="btn danger" onClick={() => void del()}>Artikel löschen</button></div>}
+      {edit && mayDel && <div><button className="btn danger" onClick={() => void del()}>Artikel löschen</button></div>}
       {(dlg === 1 || dlg === -1) && <BookDialog item={i} dir={dlg} onClose={() => setDlg(null)} onDone={() => { setDlg(null); reload(); }} />}
       {dlg === 'count' && <BookDialog item={i} dir={0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); reload(); }} />}
       {dlg === 'edit' && <ItemDialog initial={i} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('Gespeichert.'); reload(); }} />}

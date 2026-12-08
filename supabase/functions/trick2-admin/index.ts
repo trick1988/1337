@@ -19,7 +19,8 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const admin = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 
-type PermInput = { module_key: string; can_edit: boolean };
+// scope: 'eigene' (Standard) oder 'alle'; ausgewählte Personen setzt der Admin danach in den Rechten (0018_rechte_personen.sql)
+type PermInput = { module_key: string; can_edit: boolean; can_delete?: boolean; scope?: string };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -75,7 +76,9 @@ Deno.serve(async (req) => {
     if (role !== 'admin' && perms.length) {
       const { data: booked } = await admin.from('company_modules').select('module_key').eq('company_id', companyId);
       const ok = new Set((booked ?? []).map((r) => r.module_key));
-      const rows = perms.filter((p) => ok.has(p.module_key)).map((p) => ({ profile_id: id, module_key: p.module_key, can_edit: !!p.can_edit }));
+      const rows = perms.filter((p) => ok.has(p.module_key)).map((p) => ({
+        profile_id: id, module_key: p.module_key, can_edit: !!p.can_edit, can_delete: !!p.can_delete, scope: p.scope === 'alle' ? 'alle' : 'eigene'
+      }));
       if (rows.length) await admin.from('permissions').insert(rows);
     }
     await log(companyId, `Benutzer angelegt: ${full_name} (${role === 'admin' ? 'Admin' : 'Mitarbeiter/in'})`);

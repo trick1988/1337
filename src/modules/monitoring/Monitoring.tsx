@@ -134,7 +134,7 @@ function UploadDialog({ customers, sites, onClose, onDone, initial }: { customer
   );
 }
 
-function Editor({ edit }: ModProps) {
+function Editor({ edit, del: mayDel }: ModProps) {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const plan = useRows<Plan>('plans', { eq: { id } });
@@ -163,7 +163,7 @@ function Editor({ edit }: ModProps) {
       {edit && <button className="btn" onClick={() => setMeta(true)}>Angaben</button>}
     </>}>
       <PlanEditor plan={p} edit={edit} pdf={pdf} setPdf={setPdf} />
-      {edit && <div className="noprint"><button className="btn danger sm" onClick={() => void del()}>Plan löschen</button></div>}
+      {edit && mayDel && <div className="noprint"><button className="btn danger sm" onClick={() => void del()}>Plan löschen</button></div>}
       {meta && customers.rows && sites.rows && <UploadDialog initial={p} customers={customers.rows} sites={sites.rows} onClose={() => setMeta(false)} onDone={() => { setMeta(false); toast('Gespeichert.'); void plan.reload(); }} />}
       {dialog}
     </AppShell>

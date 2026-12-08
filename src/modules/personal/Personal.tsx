@@ -10,6 +10,7 @@ import { DOC_KINDS, type Doc, type DocKind, type LeaveEntry, type PaySettings, t
 import { openFile, prepareDocument } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
+import { canPerson, seesOthers } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { balances, fr, monthLabel, todayYm, ym } from '../buchhaltung/payroll';
 import { openPayslipPdf } from '../buchhaltung/payslipOpen';
@@ -39,27 +40,30 @@ export function docState(kind: DocKind, docs: Doc[]) {
   return { level: 1, cls: 'green', short: `bis ${dateCH(doc.valid_until).slice(3)}`, text: `Gültig bis ${dateCH(doc.valid_until)}`, doc };
 }
 
-function Start({ edit }: ModProps) {
+function Start(_: ModProps) {
   const me = useMe();
-  const [tab, setTab] = useState<'mein' | 'team' | 'lohn'>(edit ? 'team' : 'mein');
-  const items: ['mein' | 'team' | 'lohn', string][] = [...(edit ? [['team', 'Team-Übersicht'] as ['team', string]] : []), ['mein', 'Meine Dokumente'], ['lohn', 'Meine Lohnabrechnungen']];
+  // Team-Übersicht: wer die Dokumente anderer sehen darf (Admin, «Alle» oder ausgewählte Personen)
+  const team = seesOthers(me, 'mitarbeiterbereich');
+  const [tab, setTab] = useState<'mein' | 'team' | 'lohn'>(team ? 'team' : 'mein');
+  const items: ['mein' | 'team' | 'lohn', string][] = [...(team ? [['team', 'Team-Übersicht'] as ['team', string]] : []), ['mein', 'Meine Dokumente'], ['lohn', 'Meine Lohnabrechnungen']];
   return (
     <AppShell title="Mitarbeiterbereich" back="/">
       <div className="toolbar"><Tabs label="Ansicht" value={tab} onChange={setTab} items={items} /></div>
-      {tab === 'team' && edit ? <Team /> : tab === 'lohn' ? <MyPay /> : <PersonDocs profileId={me.profile.id} self canEdit />}
+      {tab === 'team' && team ? <Team /> : tab === 'lohn' ? <MyPay /> : <PersonDocs profileId={me.profile.id} self canEdit canDel />}
     </AppShell>
   );
 }
 
-function Person({ edit }: ModProps) {
+function Person(_: ModProps) {
   const { id = '' } = useParams();
   const me = useMe();
   const { byId } = usePeople();
   const p = byId.get(id);
   return (
     <AppShell title={p?.full_name ?? 'Dokumente'} back="/m/mitarbeiterbereich">
-      {!edit && id !== me.profile.id ? <Empty>Nur Personalverantwortliche sehen die Dokumente anderer Mitarbeitender.</Empty>
-        : <PersonDocs profileId={id} self={id === me.profile.id} canEdit={edit || id === me.profile.id} />}
+      {id !== me.profile.id && !canPerson(me, 'mitarbeiterbereich', id) ? <Empty>Die Dokumente dieser Person sind für Sie nicht freigegeben.</Empty>
+        : <PersonDocs profileId={id} self={id === me.profile.id} canEdit={id === me.profile.id || canPerson(me, 'mitarbeiterbereich', id, 'bearbeiten')}
+          canDel={id === me.profile.id || canPerson(me, 'mitarbeiterbereich', id, 'loeschen')} />}
     </AppShell>
   );
 }
@@ -118,7 +122,7 @@ function MyPay() {
 }
 
 /** Dokumente einer Person: Karten für häufige Dokumente mit Status, alle Dateien, Hochladen */
-function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boolean; canEdit: boolean }) {
+function PersonDocs({ profileId, self, canEdit, canDel }: { profileId: string; self: boolean; canEdit: boolean; canDel: boolean }) {
   const docs = useRows<Doc>('documents', { eq: { profile_id: profileId }, order: ['created_at', 'desc'] });
   const [up, setUp] = useState<DocKind | 'neu' | null>(null);
   const { confirm, dialog } = useConfirm();
@@ -160,7 +164,7 @@ function PersonDocs({ profileId, self, canEdit }: { profileId: string; self: boo
                 <button className="lmain linkish" onClick={() => open(d)}><b>{kindLabel(d.kind)}</b>
                   <span className="muted small">{d.file_name} · hochgeladen {dateCH(d.created_at)}{d.valid_until ? ` · gültig bis ${dateCH(d.valid_until)}` : ''}{d.note ? ` · ${d.note}` : ''}{old ? ' · ersetzt' : ''}</span></button>
                 <button className="btn sm" onClick={() => open(d)}>Öffnen</button>
-                {canEdit && <button className="iconbtn" aria-label={`${kindLabel(d.kind)} löschen`} onClick={() => void del(d)}><Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" size={18} /></button>}
+                {canDel && <button className="iconbtn" aria-label={`${kindLabel(d.kind)} löschen`} onClick={() => void del(d)}><Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" size={18} /></button>}
               </div>
             );
           })}
@@ -211,7 +215,8 @@ function UploadDoc({ profileId, self, kind, onClose, onDone }: { profileId: stri
 
 /** Übersicht für Personalverantwortliche: wer hat welche Dokumente hochgeladen (freiwillig) */
 function Team() {
-  const { active } = usePeople();
+  const me = useMe();
+  const active = usePeople().active.filter((p) => canPerson(me, 'mitarbeiterbereich', p.id));
   const docs = useRows<Doc>('documents', { order: ['created_at', 'desc'] });
   const [only, setOnly] = useState(false);
   const rows = useMemo(() => active.map((p) => {

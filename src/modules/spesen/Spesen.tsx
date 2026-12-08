@@ -14,6 +14,7 @@ import { backend } from '../../lib/backend';
 import type { ClaimCategory, CompanySettings, ExpenseClaim, FlatAllowance } from '../../lib/data';
 import { chf, dateCH, firstName } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
+import { canPerson, seesOthers } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { today } from '../shared';
 import { ClaimDialog, kindOf, type ClaimKind } from './ClaimDialog';
@@ -38,7 +39,9 @@ export default function Spesen({ edit }: ModProps) {
   const me = useMe();
   const admin = me.profile.role === 'admin';
   const [sp, setSp] = useSearchParams();
-  const views: View[] = edit ? ['meine', 'freigeben', 'auswertung', 'reglement'] : ['meine', 'reglement'];
+  // Freigeben und Auswertung: wer Spesen anderer bearbeiten (freigeben) darf, für die freigegebenen Personen
+  const approver = edit && seesOthers(me, 'spesen');
+  const views: View[] = approver ? ['meine', 'freigeben', 'auswertung', 'reglement'] : ['meine', 'reglement'];
   const view: View = views.includes(sp.get('ansicht') as View) ? (sp.get('ansicht') as View) : 'meine';
   const setView = (v: View) => setSp(v === 'meine' ? {} : { ansicht: v }, { replace: true });
   const settings = useRows<CompanySettings>('company_settings');
@@ -47,7 +50,7 @@ export default function Spesen({ edit }: ModProps) {
   const [dlg, setDlg] = useState<{ kind: ClaimKind; initial?: ExpenseClaim } | null>(null);
   const all = claims.rows ?? [];
   const mine = all.filter((c) => c.profile_id === me.profile.id);
-  const toApprove = all.filter((c) => c.status === 'offen' && (c.profile_id !== me.profile.id || admin));
+  const toApprove = all.filter((c) => c.status === 'offen' && (c.profile_id !== me.profile.id || admin) && canPerson(me, 'spesen', c.profile_id, 'bearbeiten'));
   const done = (msg: string) => { setDlg(null); toast(msg); void claims.reload(); };
 
   return (
@@ -59,14 +62,14 @@ export default function Spesen({ edit }: ModProps) {
       </div>
       <Tabs label="Ansicht" value={view} onChange={setView} items={[
         ['meine', 'Meine Spesen'],
-        ...(edit ? [['freigeben', 'Freigeben', toApprove.length] as [View, string, number], ['auswertung', 'Auswertung'] as [View, string]] : []),
+        ...(approver ? [['freigeben', 'Freigeben', toApprove.length] as [View, string, number], ['auswertung', 'Auswertung'] as [View, string]] : []),
         ['reglement', 'Reglement']
       ]} />
       <ErrorBox msg={claims.err ?? settings.err} />
       {!claims.rows && !claims.err && <Spinner />}
       {claims.rows && view === 'meine' && <MyClaims list={mine} rules={rules} onEdit={(c) => setDlg({ kind: kindOf(c), initial: c })} onNew={() => setDlg({ kind: 'beleg' })} />}
-      {claims.rows && view === 'freigeben' && edit && <Approve all={all} rules={rules} onChanged={() => void claims.reload()} />}
-      {claims.rows && view === 'auswertung' && edit && <Report all={all} />}
+      {claims.rows && view === 'freigeben' && approver && <Approve all={all} rules={rules} onChanged={() => void claims.reload()} />}
+      {claims.rows && view === 'auswertung' && approver && <Report all={all} />}
       {view === 'reglement' && settings.rows && <RulesView cur={settings.rows[0] ?? null} rules={rules} canEdit={admin} onSaved={() => void settings.reload()} />}
       {dlg && <ClaimDialog kind={dlg.kind} initial={dlg.initial} rules={rules} mine={mine} onClose={() => setDlg(null)} onDone={done} />}
     </AppShell>
@@ -141,7 +144,7 @@ function Approve({ all, rules, onChanged }: { all: ExpenseClaim[]; rules: Rules;
   const [busy, setBusy] = useState(false);
   const [reject, setReject] = useState<ExpenseClaim | null>(null);
   const [detail, setDetail] = useState<ExpenseClaim | null>(null);
-  const may = (c: ExpenseClaim) => c.profile_id !== me.profile.id || admin;
+  const may = (c: ExpenseClaim) => (c.profile_id !== me.profile.id || admin) && canPerson(me, 'spesen', c.profile_id, 'bearbeiten');
   const people = useMemo(() => [...new Set(all.map((c) => c.profile_id))].sort((a, b) => name(a).localeCompare(name(b), 'de')), [all, name]);
   const pick = (l: ExpenseClaim[]) => l.filter((c) => !who || c.profile_id === who);
   const open = pick(all.filter((c) => c.status === 'offen'));

@@ -6,7 +6,7 @@ import { ErrorBox, Modal } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { BillEvery, Contract, Customer, Invoice, Job, Site, VisitUnit } from '../../lib/data';
 import { chf, dateCH } from '../../lib/format';
-import { canUse } from '../../lib/modules';
+import { canDelete, canUse } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
 import { QUARTERS } from '../einsatz/route';
 import { statusOf } from '../buchhaltung/invoice';
@@ -127,7 +127,7 @@ export function ContractDialog({ contract, edit, customers, sites, people, jobs,
     <>
     <Modal title={isNew ? 'Neuer Servicevertrag' : edit ? 'Servicevertrag' : 'Servicevertrag ansehen'} onClose={onClose} wide
       footer={<>
-        {edit && !isNew && <button className="btn danger" style={{ marginRight: 'auto' }} disabled={busy} onClick={() => void del()}>Löschen</button>}
+        {edit && !isNew && canDelete(me, 'vertraege') && <button className="btn danger" style={{ marginRight: 'auto' }} disabled={busy} onClick={() => void del()}>Löschen</button>}
         <button className="btn" onClick={onClose}>{edit ? 'Abbrechen' : 'Schliessen'}</button>
         {edit && <button className="btn pri" form="contract" disabled={busy}>{isNew ? 'Vertrag erfassen' : 'Speichern'}</button>}
       </>}>

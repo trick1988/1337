@@ -8,10 +8,10 @@ import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { Machine } from '../../lib/data';
 import { useRows, usePeople } from '../../lib/hooks';
-import { moduleByKey } from '../../lib/modules';
+import { moduleByKey, seesAll } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { clean } from '../shared';
-import { DocBox, DuePill, ServiceDialog, ServiceLogs, due } from './common';
+import { DocBox, DuePill, ServiceDialog, ServiceLogs, ShareField, due, useAssign } from './common';
 
 export default function Maschinen(p: ModProps) {
   return (
@@ -45,12 +45,12 @@ function List({ edit }: ModProps) {
         </section>
       )}
       <div className="toolbar">
-        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', 'Alle', rows?.length], ['faellig', 'Wartung fällig', dueList.length]]} />
+        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', seesAll(me, 'maschinen') ? 'Alle' : 'Zugeteilt', rows?.length], ['faellig', 'Wartung fällig', dueList.length]]} />
         <SearchBox id="m-q" value={q} onChange={setQ} placeholder="Name, Art, Seriennummer, Standort" />
       </div>
       <ErrorBox msg={err} />
       {!rows && !err && <Spinner />}
-      {rows && !rows.length && <Empty icon={moduleByKey('maschinen')!.icon}>Noch keine Maschinen erfasst.{edit && ' Legen Sie oben rechts die erste an.'}</Empty>}
+      {rows && !rows.length && <Empty icon={moduleByKey('maschinen')!.icon}>{seesAll(me, 'maschinen') ? 'Noch keine Maschinen erfasst.' : 'Ihnen ist noch keine Maschine zugeteilt.'}{seesAll(me, 'maschinen') && edit && ' Legen Sie oben rechts die erste an.'}</Empty>}
       {rows && rows.length > 0 && (
         <div className="list fleet">
           {shown.map((m) => (
@@ -67,7 +67,7 @@ function List({ edit }: ModProps) {
   );
 }
 
-function Detail({ edit }: ModProps) {
+function Detail({ edit, del: mayDel }: ModProps) {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const { name } = usePeople();
@@ -97,7 +97,7 @@ function Detail({ edit }: ModProps) {
       </section>
       <DocBox label="Anleitung / Prüfprotokoll" path={m.doc_path} edit={edit} onChange={async (p) => { await backend.update('machines', m.id, { doc_path: p }); await one.reload(); }} />
       <ServiceLogs machineId={m.id} edit={edit} ver={ver} />
-      {edit && <div><button className="btn danger" onClick={() => void del()}>Maschine löschen</button></div>}
+      {edit && mayDel && <div><button className="btn danger" onClick={() => void del()}>Maschine löschen</button></div>}
       {dlg === 'edit' && <MachineDialog initial={m} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('Gespeichert.'); void one.reload(); }} />}
       {dlg === 'log' && <ServiceDialog machine={m} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setVer((n) => n + 1); void one.reload(); }} />}
       {dialog}
@@ -106,9 +106,10 @@ function Detail({ edit }: ModProps) {
 }
 
 function MachineDialog({ initial, onClose, onSaved }: { initial?: Machine; onClose: () => void; onSaved: (m: Machine) => void }) {
-  const { active } = usePeople();
+  const asg = useAssign('maschinen', initial?.assignee_id, !initial);
+  const [shared, setShared] = useState<string[]>(initial?.shared_with ?? []);
   const [f, setF] = useState({
-    name: initial?.name ?? '', kind: initial?.kind ?? '', serial: initial?.serial ?? '', location: initial?.location ?? '', assignee_id: initial?.assignee_id ?? '',
+    name: initial?.name ?? '', kind: initial?.kind ?? '', serial: initial?.serial ?? '', location: initial?.location ?? '', assignee_id: initial ? initial.assignee_id ?? '' : asg.start,
     service_date: initial?.service_date ?? '', interval_months: initial?.interval_months != null ? String(initial.interval_months) : '12', notes: initial?.notes ?? ''
   });
   const [err, setErr] = useState<string | null>(null);
@@ -120,7 +121,8 @@ function MachineDialog({ initial, onClose, onSaved }: { initial?: Machine; onClo
     if (iv != null && (!Number.isInteger(iv) || iv < 1 || iv > 120)) { setErr('Intervall: 1 bis 120 Monate.'); return; }
     setBusy(true);
     try {
-      const row = clean({ ...f, interval_months: iv, assignee_id: f.assignee_id || null, service_date: f.service_date || null });
+      const row = clean({ ...f, interval_months: iv, assignee_id: f.assignee_id || null, service_date: f.service_date || null,
+        ...(asg.all ? { shared_with: shared.filter((x) => x !== f.assignee_id) } : {}) });
       if (initial) { await backend.update('machines', initial.id, row); onSaved({ ...initial, ...row } as Machine); }
       else onSaved(await backend.insert<Machine>('machines', row));
     } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -136,13 +138,14 @@ function MachineDialog({ initial, onClose, onSaved }: { initial?: Machine; onClo
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="mc-l">Standort</label><input id="mc-l" value={f.location} onChange={set('location')} placeholder="z. B. Werkstatt, Fahrzeug ZH 555 101" /></div>
-          <div className="fl"><label htmlFor="mc-a">Verantwortlich</label><select id="mc-a" value={f.assignee_id} onChange={set('assignee_id')}><option value="">– niemand –</option>{active.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></div>
+          <div className="fl"><label htmlFor="mc-a">Verantwortlich</label><select id="mc-a" value={f.assignee_id} onChange={set('assignee_id')} disabled={asg.fixed} title={asg.fixed ? 'Zuteilen dürfen der Admin und Personen, die alle Maschinen sehen.' : undefined}>{(asg.all || asg.fixed) && <option value="">– niemand –</option>}{asg.options.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></div>
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="mc-d">Nächste Wartung / Prüfung</label><input id="mc-d" type="date" value={f.service_date} onChange={set('service_date')} /></div>
           <div className="fl"><label htmlFor="mc-i">Intervall (Monate)</label><input id="mc-i" inputMode="numeric" value={f.interval_months} onChange={set('interval_months')} /><span className="muted small">Leer = keine regelmässige Wartung</span></div>
         </div>
         <div className="fl"><label htmlFor="mc-x">Notizen</label><textarea id="mc-x" rows={2} value={f.notes} onChange={set('notes')} /></div>
+        {asg.all && <ShareField value={shared} onChange={setShared} owner={f.assignee_id} label="die Maschine" />}
         <ErrorBox msg={err} />
       </form>
     </Modal>

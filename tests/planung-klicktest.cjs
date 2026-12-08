@@ -236,7 +236,7 @@ const MON = day(0), SAT = day(5), SUN = day(6);
   // Rechte: Hinweis und Vorlage für Teamleiter
   await go(p, '/verwaltung'); await p.waitForSelector('.rights');
   await p.locator('.emp', { hasText: 'Marco Keller' }).click();
-  ok(await seen(p.locator('.rhint', { hasText: 'bearbeiten = Teamleiter/in' })), 'Rechte: Hinweis «bearbeiten = Teamleiter/in»');
+  ok(await seen(p.locator('.rhint', { hasText: 'bearbeiten = Schichten planen' })), 'Rechte: Hinweis «bearbeiten = Schichten planen»');
   await p.getByRole('button', { name: 'Mitarbeiter anlegen' }).click(); await p.waitForSelector('#n-v');
   ok((await texts(p.locator('#n-v option'))).includes('Teamleiter/in (plant Gruppen und Schichten)'), 'Rechte-Vorlage «Teamleiter/in»');
   await p.keyboard.press('Escape');

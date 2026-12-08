@@ -4,18 +4,27 @@ import { AppShell } from '../../components/AppShell';
 import { Icon } from '../../components/Icon';
 import { Avatar, Check, ErrorBox, LicenseMeter, Modal, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { MODULES } from '../../lib/modules';
+import { MODULES, SCOPE_LABEL, isPersonModule, newPerm } from '../../lib/modules';
 import { chf, dateTimeCH, firstName, randomPassword } from '../../lib/format';
-import type { AuditEntry, Company, Employee, ModuleKey } from '../../lib/types';
+import type { Machine, Vehicle } from '../../lib/data';
+import type { AuditEntry, Company, Employee, ModuleKey, Perm, Scope } from '../../lib/types';
 
-// «Personalplanung: Zugriff» = sieht den eigenen Schichtplan; «bearbeiten» = Teamleiter/in (plant die eigenen Gruppen)
-const PRESETS: Record<string, { label: string; on: ModuleKey[]; edit: ModuleKey[] }> = {
+// «Personalplanung: Zugriff» = sieht den eigenen Schichtplan; «bearbeiten» = plant Schichten (eigene Gruppen oder freigegebene Personen)
+// Ohne Angabe sieht die Person in den persönlichen Modulen nur die eigenen Einträge («all» = Einträge aller).
+type Preset = { label: string; on: ModuleKey[]; edit: ModuleKey[]; del?: ModuleKey[]; all?: ModuleKey[] };
+const PRESETS: Record<string, Preset> = {
   tech: { label: 'Techniker/in (Aussendienst)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['monitoring', 'zeiterfassung'] },
-  lead: { label: 'Teamleiter/in (plant Gruppen und Schichten)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['personalplanung', 'monitoring', 'zeiterfassung'] },
-  dispo: { label: 'Disposition', on: ['einsatzplanung', 'monitoring', 'kunden', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'maschinen', 'nachrichten', 'mitarbeiterbereich', 'buchhaltung'], edit: ['einsatzplanung', 'monitoring', 'kunden', 'lager', 'buchhaltung'] },
-  buch: { label: 'Buchhaltung', on: ['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'nachrichten', 'mitarbeiterbereich'], edit: ['kunden', 'buchhaltung'] },
+  lead: { label: 'Teamleiter/in (plant Gruppen und Schichten)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], edit: ['personalplanung', 'monitoring', 'zeiterfassung'], del: ['personalplanung'] },
+  dispo: { label: 'Disposition', on: ['einsatzplanung', 'monitoring', 'kunden', 'zeiterfassung', 'personalplanung', 'lager', 'fahrzeuge', 'maschinen', 'nachrichten', 'mitarbeiterbereich', 'buchhaltung'], edit: ['einsatzplanung', 'monitoring', 'kunden', 'lager', 'buchhaltung'], del: ['einsatzplanung', 'kunden', 'lager'], all: ['einsatzplanung', 'zeiterfassung', 'personalplanung', 'fahrzeuge', 'maschinen'] },
+  buch: { label: 'Buchhaltung', on: ['kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'nachrichten', 'mitarbeiterbereich'], edit: ['kunden', 'buchhaltung'], del: ['buchhaltung'], all: ['zeiterfassung', 'personalplanung'] },
   security: { label: 'Security (Kontrollflächen)', on: ['einsatzplanung', 'monitoring', 'zeiterfassung', 'personalplanung', 'nachrichten', 'mitarbeiterbereich'], edit: ['zeiterfassung'] },
   basic: { label: 'Nur Grundfunktionen', on: ['zeiterfassung', 'personalplanung', 'nachrichten', 'mitarbeiterbereich'], edit: [] }
+};
+/** Was «Bearbeiten» im jeweiligen Modul bedeutet (nur wo es nicht selbsterklärend ist) */
+const EDIT_HINT: Partial<Record<ModuleKey, string>> = {
+  personalplanung: 'bearbeiten = Schichten planen',
+  spesen: 'bearbeiten = Spesen freigeben',
+  mitarbeiterbereich: 'bearbeiten = Dokumente ablegen'
 };
 
 /** Mitarbeiter & Rechte für Firmen-Admins. Mit companyId nutzt sie auch der Superadmin. */
@@ -26,6 +35,8 @@ export function TeamManager({ companyId }: { companyId: string }) {
   const [emps, setEmps] = useState<Employee[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [dlg, setDlg] = useState<null | 'new' | 'lic' | 'pw' | 'log'>(null);
+  const [pick, setPick] = useState<null | { mod: ModuleKey } | { asset: 'fahrzeuge' | 'maschinen' }>(null);
+  const [fleet, setFleet] = useState<{ vehicles: Vehicle[]; machines: Machine[] }>({ vehicles: [], machines: [] });
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -39,17 +50,37 @@ export function TeamManager({ companyId }: { companyId: string }) {
 
   const cur = emps?.find((e) => e.id === sel) ?? null;
   const booked = useMemo(() => MODULES.filter((m) => company?.modules.includes(m.key)), [company]);
+  // Fahrzeuge und Maschinen zuteilen kann nur der Admin der eigenen Firma (der Superadmin sieht fremde Flotten nicht)
+  const own = companyId === me.company?.id;
+  const loadFleet = useCallback(async () => {
+    if (!own || !company) return;
+    const [v, m] = await Promise.all([
+      company.modules.includes('fahrzeuge') ? backend.list<Vehicle>('vehicles', { order: ['plate', 'asc'] }) : Promise.resolve([]),
+      company.modules.includes('maschinen') ? backend.list<Machine>('machines', { order: ['name', 'asc'] }) : Promise.resolve([])
+    ]);
+    setFleet({ vehicles: v, machines: m });
+  }, [own, company]);
+  useEffect(() => { loadFleet().catch(() => undefined); }, [loadFleet]);
 
   async function run(fn: () => Promise<void>, ok?: string) {
     try { await fn(); if (ok) toast(ok); await load(); if (companyId === me.company?.id) await refresh(); }
     catch (x) { toast((x as Error).message, true); await load(); }
   }
   // Rechte sofort umschalten (optimistisch), dann speichern
-  function setPerm(m: ModuleKey, access: boolean, edit: boolean) {
+  function setPerm(m: ModuleKey, perm: Perm | null) {
     if (!cur) return;
-    setEmps((list) => list!.map((e) => e.id !== cur.id ? e : { ...e, perms: access ? { ...e.perms, [m]: { edit } } : Object.fromEntries(Object.entries(e.perms).filter(([k]) => k !== m)) }));
-    backend.setPermission(cur.id, m, access, edit).catch((x) => { toast((x as Error).message, true); void load(); });
+    const next = perm && !isPersonModule(m) ? { ...perm, scope: 'alle' as Scope, people: [] } : perm;
+    setEmps((list) => list!.map((e) => e.id !== cur.id ? e : { ...e, perms: next ? { ...e.perms, [m]: next } : Object.fromEntries(Object.entries(e.perms).filter(([k]) => k !== m)) }));
+    backend.setPermission(cur.id, m, next).catch((x) => { toast((x as Error).message, true); void load(); });
   }
+  /** Anzahl Fahrzeuge bzw. Maschinen, die der Person zugeteilt oder freigegeben sind */
+  function assetCount(k: 'fahrzeuge' | 'maschinen', id: string) {
+    return k === 'fahrzeuge'
+      ? fleet.vehicles.filter((v) => v.driver_id === id || (v.shared_with ?? []).includes(id)).length
+      : fleet.machines.filter((x) => x.assignee_id === id || (x.shared_with ?? []).includes(id)).length;
+  }
+  const others = (emps ?? []).filter((e) => e.id !== cur?.id && e.role !== 'superadmin');
+  const nameOf = (id: string) => emps?.find((e) => e.id === id)?.full_name ?? 'Gelöschte Person';
 
   if (err) return <ErrorBox msg={err} />;
   if (!company || !emps) return <Spinner />;
@@ -95,11 +126,6 @@ export function TeamManager({ companyId }: { companyId: string }) {
                   <Toggle on={!!cur.payroll} label="Löhne verwalten" disabled={!cur.perms.buchhaltung && !cur.payroll}
                     onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, payroll: v } : e))); void run(() => backend.updateEmployee(cur.id, { payroll: v }), v ? `${firstName(cur.full_name)} darf jetzt Löhne verwalten.` : `${firstName(cur.full_name)} verwaltet keine Löhne mehr.`); }} />Löhne verwalten</label>
               )}
-              {cur.role !== 'admin' && company.modules.includes('fahrzeuge') && (
-                <label className="row" title={cur.perms.fahrzeuge ? 'Sieht bei den Fahrzeugen die Tankbelege und Quittungen aller Mitarbeitenden' : 'Zuerst Zugriff auf die Fahrzeuge geben'}>
-                  <Toggle on={!!cur.fleet_all} label="Alle Fahrzeugbelege sehen" disabled={!cur.perms.fahrzeuge && !cur.fleet_all}
-                    onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, fleet_all: v } : e))); void run(() => backend.updateEmployee(cur.id, { fleet_all: v }), v ? `${firstName(cur.full_name)} sieht jetzt die Fahrzeugbelege aller.` : `${firstName(cur.full_name)} sieht nur noch die eigenen Fahrzeugbelege.`); }} />Alle Fahrzeugbelege sehen</label>
-              )}
               {cur.role !== 'admin' && company.modules.includes('einsatzplanung') && (
                 <label className="row" title={cur.perms.einsatzplanung ? 'Trägt beim Abschliessen eines Einsatzes Preise selbst ein: leere Pauschalen ausfüllen, Preise anpassen, eigene Pauschalen erfassen' : 'Zuerst Zugriff auf die Einsatzplanung geben'}>
                   <Toggle on={!!cur.price_free} label="Preise selbst eintragen" disabled={!cur.perms.einsatzplanung && !cur.price_free}
@@ -110,14 +136,45 @@ export function TeamManager({ companyId }: { companyId: string }) {
               <p className="note">Administratoren sehen alle gebuchten Module und verwalten Mitarbeitende, Rechte und Lizenzen.</p>
             ) : (
               <div className="rtable">
-                <div className="rrow rh"><span>Modul</span><span>Zugriff</span><span>Darf bearbeiten</span></div>
+                <p className="muted small rintro">Zugriff zeigt das Modul. «Wessen Einträge» legt fest, ob {firstName(cur.full_name)} nur die eigenen Einträge sieht, die von ausgewählten Personen oder die aller. Bearbeiten und Löschen gelten für die sichtbaren Einträge.</p>
+                <div className="rrow rh"><span>Modul</span><span>Zugriff</span><span>Wessen Einträge</span><span>Bearbeiten</span><span>Löschen</span></div>
                 {booked.map((m) => {
                   const p = cur.perms[m.key];
+                  const person = isPersonModule(m.key);
+                  const asset = m.key === 'fahrzeuge' || m.key === 'maschinen' ? m.key : null;
                   return (
                     <div className="rrow" key={m.key}>
-                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}{m.key === 'personalplanung' && <small className="rhint">bearbeiten = Teamleiter/in</small>}{m.key === 'spesen' && <small className="rhint">bearbeiten = Spesen aller freigeben</small>}{m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}{m.key === 'fahrzeuge' && <small className="rhint">{cur.fleet_all ? 'mit Belegen aller' : 'Belege aller: Schalter oben'}</small>}{m.key === 'einsatzplanung' && <small className="rhint">{cur.price_free ? 'mit eigenen Preisen' : 'Preise: Schalter oben'}</small>}</span></span>
-                      <span><Toggle on={!!p} label={`${m.label}: Zugriff`} onChange={(v) => setPerm(m.key, v, false)} /></span>
-                      <span><Check on={!!p?.edit} disabled={!p} label={`${m.label}: bearbeiten`} onChange={(v) => setPerm(m.key, true, v)} /></span>
+                      <span className="mname"><Icon d={m.icon} size={18} /><span>{m.label}
+                        {EDIT_HINT[m.key] && <small className="rhint">{EDIT_HINT[m.key]}</small>}
+                        {m.key === 'buchhaltung' && <small className="rhint">{cur.payroll ? 'mit Löhnen' : 'Löhne: Schalter oben'}</small>}
+                        {m.key === 'einsatzplanung' && <small className="rhint">{cur.price_free ? 'mit eigenen Preisen' : 'Preise: Schalter oben'}</small>}
+                        {asset && p && (p.scope === 'alle'
+                          ? <small className="rhint">{asset === 'fahrzeuge' ? 'alle Fahrzeuge und Belege' : 'alle Maschinen'}</small>
+                          : own ? <button type="button" className="linkbtn rhint rlink" onClick={() => setPick({ asset })}>{asset === 'fahrzeuge' ? 'Fahrzeuge' : 'Maschinen'} zuteilen ({assetCount(asset, cur.id)})</button>
+                            : <small className="rhint">nur zugeteilte {asset === 'fahrzeuge' ? 'Fahrzeuge' : 'Maschinen'}</small>)}
+                      </span></span>
+                      <span><Toggle on={!!p} label={`${m.label}: Zugriff`} onChange={(v) => setPerm(m.key, v ? newPerm({ scope: person ? 'eigene' : 'alle' }) : null)} /></span>
+                      <span className="rscope">
+                        {!person ? <small className="muted">ganze Firma</small> : (
+                          <>
+                            <select aria-label={`${m.label}: wessen Einträge`} disabled={!p} value={p?.scope ?? 'eigene'}
+                              onChange={(e) => {
+                                const sc = e.target.value as Scope;
+                                if (!p) return;
+                                if (sc === 'personen') setPick({ mod: m.key });
+                                else setPerm(m.key, { ...p, scope: sc, people: [] });
+                              }}>
+                              {(Object.keys(SCOPE_LABEL) as Scope[]).map((k) => <option key={k} value={k}>{SCOPE_LABEL[k]}</option>)}
+                            </select>
+                            {p?.scope === 'personen' && (
+                              <button type="button" className="linkbtn" title={p.people.map(nameOf).join(', ')} aria-label={`${m.label}: Personen ändern`} onClick={() => setPick({ mod: m.key })}>
+                                {p.people.length ? p.people.map((x) => firstName(nameOf(x))).join(', ') : 'Personen wählen'}</button>
+                            )}
+                          </>
+                        )}
+                      </span>
+                      <span><Check on={!!p?.edit} disabled={!p} label={`${m.label}: bearbeiten`} onChange={(v) => p && setPerm(m.key, { ...p, edit: v })} /></span>
+                      <span><Check on={!!p?.del} disabled={!p} label={`${m.label}: löschen`} onChange={(v) => p && setPerm(m.key, { ...p, del: v })} /></span>
                     </div>
                   );
                 })}
@@ -147,6 +204,15 @@ export function TeamManager({ companyId }: { companyId: string }) {
       {dlg === 'pw' && cur && <PasswordDialog name={cur.full_name} onClose={() => setDlg(null)}
         onSave={(pw) => run(async () => { await backend.setEmployeePassword(cur.id, pw); setDlg(null); }, 'Neues Passwort gespeichert.')} />}
       {dlg === 'log' && <AuditDialog companyId={company.id} onClose={() => setDlg(null)} />}
+      {pick && 'mod' in pick && cur && cur.perms[pick.mod] && (
+        <PeopleDialog who={cur.full_name} module={MODULES.find((x) => x.key === pick.mod)!.label} people={others}
+          initial={cur.perms[pick.mod]!.scope === 'personen' ? cur.perms[pick.mod]!.people : []} onClose={() => setPick(null)}
+          onSave={(ids) => { const p = cur.perms[pick.mod]!; setPerm(pick.mod, { ...p, scope: ids.length ? 'personen' : 'eigene', people: ids }); setPick(null); }} />
+      )}
+      {pick && 'asset' in pick && cur && (
+        <AssetDialog kind={pick.asset} who={cur} vehicles={fleet.vehicles} machines={fleet.machines} nameOf={nameOf}
+          onClose={() => setPick(null)} onChanged={loadFleet} />
+      )}
     </>
   );
 }
@@ -173,7 +239,7 @@ function NewEmployeeDialog({ company, free, onClose, onSave, onLicense }: {
       <form id="newemp" className="form" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true);
         await onSave({ company_id: company.id, full_name: f.full_name, email: f.email, password: f.password, job_title: f.job_title, role: f.role,
-          permissions: f.role === 'admin' || !p ? [] : p.on.filter((k) => company.modules.includes(k)).map((k) => ({ module_key: k, can_edit: p.edit.includes(k) })) });
+          permissions: f.role === 'admin' || !p ? [] : p.on.filter((k) => company.modules.includes(k)).map((k) => ({ module_key: k, can_edit: p.edit.includes(k), can_delete: !!p.del?.includes(k), scope: !isPersonModule(k) || p.all?.includes(k) ? 'alle' : 'eigene' })) });
         setBusy(false);
       }}>
         <div className="row2">
@@ -188,9 +254,69 @@ function NewEmployeeDialog({ company, free, onClose, onSave, onLicense }: {
           <div className="fl"><label htmlFor="n-r">Rolle</label><select id="n-r" value={f.role} onChange={set('role')}><option value="mitarbeiter">Mitarbeiter/in</option><option value="admin">Administrator/in</option></select></div>
           {f.role === 'mitarbeiter' && <div className="fl"><label htmlFor="n-v">Rechte-Vorlage</label><select id="n-v" value={f.preset} onChange={set('preset')}>{Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>}
         </div>
-        {f.role === 'mitarbeiter' && p && <p className="muted small">Startet mit: {p.on.filter((k) => company.modules.includes(k)).map((k) => MODULES.find((m) => m.key === k)?.label).join(', ')}. Danach einzeln anpassbar.</p>}
+        {f.role === 'mitarbeiter' && p && <p className="muted small">Startet mit: {p.on.filter((k) => company.modules.includes(k)).map((k) => MODULES.find((m) => m.key === k)?.label).join(', ')}. In den persönlichen Modulen sieht die Person {p.all?.some((k) => company.modules.includes(k)) ? `die Einträge aller bei: ${p.all.filter((k) => company.modules.includes(k)).map((k) => MODULES.find((m) => m.key === k)?.label).join(', ')}, sonst nur die eigenen` : 'nur die eigenen Einträge'}. Danach einzeln anpassbar.</p>}
         <p className="muted small">Noch {free} freie {free === 1 ? 'Lizenz' : 'Lizenzen'}.</p>
       </form>
+    </Modal>
+  );
+}
+
+/** Personen wählen, deren Einträge die Person im Modul sieht (und je nach Recht bearbeitet und löscht) */
+function PeopleDialog({ who, module, people, initial, onClose, onSave }: {
+  who: string; module: string; people: Employee[]; initial: string[]; onClose: () => void; onSave: (ids: string[]) => void;
+}) {
+  const [ids, setIds] = useState<string[]>(initial.filter((x) => people.some((e) => e.id === x)));
+  const flip = (id: string, v: boolean) => setIds((l) => (v ? [...l, id] : l.filter((x) => x !== id)));
+  return (
+    <Modal title={`${module}: Einträge von …`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn pri" onClick={() => onSave(people.filter((e) => ids.includes(e.id)).map((e) => e.id))}>Übernehmen</button></>}>
+      <p className="muted small">{firstName(who)} sieht immer die eigenen Einträge. Zusätzlich die Einträge dieser Personen:</p>
+      <div className="pickl">
+        {people.map((e) => (
+          <label key={e.id} className="row pickr"><Check on={ids.includes(e.id)} label={e.full_name} onChange={(v) => flip(e.id, v)} />
+            <span><b>{e.full_name}</b>{e.job_title && <span className="muted small"> · {e.job_title}</span>}{!e.active && <span className="muted small"> · deaktiviert</span>}</span></label>
+        ))}
+        {!people.length && <p className="muted">Noch keine weiteren Mitarbeitenden.</p>}
+      </div>
+      <p className="muted small">Keine Person gewählt = nur eigene Einträge.</p>
+    </Modal>
+  );
+}
+
+/** Fahrzeuge oder Maschinen für eine Person freigeben. Wer als Fahrer/in bzw. zuständig eingetragen ist, sieht sie ohnehin. */
+function AssetDialog({ kind, who, vehicles, machines, nameOf, onClose, onChanged }: {
+  kind: 'fahrzeuge' | 'maschinen'; who: Employee; vehicles: Vehicle[]; machines: Machine[]; nameOf: (id: string) => string;
+  onClose: () => void; onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const list = kind === 'fahrzeuge'
+    ? vehicles.map((v) => ({ id: v.id, title: v.plate, sub: [v.make, v.model].filter(Boolean).join(' '), owner: v.driver_id, shared: v.shared_with ?? [] }))
+    : machines.map((m) => ({ id: m.id, title: m.name, sub: [m.kind, m.serial].filter(Boolean).join(' · '), owner: m.assignee_id, shared: m.shared_with ?? [] }));
+  async function flip(id: string, shared: string[], v: boolean) {
+    setBusy(id);
+    try {
+      await backend.update(kind === 'fahrzeuge' ? 'vehicles' : 'machines', id, { shared_with: v ? [...shared, who.id] : shared.filter((x) => x !== who.id) });
+      await onChanged();
+    } catch (x) { toast((x as Error).message, true); }
+    setBusy(null);
+  }
+  const label = kind === 'fahrzeuge' ? 'Fahrzeuge' : 'Maschinen';
+  return (
+    <Modal title={`${label} für ${who.full_name}`} onClose={onClose} footer={<button className="btn pri" onClick={onClose}>Fertig</button>}>
+      <p className="muted small">{firstName(who.full_name)} sieht nur die {label}, die hier angehakt sind{kind === 'fahrzeuge' ? ', samt deren Tankbelegen und Service' : ''}. Änderungen gelten sofort.</p>
+      <div className="pickl">
+        {list.map((a) => {
+          const fixed = a.owner === who.id;
+          return (
+            <label key={a.id} className="row pickr"><Check on={fixed || a.shared.includes(who.id)} disabled={fixed || busy === a.id} label={a.title}
+              onChange={(v) => void flip(a.id, a.shared, v)} />
+              <span><b>{a.title}</b>{a.sub && <span className="muted small"> · {a.sub}</span>}<br />
+                <span className="muted small">{fixed ? (kind === 'fahrzeuge' ? 'Fahrer/in: ' : 'Zuständig: ') + firstName(who.full_name) + ' (fest)' : a.owner ? (kind === 'fahrzeuge' ? 'Fahrer/in: ' : 'Zuständig: ') + nameOf(a.owner) : 'Niemand fest zugeteilt'}</span></span></label>
+          );
+        })}
+        {!list.length && <p className="muted">Noch keine {label} erfasst.</p>}
+      </div>
     </Modal>
   );
 }

@@ -1,5 +1,5 @@
 // Klicktest Tankbelege und Quittungen bei den Fahrzeugen: Techniker lädt Foto mit Datum, Kilometerstand und Betrag hoch,
-// Kilometerstand am Fahrzeug, Nachfrage bei unplausiblem Stand, Beleg ändern, Recht «Alle Fahrzeugbelege sehen»
+// Kilometerstand am Fahrzeug, Nachfrage bei unplausiblem Stand, Beleg ändern, Recht «Fahrzeuge: Alle» (0018_rechte_personen.sql)
 // (Disponentin sieht alle, Filter nach Person und Monat), Admin vergibt und entzieht das Recht, löscht Belege, Fahrzeug gelöscht,
 // Lager-Knopf «Lieferschein oder Bestellliste einlesen», Handy.
 // Start: npm run build:demo && node tests/fahrzeug-belege-klicktest.cjs   (Bildschirmfotos: SHOTS=<ordner>)
@@ -10,7 +10,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4993);
 const URL = 'http://localhost:4993/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v16';
+const KEY = 'trick2-demo-v17';
 const FOTO = path.join(__dirname, 'fixtures', 'bestellliste-foto.jpg');
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
@@ -89,8 +89,8 @@ const imgLoaded = (loc) => loc.evaluate((i) => new Promise((res) => { if (i.comp
   ok(await seen(mine.locator('.rsum', { hasText: 'davon selbst bezahlt Fr. 96.20' })), 'Selbst bezahlt getankt: eigene Summe');
   await p.screenshot({ path: S + 'belege-techniker.png', fullPage: true });
 
-  // Fahrzeugseite
-  await p.getByRole('tab', { name: /^Alle/ }).click();
+  // Fahrzeugseite (der Techniker sieht nur die zugeteilten Fahrzeuge: Reiter «Zugeteilt»)
+  await p.getByRole('tab', { name: /^Zugeteilt/ }).click();
   await p.locator('.li.veh', { hasText: '555 101' }).click();
   const box = p.locator('section[aria-label="Tankbelege & Quittungen"]');
   ok(await seen(box.locator('.rrec')), 'Fahrzeugseite: Abschnitt «Tankbelege & Quittungen»');
@@ -109,7 +109,7 @@ const imgLoaded = (loc) => loc.evaluate((i) => new Promise((res) => { if (i.comp
   ok(await seen(box.locator('.rrec', { hasText: 'Parkuhr' })), 'Erscheint auf der Fahrzeugseite');
   await logout(p);
 
-  // ---------- Disponentin mit Recht «Alle Fahrzeugbelege sehen» ----------
+  // ---------- Disponentin mit Recht «Fahrzeuge: Alle» ----------
   await login(p, 'Disponentin', false);
   await p.locator('.tile', { hasText: 'Fahrzeug' }).click();
   await p.getByRole('tab', { name: 'Belege' }).click();
@@ -145,21 +145,21 @@ const imgLoaded = (loc) => loc.evaluate((i) => new Promise((res) => { if (i.comp
   // ---------- Admin: Recht vergeben und entziehen, Belege löschen ----------
   await login(p, 'Firmen-Admin', false);
   await p.goto(URL + '#/verwaltung');
+  const fzRow = () => p.locator('.rrow', { has: p.locator('.mname', { hasText: 'Fahrzeug' }) });
   await p.getByRole('option', { name: /Nina Roth/ }).click();
-  ok(await p.getByRole('switch', { name: 'Alle Fahrzeugbelege sehen' }).isDisabled(), 'Nina ohne Zugriff auf Fahrzeuge: Schalter gesperrt');
+  ok(await fzRow().locator('select').isDisabled(), 'Nina ohne Zugriff auf Fahrzeuge: Auswahl «Wessen Einträge» gesperrt');
   await p.getByRole('option', { name: /Sandra Meier/ }).click();
-  const sw = p.getByRole('switch', { name: 'Alle Fahrzeugbelege sehen' });
-  ok(await sw.getAttribute('aria-checked') === 'true', 'Sandra: «Alle Fahrzeugbelege sehen» ist eingeschaltet');
-  ok(await seen(p.locator('.rrow', { hasText: 'Fahrzeug' }).getByText('mit Belegen aller')), 'Hinweis beim Modul: «mit Belegen aller»');
-  await sw.click();
-  ok(await toast(p, 'Sandra sieht nur noch die eigenen Fahrzeugbelege'), 'Recht entzogen');
+  ok(await fzRow().locator('select').inputValue() === 'alle', 'Sandra: Fahrzeuge «Alle»');
+  ok(await seen(fzRow().getByText('alle Fahrzeuge und Belege')), 'Hinweis beim Modul: «alle Fahrzeuge und Belege»');
+  await fzRow().locator('select').selectOption('eigene');
+  ok(await seen(fzRow().getByRole('button', { name: /Fahrzeuge zuteilen \(0\)/ })), 'Sandra nur noch eigene: «Fahrzeuge zuteilen (0)»');
   await p.getByRole('option', { name: /Marco Keller/ }).click();
-  await p.getByRole('switch', { name: 'Alle Fahrzeugbelege sehen' }).click();
-  ok(await toast(p, 'Marco sieht jetzt die Fahrzeugbelege aller'), 'Marco erhält das Recht');
+  await fzRow().locator('select').selectOption('alle');
+  await p.waitForTimeout(300);
   d = await db(p);
-  ok(d.users.find((u) => u.id === 'e1').fleet_all === false && d.users.find((u) => u.id === 'e2').fleet_all === true, 'Gespeichert (fleet_all)');
+  ok(d.users.find((u) => u.id === 'e1').perms.fahrzeuge.scope === 'eigene' && d.users.find((u) => u.id === 'e2').perms.fahrzeuge.scope === 'alle', 'Gespeichert: Sandra «Nur eigene», Marco «Alle»');
   await p.getByRole('button', { name: 'Protokoll' }).click();
-  ok(await seen(p.getByText('Alle Fahrzeugbelege sehen Marco Keller: erlaubt')), 'Protokoll: «Alle Fahrzeugbelege sehen Marco Keller: erlaubt»');
+  ok(await seen(p.getByText('Rechte Marco Keller: Fahrzeugverwaltung sehen (alle)')), 'Protokoll: «Rechte Marco Keller: Fahrzeugverwaltung sehen (alle)»');
   await p.keyboard.press('Escape');
 
   await p.goto(URL + '#/m/fahrzeuge');
@@ -187,11 +187,11 @@ const imgLoaded = (loc) => loc.evaluate((i) => new Promise((res) => { if (i.comp
   ok(await seen(p.locator('.rrec', { hasText: 'TG 555 103 (Fahrzeug gelöscht)' })), 'Beleg bleibt mit Kennzeichen «(Fahrzeug gelöscht)»');
   await logout(p);
 
-  // ---------- Sandra ohne Recht ----------
+  // ---------- Sandra mit «Nur eigene» ----------
   await login(p, 'Disponentin', false);
   await p.goto(URL + '#/m/fahrzeuge');
   await p.getByRole('tab', { name: 'Meine Belege' }).click();
-  ok(await seen(p.getByText('Sie sehen hier nur Ihre eigenen Belege')), 'Sandra ohne Recht: nur eigene Belege (keine)');
+  ok(await seen(p.getByText('Sie sehen hier nur Ihre eigenen Belege')), 'Sandra mit «Nur eigene»: nur eigene Belege (keine)');
   await logout(p);
 
   // ---------- Handy ----------

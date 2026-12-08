@@ -9,7 +9,7 @@ import { backend } from '../../lib/backend';
 import { crewOf, type Customer, type CustomerKind, type Job, type Plan, type Site } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
-import { canUse, moduleByKey } from '../../lib/modules';
+import { canDelete, canUse, moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { CUSTOMER_KIND, JOB_STATUS, today } from '../shared';
 import { CustomerDialog, KIND_ICON, SiteDialog } from './dialogs';
@@ -140,7 +140,7 @@ function Detail({ edit }: ModProps) {
 
       <CustomerDocs customer={c} sites={sites.rows ?? []} edit={edit} />
 
-      {edit && <div><button className="btn danger" onClick={() => void del()}>Kunde löschen</button></div>}
+      {edit && canDelete(me, 'kunden') && <div><button className="btn danger" onClick={() => void del()}>Kunde löschen</button></div>}
 
       {dlg === 'edit' && <CustomerDialog initial={c} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('Gespeichert.'); void cust.reload(); }} />}
       {dlg === 'site' && <SiteDialog customer={c} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast(c.kind === 'liegenschaft' ? 'Liegenschaft erfasst.' : 'Einsatzort erfasst.'); void sites.reload(); }} />}

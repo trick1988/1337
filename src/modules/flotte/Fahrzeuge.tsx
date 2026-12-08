@@ -9,11 +9,11 @@ import { backend } from '../../lib/backend';
 import type { Vehicle, VehicleReceipt } from '../../lib/data';
 import { intCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
-import { moduleByKey } from '../../lib/modules';
+import { moduleByKey, seesAll as allEntries } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { clean } from '../shared';
 import { ReceiptDialog, ReceiptList, useSeesAll } from './Belege';
-import { DocBox, DuePill, ServiceDialog, ServiceLogs, due } from './common';
+import { DocBox, DuePill, ServiceDialog, ServiceLogs, ShareField, due, useAssign } from './common';
 
 export default function Fahrzeuge(p: ModProps) {
   return (
@@ -42,6 +42,8 @@ function List({ edit }: ModProps) {
   const [tab, setTab] = useState<'alle' | 'mein' | 'faellig' | 'belege'>('alle');
   const [add, setAdd] = useState(false);
   const seesAll = useSeesAll();
+  // Ohne «Fahrzeuge: Alle» stehen hier nur die zugeteilten und freigegebenen Fahrzeuge
+  const fleetAll = allEntries(me, 'fahrzeuge');
   // Tankbelege: neu hochladen (null = zu) oder einen bestehenden ändern
   const [rc, setRc] = useState<VehicleReceipt | 'neu' | null>(null);
   const [ver, setVer] = useState(0);
@@ -68,13 +70,13 @@ function List({ edit }: ModProps) {
         </section>
       )}
       <div className="toolbar">
-        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', 'Alle', rows?.length], ...(mine.length ? [['mein', 'Mein Fahrzeug', mine.length] as ['mein', string, number]] : []), ['faellig', 'Fällig', dueList.length], ['belege', seesAll ? 'Belege' : 'Meine Belege']]} />
+        <Tabs label="Filter" value={tab} onChange={setTab} items={[['alle', fleetAll ? 'Alle' : 'Zugeteilt', rows?.length], ...(mine.length ? [['mein', 'Mein Fahrzeug', mine.length] as ['mein', string, number]] : []), ['faellig', 'Fällig', dueList.length], ['belege', seesAll ? 'Belege' : 'Meine Belege']]} />
         {tab !== 'belege' && <SearchBox id="v-q" value={q} onChange={setQ} placeholder="Kennzeichen, Marke, Fahrer/in" />}
       </div>
       <ErrorBox msg={err} />
       {!rows && !err && <Spinner />}
-      {rows && !rows.length && <Empty icon={moduleByKey('fahrzeuge')!.icon}>Noch keine Fahrzeuge erfasst.{edit && ' Legen Sie oben rechts das erste an.'}</Empty>}
-      {tab === 'belege' && rows && rows.length > 0 && <ReceiptList ver={ver} onEdit={setRc} />}
+      {tab !== 'belege' && rows && !rows.length && <Empty icon={moduleByKey('fahrzeuge')!.icon}>{fleetAll ? 'Noch keine Fahrzeuge erfasst.' : 'Ihnen ist noch kein Fahrzeug zugeteilt.'}{fleetAll && edit && ' Legen Sie oben rechts das erste an.'}</Empty>}
+      {tab === 'belege' && rows && <ReceiptList ver={ver} onEdit={setRc} />}
       {tab !== 'belege' && rows && rows.length > 0 && (
         <div className="list fleet">
           {shown.map((v) => (
@@ -94,7 +96,7 @@ function List({ edit }: ModProps) {
   );
 }
 
-function Detail({ edit }: ModProps) {
+function Detail({ edit, del: mayDel }: ModProps) {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const { name } = usePeople();
@@ -128,7 +130,7 @@ function Detail({ edit }: ModProps) {
       <DocBox label="Fahrzeugausweis" path={v.doc_path} edit={edit} onChange={async (p) => { await backend.update('vehicles', v.id, { doc_path: p }); await one.reload(); }} />
       <ReceiptList vehicleId={v.id} ver={rver} onAdd={() => setRc('neu')} onEdit={setRc} />
       <ServiceLogs vehicleId={v.id} edit={edit} ver={ver} />
-      {edit && <div><button className="btn danger" onClick={() => void del()}>Fahrzeug löschen</button></div>}
+      {edit && mayDel && <div><button className="btn danger" onClick={() => void del()}>Fahrzeug löschen</button></div>}
       {dlg === 'edit' && <VehicleDialog initial={v} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); toast('Gespeichert.'); void one.reload(); }} />}
       {dlg === 'log' && <ServiceDialog vehicle={v} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setVer((n) => n + 1); void one.reload(); }} />}
       {rc && <ReceiptDialog vehicles={[v]} vehicleId={v.id} initial={rc === 'neu' ? undefined : rc} onClose={() => setRc(null)}
@@ -139,9 +141,10 @@ function Detail({ edit }: ModProps) {
 }
 
 function VehicleDialog({ initial, onClose, onSaved }: { initial?: Vehicle; onClose: () => void; onSaved: (v: Vehicle) => void }) {
-  const { active } = usePeople();
+  const asg = useAssign('fahrzeuge', initial?.driver_id, !initial);
+  const [shared, setShared] = useState<string[]>(initial?.shared_with ?? []);
   const [f, setF] = useState({
-    plate: initial?.plate ?? '', make: initial?.make ?? '', model: initial?.model ?? '', driver_id: initial?.driver_id ?? '',
+    plate: initial?.plate ?? '', make: initial?.make ?? '', model: initial?.model ?? '', driver_id: initial ? initial.driver_id ?? '' : asg.start,
     km: initial?.km != null ? String(initial.km) : '', mfk_date: initial?.mfk_date ?? '', service_date: initial?.service_date ?? '', insurance: initial?.insurance ?? '', notes: initial?.notes ?? ''
   });
   const [err, setErr] = useState<string | null>(null);
@@ -157,7 +160,8 @@ function VehicleDialog({ initial, onClose, onSaved }: { initial?: Vehicle; onClo
     if (kmN != null && (!Number.isInteger(kmN) || kmN < 0)) { setErr('Bitte den Kilometerstand prüfen.'); return; }
     setBusy(true);
     try {
-      const row = clean({ ...f, plate, km: kmN, driver_id: f.driver_id || null, mfk_date: f.mfk_date || null, service_date: f.service_date || null });
+      const row = clean({ ...f, plate, km: kmN, driver_id: f.driver_id || null, mfk_date: f.mfk_date || null, service_date: f.service_date || null,
+        ...(asg.all ? { shared_with: shared.filter((x) => x !== f.driver_id) } : {}) });
       if (initial) { await backend.update('vehicles', initial.id, row); onSaved({ ...initial, ...row } as Vehicle); }
       else onSaved(await backend.insert<Vehicle>('vehicles', row));
     } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -168,7 +172,7 @@ function VehicleDialog({ initial, onClose, onSaved }: { initial?: Vehicle; onClo
       <form id="veh" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="row2">
           <div className="fl"><label htmlFor="v-p">Kennzeichen *</label><input id="v-p" required value={f.plate} onChange={set('plate')} placeholder="ZH 123 456" autoCapitalize="characters" /></div>
-          <div className="fl"><label htmlFor="v-d">Fahrer/in</label><select id="v-d" value={f.driver_id} onChange={set('driver_id')}><option value="">– kein fester –</option>{active.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></div>
+          <div className="fl"><label htmlFor="v-d">Fahrer/in</label><select id="v-d" value={f.driver_id} onChange={set('driver_id')} disabled={asg.fixed} title={asg.fixed ? 'Zuteilen dürfen der Admin und Personen, die alle Fahrzeuge sehen.' : undefined}>{(asg.all || asg.fixed) && <option value="">– kein fester –</option>}{asg.options.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></div>
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="v-m">Marke</label><input id="v-m" value={f.make} onChange={set('make')} placeholder="z. B. VW" /></div>
@@ -181,6 +185,7 @@ function VehicleDialog({ initial, onClose, onSaved }: { initial?: Vehicle; onClo
         </div>
         <div className="fl"><label htmlFor="v-i">Versicherung</label><input id="v-i" value={f.insurance} onChange={set('insurance')} placeholder="Gesellschaft, Policennummer" /></div>
         <div className="fl"><label htmlFor="v-n">Notizen</label><textarea id="v-n" rows={2} value={f.notes} onChange={set('notes')} placeholder="z. B. Pikettfahrzeug, Ladekabel im Kofferraum" /></div>
+        {asg.all && <ShareField value={shared} onChange={setShared} owner={f.driver_id} label="das Fahrzeug samt Belegen" />}
         <ErrorBox msg={err} />
       </form>
     </Modal>

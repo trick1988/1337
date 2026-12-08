@@ -3,6 +3,7 @@ import type { Backend, ModuleKey, Profile, PermMap } from './types';
 import { flatLabel, validMail, validMailHost, type MailKind, type Query, type Row, type ShiftBreak, type Table } from './data';
 import { checkShift, clash } from './shifts';
 import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
+import { isPersonModule } from './modules';
 import { totals } from '../modules/buchhaltung/invoice';
 import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
@@ -47,8 +48,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   time_entries: { end_time: null, break_min: 0, job_id: null, note: null },
   stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
   stock_moves: { note: null, job_id: null },
-  vehicles: { make: null, model: null, driver_id: null, mfk_date: null, service_date: null, km: null, insurance: null, notes: null, doc_path: null },
-  machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
+  vehicles: { make: null, model: null, driver_id: null, shared_with: [], mfk_date: null, service_date: null, km: null, insurance: null, notes: null, doc_path: null },
+  machines: { kind: null, serial: null, location: null, assignee_id: null, shared_with: [], service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
@@ -129,8 +130,23 @@ export function demoData(ctx: Ctx): DataApi {
   // Löhne (wie can_payroll und person_in in 0008_loehne_lager.sql)
   const canPayroll = () => has('buchhaltung') && (isAdmin() || !!ctx.me()?.payroll);
   const personIn = (c: unknown, pid: unknown) => ctx.people().some((p) => p.id === pid && p.company_id === c && p.role !== 'superadmin');
-  // Tankbelege (wie can_fleet_all in 0009_fahrzeug_belege.sql)
-  const canFleetAll = () => has('fahrzeuge') && (isAdmin() || !!ctx.me()?.fleet_all);
+  // Rechte pro Person (wie has_module_del, can_person, scope_all, asset_visible und job_visible in 0018_rechte_personen.sql)
+  const hasDel = (k: ModuleKey) => has(k) && (isAdmin() || !!ctx.me()!.perms[k]?.del);
+  const canPerson = (k: ModuleKey, pid: unknown, need: 'sehen' | 'bearbeiten' | 'loeschen' = 'sehen') => {
+    if (!pid || !has(k) || !ctx.people().some((p) => p.id === pid && p.company_id === myCo() && p.role !== 'superadmin')) return false;
+    if (isAdmin()) return true;
+    const p = ctx.me()!.perms[k]!;
+    if ((need === 'bearbeiten' && !p.edit) || (need === 'loeschen' && !p.del)) return false;
+    return p.scope === 'alle' || pid === uid() || (p.scope === 'personen' && p.people.includes(String(pid)));
+  };
+  const scopeAll = (k: ModuleKey) => has(k) && (isAdmin() || !isPersonModule(k) || ctx.me()!.perms[k]?.scope === 'alle');
+  const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const assetVisible = (k: 'fahrzeuge' | 'maschinen', x: Row) =>
+    scopeAll(k) || canPerson(k, k === 'fahrzeuge' ? x.driver_id : x.assignee_id) || ids(x.shared_with).some((q) => canPerson(k, q));
+  const jobVisible = (x: Row) => has('einsatzplanung') && (scopeAll('einsatzplanung') || canPerson('einsatzplanung', x.assignee_id)
+    || ids(x.team_ids).some((q) => canPerson('einsatzplanung', q)) || (!x.assignee_id && has('einsatzplanung', true)));
+  const vehicleSeen = (vid: unknown) => rowsOf('vehicles').some((v) => v.id === vid && v.company_id === myCo() && assetVisible('fahrzeuge', v));
+  const machineSeen = (mid: unknown) => rowsOf('machines').some((v) => v.id === mid && v.company_id === myCo() && assetVisible('maschinen', v));
   // Preise selbst eintragen (wie can_price_free in 0010_pauschalen.sql)
   const canPriceFree = () => has('einsatzplanung') && (isAdmin() || !!ctx.me()?.price_free);
 
@@ -143,25 +159,36 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
-        return has('kunden', true);
+        return op === 'd' ? hasDel('kunden') : has('kunden', true);
       case 'jobs':
-        if (op === 'r') return has('einsatzplanung') || has('buchhaltung');
-        if (op === 'u') return has('einsatzplanung', true) || (onCrew(x) && has('einsatzplanung'));
-        return has('einsatzplanung', true);
-      case 'plans': case 'plan_items': case 'plan_areas': case 'plan_item_photos': return has('monitoring', w);
+        if (op === 'r') return has('buchhaltung') || jobVisible(x);
+        if (op === 'u') return (has('einsatzplanung', true) && jobVisible(x)) || (onCrew(x) && has('einsatzplanung'));
+        if (op === 'i') return has('einsatzplanung', true) && jobVisible(x);
+        return hasDel('einsatzplanung') && jobVisible(x);
+      case 'plans': return op === 'd' ? hasDel('monitoring') : has('monitoring', w);
+      case 'plan_items': case 'plan_areas': case 'plan_item_photos': return has('monitoring', w);
       case 'plan_articles': return op === 'r' ? has('monitoring') || has('einsatzplanung') : has('monitoring', true);
-      case 'time_entries': return (x.profile_id === uid() && has('zeiterfassung')) || has('zeiterfassung', true) || (op === 'r' && canPayroll());
-      case 'stock_items': return has('lager', w);
+      // Zeiten und Dokumente: eigene wie bisher, andere nach Auswahl (wie time_* und docs_* in 0018)
+      case 'time_entries': case 'documents': {
+        const k: ModuleKey = t === 'time_entries' ? 'zeiterfassung' : 'mitarbeiterbereich';
+        return (x.profile_id === uid() && has(k)) || canPerson(k, x.profile_id, op === 'r' ? 'sehen' : op === 'd' ? 'loeschen' : 'bearbeiten')
+          || (op === 'r' && t === 'time_entries' && canPayroll());
+      }
+      case 'stock_items': return op === 'd' ? hasDel('lager') : has('lager', w);
       case 'stock_moves':
         if (op === 'r') return has('lager');
         if (op === 'i') return has('lager') && x.profile_id === uid();
-        return op === 'd' && has('lager', true);
-      case 'vehicles': return has('fahrzeuge', w);
-      case 'machines': return has('maschinen', w);
+        return op === 'd' && hasDel('lager');
+      // Fahrzeuge und Maschinen: nur zugeteilte (Fahrer/in, verantwortlich, «freigegeben für») oder mit «alle»
+      case 'vehicles': case 'machines': {
+        const k = t === 'vehicles' ? 'fahrzeuge' : 'maschinen';
+        if (op === 'r') return has(k) && assetVisible(k, x);
+        if (op === 'i') return has(k, true);
+        return (op === 'd' ? hasDel(k) : has(k, true)) && assetVisible(k, x);
+      }
       case 'service_logs':
-        if (x.vehicle_id) return has('fahrzeuge', w) && (op === 'r' || rowsOf('vehicles').some((v) => v.id === x.vehicle_id && v.company_id === myCo()));
-        return !!x.machine_id && has('maschinen', w) && (op === 'r' || rowsOf('machines').some((v) => v.id === x.machine_id && v.company_id === myCo()));
-      case 'documents': return (x.profile_id === uid() && has('mitarbeiterbereich')) || has('mitarbeiterbereich', true);
+        if (x.vehicle_id) return has('fahrzeuge', w) && vehicleSeen(x.vehicle_id);
+        return !!x.machine_id && has('maschinen', w) && machineSeen(x.machine_id);
       case 'channels':
         if (op === 'r') return has('nachrichten') && (member(x.id) || (x.kind !== 'direkt' && isAdmin()));
         return x.kind !== 'direkt' && isAdmin();
@@ -173,11 +200,11 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r') return has('nachrichten') && member(x.channel_id);
         if (op === 'i') return has('nachrichten') && member(x.channel_id) && x.sender_id === uid();
         return op === 'd' && x.sender_id === uid();
-      case 'invoices': return has('buchhaltung', w);
+      case 'invoices': return op === 'd' ? hasDel('buchhaltung') : has('buchhaltung', w);
       case 'company_settings': return op === 'r' || isAdmin();
       case 'customer_documents':
         if (op === 'r') return has('kunden') || has('einsatzplanung', true) || has('buchhaltung');
-        return op !== 'u' && has('kunden', true);
+        return op === 'i' ? has('kunden', true) : op === 'd' && hasDel('kunden');
       case 'shift_groups':
         if (op === 'r') return has('personalplanung') && (isAdmin() || x.leader_id === uid() || inGroup(x.id));
         if (!has('personalplanung', true) || !(isAdmin() || x.leader_id === uid())) return false;
@@ -187,36 +214,44 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'u' || !has('personalplanung', true) || !(isAdmin() || leadsGroup(x.group_id))) return false;
         return op === 'd' || (groupHere(x.group_id) && activeHere(x.profile_id));
       case 'shift_types': return has('personalplanung', w);
-      case 'shifts':
-        if (op === 'r') return has('personalplanung') && (x.profile_id === uid() || isAdmin() || (has('personalplanung', true) && leadsPerson(x.profile_id)));
-        if (!has('personalplanung', true) || !(isAdmin() || leadsPerson(x.profile_id))) return false;
+      // Schichten: eigene sehen; Teamleitung über Gruppen; dazu die ausgewählten Personen (sich selbst nur über die eigene Gruppe)
+      case 'shifts': {
+        if (op === 'r') return has('personalplanung') && (x.profile_id === uid() || isAdmin() || (has('personalplanung', true) && leadsPerson(x.profile_id)) || canPerson('personalplanung', x.profile_id));
+        const need = op === 'd' ? 'loeschen' : 'bearbeiten';
+        if (!(op === 'd' ? hasDel('personalplanung') : has('personalplanung', true))) return false;
+        if (!(isAdmin() || leadsPerson(x.profile_id) || (x.profile_id !== uid() && canPerson('personalplanung', x.profile_id, need)))) return false;
         return op === 'd' || (activeHere(x.profile_id) && (!x.type_id || rowsOf('shift_types').some((t) => t.id === x.type_id && t.company_id === myCo())));
+      }
       case 'planner_prefs': return x.profile_id === uid() && Array.isArray(x.people_order);
       case 'pay_settings': case 'leave_entries': return canPayroll() || (op === 'r' && x.profile_id === uid());
       case 'pay_company': return canPayroll();
       case 'payslips': return canPayroll() || (op === 'r' && x.profile_id === uid() && x.status === 'freigegeben');
       case 'stock_aliases': return has('lager', w);
       case 'vehicle_receipts':
-        if (op === 'r') return has('fahrzeuge') && (x.profile_id === uid() || canFleetAll());
-        if (op === 'i') return has('fahrzeuge') && x.profile_id === uid();
-        return has('fahrzeuge') && (x.profile_id === uid() || isAdmin());
+        if (op === 'r') return has('fahrzeuge') && (x.profile_id === uid() || canPerson('fahrzeuge', x.profile_id));
+        if (op === 'i') return has('fahrzeuge') && x.profile_id === uid() && (!x.vehicle_id || vehicleSeen(x.vehicle_id));
+        return has('fahrzeuge') && (x.profile_id === uid() || canPerson('fahrzeuge', x.profile_id, op === 'd' ? 'loeschen' : 'bearbeiten'))
+          && (op === 'd' || !x.vehicle_id || vehicleSeen(x.vehicle_id));
       case 'flat_rates': return op === 'r' ? isAdmin() || has('einsatzplanung') || has('buchhaltung') : isAdmin();
       // Versandprotokoll: lesen mit Buchhaltung, schreiben nur der Versand selbst (wie mail_log in 0011_mailversand.sql)
       case 'mail_log': return op === 'r' && has('buchhaltung');
       // Anfragen (wie die Policies in 0013_anfragen.sql)
-      case 'leads': case 'lead_forms': case 'ad_costs': return has('anfragen', w);
+      case 'leads': return op === 'd' ? hasDel('anfragen') : has('anfragen', w);
+      case 'lead_forms': case 'ad_costs': return has('anfragen', w);
       // Serviceverträge (wie die Policies in 0014_vertraege.sql)
-      case 'contracts': return has('vertraege', w);
+      case 'contracts': return op === 'd' ? hasDel('vertraege') : has('vertraege', w);
       // Cockpit: Ausgaben sehen mit dem Modul, erfassen mit «bearbeiten» (wie die Policies in 0015_cockpit.sql)
-      case 'expenses': return has('cockpit', w);
+      case 'expenses': return op === 'd' ? hasDel('cockpit') : has('cockpit', w);
       // Mahnwesen und Zahlungen: wie die Buchhaltung (wie die Policies in 0016_mahnwesen.sql)
       case 'dunnings': case 'payments': return has('buchhaltung', w);
       // Spesen: eigene erfassen und sehen; mit «bearbeiten» alle freigeben; die Lohnverwaltung liest mit (wie die Policies in 0017_spesen.sql)
+      // seit 0018: sehen, freigeben und löschen nach Auswahl der Personen
       case 'expense_claims':
-        if (op === 'r') return (has('spesen') && (x.profile_id === uid() || has('spesen', true))) || canPayroll();
+        if (op === 'r') return (has('spesen') && (x.profile_id === uid() || canPerson('spesen', x.profile_id))) || canPayroll();
         if (op === 'i') return has('spesen') && x.profile_id === uid();
-        if (op === 'u') return has('spesen') && (x.profile_id === uid() || has('spesen', true));
-        return has('spesen') && ((x.profile_id === uid() && ['offen', 'abgelehnt'].includes(String(x.status))) || (isAdmin() && !x.payslip_id));
+        if (op === 'u') return has('spesen') && (x.profile_id === uid() || canPerson('spesen', x.profile_id, 'bearbeiten'));
+        return has('spesen') && ((x.profile_id === uid() && ['offen', 'abgelehnt'].includes(String(x.status)))
+          || (!x.payslip_id && (isAdmin() || canPerson('spesen', x.profile_id, 'loeschen'))));
     }
     return false;
   }
@@ -254,12 +289,32 @@ export function demoData(ctx: Ctx): DataApi {
   const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
   function mapGuard(t: Table, x: Row, old?: Row) {
     if (t === 'jobs' && (!QUARTER.test(String(x.start_time)) || !QUARTER.test(String(x.end_time)))) fail('Termine beginnen und enden auf einer Viertelstunde (z. B. 15:00, 15:15, 15:30, 15:45).');
-    if (t === 'jobs') teamGuard(x);
+    if (t === 'jobs') { teamGuard(x); jobScopeGuard(x, old); }
+    if (t === 'vehicles' || t === 'machines') assetGuard(t, x, old);
     if (t !== 'sites') return;
     // Neue Adresse ohne neue Koordinaten: alte Koordinaten passen nicht mehr
     if (old && ['street', 'zip', 'city'].some((k) => (x[k] ?? null) !== (old[k] ?? null)) && x.lat === old.lat && x.lng === old.lng) Object.assign(x, { lat: null, lng: null, geo_approx: false });
     const la = x.lat ?? null, ln = x.lng ?? null;
     if ((la === null) !== (ln === null) || (la !== null && (Math.abs(Number(la)) > 90 || Math.abs(Number(ln)) > 180))) fail('Ungültige Koordinaten.');
+  }
+  // wie jobs_scope_guard in 0018: neu eingeteilte Personen muss man sehen
+  function jobScopeGuard(x: Row, old?: Row) {
+    if (scopeAll('einsatzplanung')) return;
+    const before = old ? [old.assignee_id, ...ids(old.team_ids)] : [];
+    if ([x.assignee_id, ...ids(x.team_ids)].some((q) => q && !before.includes(q) && !canPerson('einsatzplanung', q))) fail('Einteilen können Sie nur sich selbst und Personen, deren Aufträge Sie sehen.');
+  }
+  // wie asset_assign_guard in 0018: «freigegeben für» bereinigt; zuteilen nur mit «alle»
+  function assetGuard(t: 'vehicles' | 'machines', x: Row, old?: Row) {
+    const k = t === 'vehicles' ? 'fahrzeuge' : 'maschinen', col = t === 'vehicles' ? 'driver_id' : 'assignee_id', what = t === 'vehicles' ? 'Fahrzeuge' : 'Maschinen';
+    x.shared_with = [...new Set(ids(x.shared_with))].filter((q) => q !== x[col]).sort();
+    if ((x.shared_with as string[]).some((q) => !personIn(x.company_id, q))) fail('Diese Person gehört nicht zur Firma.');
+    if (scopeAll(k)) return;
+    if (old) {
+      if ((x[col] ?? null) !== (old[col] ?? null) || JSON.stringify(x.shared_with) !== JSON.stringify(old.shared_with ?? [])) fail(`Zuteilen dürfen der Admin und Personen, die alle ${what} sehen.`);
+      return;
+    }
+    if ([x[col], ...(x.shared_with as string[])].some((q) => q && !canPerson(k, q))) fail(`Zuteilen können Sie nur an sich selbst oder an Personen, deren ${what} Sie sehen.`);
+    if (!assetVisible(k, x)) fail(`Bitte sich selbst zuteilen (oder eine Person, deren ${what} Sie sehen).`);
   }
   // wie jobs_team_norm in 0006_team.sql: ohne Doppelte, verantwortliche Person nicht nochmals; ohne Verantwortliche wird die erste Person verantwortlich
   function teamGuard(x: Row) {
@@ -1024,7 +1079,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (fn === 'complete_job') {
         const co = myCo() ?? fail('Nicht erlaubt.');
         const jb = rowsOf('jobs').find((y) => y.id === args.j && y.company_id === co) ?? fail('Auftrag nicht gefunden.');
-        if (!(has('einsatzplanung', true) || (onCrew(jb) && has('einsatzplanung')))) fail('Nicht erlaubt.');
+        if (!((has('einsatzplanung', true) && jobVisible(jb)) || (onCrew(jb) && has('einsatzplanung')))) fail('Nicht erlaubt.');
         const path = args.path as string | null;
         if (path && path.split('/')[0] !== co) fail('Ungültige Datei.');
         const bill = (args.bill ?? null) as Row | null;
@@ -1120,7 +1175,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (file.size > 2.5e6) fail('Im Demo-Modus sind Dateien bis 2.5 MB möglich. Mit dem echten Server bis 10 MB.');
       const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Datei konnte nicht gelesen werden.')); r.readAsDataURL(file); });
       const who = typeof personal === 'string' ? personal : uid();
-      if (personal && who !== uid() && !has('mitarbeiterbereich', true)) fail('Nicht erlaubt.');
+      if (personal && who !== uid() && !canPerson('mitarbeiterbereich', who, 'bearbeiten')) fail('Nicht erlaubt.');
       const path = `${co}/${personal ? 'personal/' + who : 'shared'}/${newId()}-${name.replace(/[^\w.-]+/g, '_')}`;
       S().files[path] = url;
       await ctx.done();
@@ -1129,11 +1184,11 @@ export function demoData(ctx: Ctx): DataApi {
     async fileUrl(path) {
       const parts = path.split('/'), m = ctx.me();
       if (!m || parts[0] !== myCo()) fail('Nicht erlaubt.');
-      // fremde persönliche Datei: mit «Mitarbeiterbereich bearbeiten», oder ein Tankbeleg für wen alle Belege sehen darf
-      if (parts[1] === 'personal' && parts[2] !== uid() && !has('mitarbeiterbereich', true)
-        && !(canFleetAll() && rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo()))
+      // fremde persönliche Datei: Dokumente der sichtbaren Personen, ihre Tankbelege und Spesenbelege (wie files_read und *_file_ok in 0018)
+      if (parts[1] === 'personal' && parts[2] !== uid() && !canPerson('mitarbeiterbereich', parts[2])
+        && !rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo() && canPerson('fahrzeuge', r.profile_id))
         && !(has('cockpit') && rowsOf('expenses').some((r) => r.file_path === path && r.company_id === myCo()))
-        && !((has('spesen', true) || canPayroll()) && rowsOf('expense_claims').some((r) => r.file_path === path && r.company_id === myCo()))) fail('Nicht erlaubt.');
+        && !rowsOf('expense_claims').some((r) => r.file_path === path && r.company_id === myCo() && ((has('spesen') && canPerson('spesen', r.profile_id)) || canPayroll()))) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
     async removeFile(path) {

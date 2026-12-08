@@ -9,7 +9,7 @@ import type { Customer, CustomerDoc, CustomerDocKind, Invoice, Site } from '../.
 import { openFile, prepareDocument } from '../../lib/files';
 import { chf, dateCH } from '../../lib/format';
 import { useRows } from '../../lib/hooks';
-import { canUse } from '../../lib/modules';
+import { canDelete, canUse } from '../../lib/modules';
 import { totals } from '../buchhaltung/invoice';
 
 export const DOC_KIND: Record<CustomerDocKind, string> = { rapport: 'Rapport', vertrag: 'Vertrag', offerte: 'Offerte', rechnung: 'Rechnung', andere: 'Dokument' };
@@ -53,7 +53,7 @@ export function CustomerDocs({ customer, sites, edit }: { customer: Customer; si
             <span className={'dic ' + d.kind}><Icon d={ICON_DOC} size={18} /></span>
             <button className="lmain linkish" onClick={() => open(d)}><b>{d.title}</b><span className="muted small">{DOC_KIND[d.kind]} · {dateCH(d.created_at)}{d.site_id && siteName(d.site_id) && !d.title.includes(siteName(d.site_id)) ? ` · ${siteName(d.site_id)}` : ''}</span></button>
             <button className="btn sm" onClick={() => open(d)}>Öffnen</button>
-            {edit && <button className="iconbtn" aria-label={`${d.title} löschen`} onClick={() => void del(d)}><Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" size={18} /></button>}
+            {edit && canDelete(me, 'kunden') && <button className="iconbtn" aria-label={`${d.title} löschen`} onClick={() => void del(d)}><Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" size={18} /></button>}
           </div>
         ))}
         {docs.rows && docs.rows.length > 0 && !shown.length && <p className="muted">Keine Dokumente für diese Auswahl.</p>}

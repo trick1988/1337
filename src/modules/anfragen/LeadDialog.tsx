@@ -9,7 +9,7 @@ import type { Customer, CustomerKind, Invoice, Job, Lead, LeadForm, LeadSource, 
 import { openFile, preparePhoto } from '../../lib/files';
 import { chf, dateCH, dateTimeCH } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
-import { canUse } from '../../lib/modules';
+import { canDelete, canUse } from '../../lib/modules';
 import { JobDialog, type JobDraft } from '../einsatz/JobDialog';
 import { blankCustomer, customerRow, findExisting } from '../kunden/dialogs';
 import { statusOf } from '../buchhaltung/invoice';
@@ -295,7 +295,7 @@ export function LeadDialog({ lead, edit, customers, sites, job, invoice, onClose
     <Modal title={title} onClose={close} wide
       footer={edit ? (
         <>
-          {lead && <button className="btn danger ghostl" onClick={() => void del()} disabled={busy}>Löschen</button>}
+          {lead && canDelete(me, 'anfragen') && <button className="btn danger ghostl" onClick={() => void del()} disabled={busy}>Löschen</button>}
           <button className="btn" onClick={close}>{isNew || dirty ? 'Abbrechen' : 'Schliessen'}</button>
           <button className="btn pri" form="lead-f" disabled={busy || (!isNew && !dirty)}>{isNew ? 'Anfrage erfassen' : 'Speichern'}</button>
         </>

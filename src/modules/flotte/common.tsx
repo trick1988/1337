@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useMe } from '../../auth/AuthContext';
 import { FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
@@ -6,6 +7,8 @@ import type { Machine, ServiceKind, ServiceLog, Vehicle } from '../../lib/data';
 import { isImagePath, openFile, prepareDocument } from '../../lib/files';
 import { chf, dateCH, daysUntil, intCH, localISO } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
+import { canPerson, seesAll } from '../../lib/modules';
+import type { Employee } from '../../lib/types';
 import { clean, today } from '../shared';
 
 /** Ab wie vielen Tagen vor dem Termin erinnert wird */
@@ -169,5 +172,35 @@ export function ServiceDialog({ vehicle, machine, onClose, onDone }: { vehicle?:
         <ErrorBox msg={err} />
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Zuteilung im Fahrzeug- bzw. Maschinen-Dialog. Wer im Modul «Alle» sieht (Admin), teilt frei zu und gibt für weitere Personen frei.
+ * Alle anderen legen nur für sich oder für Personen an, die sie sehen dürfen, und ändern die Zuteilung nicht.
+ */
+export function useAssign(key: 'fahrzeuge' | 'maschinen', owner: string | null | undefined, isNew: boolean) {
+  const me = useMe();
+  const { active } = usePeople();
+  const all = seesAll(me, key);
+  const options = all || !isNew ? active : active.filter((p) => canPerson(me, key, p.id));
+  return { all, options, fixed: !all && !isNew, start: owner ?? (all ? '' : me.profile.id) };
+}
+
+/** «Zusätzlich freigegeben für»: weitere Personen, die das Fahrzeug bzw. die Maschine sehen */
+export function ShareField({ value, onChange, owner, label }: { value: string[]; onChange: (v: string[]) => void; owner: string; label: string }) {
+  const { active } = usePeople();
+  const list: Employee[] = active.filter((p) => p.id !== owner && p.role !== 'admin');
+  return (
+    <div className="fl"><span className="lbltxt" id="shr-l">Zusätzlich freigegeben für</span>
+      <div className="chips" role="group" aria-labelledby="shr-l">
+        {list.map((p) => {
+          const on = value.includes(p.id);
+          return <button type="button" key={p.id} className={'chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== p.id) : [...value, p.id])}>{p.full_name}</button>;
+        })}
+        {!list.length && <span className="muted small">Keine weiteren Mitarbeitenden.</span>}
+      </div>
+      <span className="muted small">Diese Personen sehen {label} auch mit dem Recht «Nur eigene». Administratoren sehen alles.</span>
+    </div>
   );
 }

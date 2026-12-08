@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMe } from '../../auth/AuthContext';
 import { ErrorBox, Modal } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { backend } from '../../lib/backend';
-import { BILL_MODES, onJob, type BillMode, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
+import { BILL_MODES, crewOf, onJob, type BillMode, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
+import { canPerson, seesAll } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
 import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
 import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, toMin, today } from '../shared';
@@ -26,6 +28,13 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   initial?: Job; draft?: JobDraft; customers: Customer[]; sites: Site[]; people: Employee[]; jobs: Job[];
   onClose: () => void; onSaved: (j: Job, note?: string) => void; onData: () => void;
 }) {
+  const me = useMe();
+  // Einteilen: alle (Admin, «Alle») oder nur die Personen, deren Einsätze man sehen darf; bisher Eingeteilte bleiben wählbar
+  const pickable = useMemo(() => {
+    const all = seesAll(me, 'einsatzplanung');
+    const crew0 = initial ? crewOf(initial) : [];
+    return people.filter((p) => p.active && (all || crew0.includes(p.id) || canPerson(me, 'einsatzplanung', p.id)));
+  }, [me, people, initial]);
   const settings = useRows<CompanySettings>('company_settings');
   const [f, setF] = useState(() => ({
     title: initial?.title ?? draft?.title ?? '', contact_name: initial?.contact_name ?? draft?.contact_name ?? '', contact_email: initial?.contact_email ?? draft?.contact_email ?? '', contact_phone: initial?.contact_phone ?? draft?.contact_phone ?? '',
@@ -208,12 +217,12 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
 
         <div className="row2">
           <div className="fl"><label htmlFor="j-a">Mitarbeiter/in</label>
-            <select id="j-a" value={f.assignee_id} onChange={set('assignee_id')}><option value="">– noch nicht zugeteilt –</option>{people.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.job_title ? ` (${p.job_title})` : ''}</option>)}</select></div>
+            <select id="j-a" value={f.assignee_id} onChange={set('assignee_id')}><option value="">– noch nicht zugeteilt –</option>{pickable.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.job_title ? ` (${p.job_title})` : ''}</option>)}</select></div>
           <div className="fl"><label htmlFor="j-d">Datum *</label><input id="j-d" type="date" required value={f.date} onChange={set('date')} /><span className="muted small">{f.date && dayLabel(f.date, true)}</span></div>
         </div>
         <div className="fl"><span className="flab" id="j-tl2">Weitere Mitarbeitende</span>
           <div className="teampick" role="group" aria-labelledby="j-tl2">
-            {people.filter((p) => p.active && p.id !== f.assignee_id).map((p) => (
+            {pickable.filter((p) => p.id !== f.assignee_id).map((p) => (
               <button key={p.id} type="button" aria-pressed={team.includes(p.id)} className={team.includes(p.id) ? 'on' : ''} onClick={() => toggle(p.id)}>
                 {team.includes(p.id) && <Icon name="check" size={14} />}{p.full_name}
               </button>

@@ -4,10 +4,11 @@ import { useMe } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
-import { canUse, moduleByKey } from '../lib/modules';
+import { canDelete, canUse, moduleByKey } from '../lib/modules';
 import type { ModuleKey } from '../lib/types';
 
-export interface ModProps { edit: boolean }
+/** edit: darf bearbeiten; del: darf löschen (Recht «Löschen», Admin immer) */
+export interface ModProps { edit: boolean; del: boolean }
 
 // Jedes Modul wird erst geladen, wenn es geöffnet wird (schneller Start auf dem Handy).
 const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
@@ -42,7 +43,7 @@ export default function ModulePage() {
   }
   const edit = canUse(me, m.key, true);
   const View = VIEWS[m.key];
-  if (View) return <Suspense fallback={<AppShell title={m.label} back="/"><Spinner /></AppShell>}><View edit={edit} /></Suspense>;
+  if (View) return <Suspense fallback={<AppShell title={m.label} back="/"><Spinner /></AppShell>}><View edit={edit} del={canDelete(me, m.key)} /></Suspense>;
   return (
     <AppShell title={m.label} back="/">
       <div className="card modph">

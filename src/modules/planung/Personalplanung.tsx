@@ -1,5 +1,6 @@
 // Personalplanung: Gruppen (z. B. Gruppe A / B), Schichten mit Pausen, Tages-, Wochen- und Monatsansicht.
-// Admin plant alle, Teamleiter («Darf bearbeiten») ihre Gruppen, Mitarbeitende sehen nur ihren eigenen Plan.
+// Admin plant alle, Teamleiter («Darf bearbeiten») ihre Gruppen und die vom Admin freigegebenen Personen.
+// Mitarbeitende sehen ihren eigenen Plan und, falls freigegeben, den Plan ausgewählter Personen (nur ansehen).
 // Die Regeln gelten in der Datenbank (0003_personalplanung.sql), hier wird nur angezeigt, was erlaubt ist.
 import { Fragment, useMemo, useState } from 'react';
 import { useMe } from '../../auth/AuthContext';
@@ -11,7 +12,7 @@ import { backend } from '../../lib/backend';
 import type { Shift, ShiftGroup, ShiftGroupMember, ShiftType } from '../../lib/data';
 import { dateCH, localISO } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
-import { moduleByKey } from '../../lib/modules';
+import { canPerson, moduleByKey, seesOthers } from '../../lib/modules';
 import {
   type View, WD, addDays, breaksText, clash, daysBetween, hm, hoursText, ink, nextShift, overnight, parseISO,
   range, rangeLabel, shiftBy, span, timeText, toMin, weekday, whenText, workMin
@@ -28,6 +29,8 @@ export default function Personalplanung({ edit }: ModProps) {
   const me = useMe();
   const uid = me.profile.id;
   const isAdmin = me.profile.role === 'admin';
+  // Ohne «bearbeiten»: den Plan freigegebener Personen nur ansehen
+  const viewer = !edit && seesOthers(me, 'personalplanung');
   const [tab, setTab] = useState<Tab>(edit ? 'plan' : 'mein');
   const [view, setView] = useState<View>('woche');
   const [cur, setCur] = useState(today());
@@ -62,9 +65,13 @@ export default function Personalplanung({ edit }: ModProps) {
       const inAny = new Set((members.rows ?? []).map((m) => m.profile_id));
       const rest = people.filter((p) => !inAny.has(p.id));
       if (rest.length) out.push({ key: 'ohne', title: 'Ohne Gruppe', color: '#94A3B8', group: null, people: rest });
+    } else {
+      // Vom Admin freigegebene Personen (Rechte: «Wessen Einträge»), soweit nicht schon in einer eigenen Gruppe
+      const extra = people.filter((p) => p.id !== uid && !seen.has(p.id) && canPerson(me, 'personalplanung', p.id, edit ? 'bearbeiten' : 'sehen'));
+      if (extra.length) out.push({ key: 'frei', title: me.perms.personalplanung?.scope === 'alle' ? 'Weitere Mitarbeitende' : 'Freigegebene Personen', color: '#94A3B8', group: null, people: extra });
     }
     return out;
-  }, [myGroups, members.rows, people, isAdmin]);
+  }, [myGroups, members.rows, people, isAdmin, uid, me, edit]);
   const sections = gsel === 'alle' ? allSections : allSections.filter((s) => s.key === gsel);
   const plannable = useMemo(() => {
     const m = new Map<string, Employee>();
@@ -95,7 +102,7 @@ export default function Personalplanung({ edit }: ModProps) {
 
   const tabs: [Tab, string][] = edit
     ? [['plan', 'Schichtplan'], ...(memberOf ? [['mein', 'Mein Plan'] as [Tab, string]] : []), ['gruppen', 'Gruppen'], ['arten', 'Schichtarten']]
-    : [];
+    : viewer ? [['mein', 'Mein Plan'], ['plan', 'Team']] : [];
   const actions = edit && (tab === 'plan' || tab === 'gruppen' || tab === 'arten') && (
     tab === 'plan' ? <button className="btn pri" disabled={!plannable.length} onClick={() => setDlg({ k: 'bulk' })}><Icon name="plus" size={18} /><span className="hide-s">Einteilen</span></button>
       : tab === 'gruppen' ? <button className="btn pri" onClick={() => setDlg({ k: 'group' })}><Icon name="plus" size={18} /><span className="hide-s">Neue Gruppe</span></button>
@@ -113,7 +120,8 @@ export default function Personalplanung({ edit }: ModProps) {
         <MyPlan uid={uid} view={view} setView={setView} cur={cur} setCur={setCur} shifts={allShifts.filter((s) => s.profile_id === uid)} typeById={typeById}
           groups={(groups.rows ?? []).filter((g) => (members.rows ?? []).some((m) => m.group_id === g.id && m.profile_id === uid))} />
       )}
-      {!loading && tab === 'plan' && edit && (
+      {!loading && tab === 'plan' && viewer && !allSections.length && <Empty icon={moduleByKey('personalplanung')!.icon}>Keine weiteren Personen freigegeben.</Empty>}
+      {!loading && tab === 'plan' && (edit || (viewer && allSections.length > 0)) && (
         !allSections.length
           ? <Empty icon={moduleByKey('personalplanung')!.icon}>
               Sie leiten noch keine Gruppe.<br />
@@ -125,19 +133,19 @@ export default function Personalplanung({ edit }: ModProps) {
                 <div className="sp-tools noprint">
                   <label className="sr" htmlFor="sp-g">Gruppe</label>
                   <select id="sp-g" className="sm" value={gsel} onChange={(e) => setGsel(e.target.value)}>
-                    <option value="alle">{isAdmin ? 'Alle Gruppen' : 'Alle meine Gruppen'}</option>
+                    <option value="alle">{isAdmin ? 'Alle Gruppen' : viewer ? 'Alle' : 'Alle meine Gruppen'}</option>
                     {allSections.map((s) => <option key={s.key} value={s.key}>{s.title}</option>)}
                   </select>
-                  {view === 'woche' && <button className="btn sm" onClick={() => void copyWeek()}>Vorwoche übernehmen</button>}
+                  {view === 'woche' && edit && <button className="btn sm" onClick={() => void copyWeek()}>Vorwoche übernehmen</button>}
                   <button className="btn sm" onClick={() => window.print()}>Drucken</button>
                 </div>
               </div>
               <Legend types={types.rows ?? []} />
               {view === 'tag'
-                ? <DayBoard day={cur} sections={sections} shifts={allShifts} typeById={typeById} onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => setDlg({ k: 'shift', s })} />
-                : <GridBoard month={view === 'monat'} days={daysBetween(from, to)} sections={sections} shifts={allShifts} typeById={typeById}
-                    onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => setDlg({ k: 'shift', s })} />}
-              <p className="muted small noprint">Klicken Sie in ein Feld, um eine Schicht einzutragen, oder auf eine Schicht, um sie samt Pausen zu ändern. Mit «Einteilen» planen Sie mehrere Personen für ganze Wochen oder Monate.</p>
+                ? <DayBoard ro={!edit} day={cur} sections={sections} shifts={allShifts} typeById={typeById} onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => { if (edit) setDlg({ k: 'shift', s }); }} />
+                : <GridBoard ro={!edit} month={view === 'monat'} days={daysBetween(from, to)} sections={sections} shifts={allShifts} typeById={typeById}
+                    onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => { if (edit) setDlg({ k: 'shift', s }); }} />}
+              {edit && <p className="muted small noprint">Klicken Sie in ein Feld, um eine Schicht einzutragen, oder auf eine Schicht, um sie samt Pausen zu ändern. Mit «Einteilen» planen Sie mehrere Personen für ganze Wochen oder Monate.</p>}
             </>
       )}
       {!loading && tab === 'gruppen' && edit && (
@@ -193,8 +201,8 @@ function PersonCell({ p }: { p: Employee }) {
 }
 
 /** Woche oder Monat: Mitarbeitende untereinander, Tage nebeneinander */
-function GridBoard({ month, days, sections, shifts, typeById, onAdd, onOpen }: {
-  month: boolean; days: string[]; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
+function GridBoard({ ro, month, days, sections, shifts, typeById, onAdd, onOpen }: {
+  ro?: boolean; month: boolean; days: string[]; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
   onAdd: (pid: string, d: string) => void; onOpen: (s: Shift) => void;
 }) {
   const t = today();
@@ -237,7 +245,7 @@ function GridBoard({ month, days, sections, shifts, typeById, onAdd, onOpen }: {
                                 {codeOf(s, typeById)} {timeText(s)}{s.breaks.length > 0 && <small>Pause {s.breaks.map((b) => hm(b.start)).join(', ')}</small>}
                               </button>;
                         })}
-                        <button className={'sp-add noprint' + (list.length ? '' : ' none')} aria-label={`Schicht für ${p.full_name} am ${dateCH(d)} eintragen`} onClick={() => onAdd(p.id, d)}>+</button>
+                        {!ro && <button className={'sp-add noprint' + (list.length ? '' : ' none')} aria-label={`Schicht für ${p.full_name} am ${dateCH(d)} eintragen`} onClick={() => onAdd(p.id, d)}>+</button>}
                       </td>
                     );
                   })}
@@ -254,8 +262,8 @@ function GridBoard({ month, days, sections, shifts, typeById, onAdd, onOpen }: {
 }
 
 /** Tag: Zeitstrahl pro Person mit Pausen */
-function DayBoard({ day, sections, shifts, typeById, onAdd, onOpen }: {
-  day: string; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
+function DayBoard({ ro, day, sections, shifts, typeById, onAdd, onOpen }: {
+  ro?: boolean; day: string; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
   onAdd: (pid: string, d: string) => void; onOpen: (s: Shift) => void;
 }) {
   const ids = new Set(sections.flatMap((s) => s.people.map((p) => p.id)));
@@ -300,7 +308,7 @@ function DayBoard({ day, sections, shifts, typeById, onAdd, onOpen }: {
                   {ticks.map((m) => <span key={m} className="sp-tick" style={{ left: pct(m) }} />)}
                   {prev.map((s) => bar(s, true, p))}
                   {mine.map((s) => bar(s, false, p))}
-                  <button className="sp-free noprint" aria-label={`Schicht für ${p.full_name} am ${dateCH(day)} eintragen`} onClick={() => onAdd(p.id, day)}>{mine.length ? '' : 'frei · + eintragen'}</button>
+                  {ro ? (!mine.length && <span className="muted small">frei</span>) : <button className="sp-free noprint" aria-label={`Schicht für ${p.full_name} am ${dateCH(day)} eintragen`} onClick={() => onAdd(p.id, day)}>{mine.length ? '' : 'frei · + eintragen'}</button>}
                 </div>
                 <span className="sp-sum">{(mine.reduce((n, s) => n + workMin(s), 0) / 60).toLocaleString('de-CH', { maximumFractionDigits: 1 })}</span>
               </div>

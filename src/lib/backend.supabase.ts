@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
+import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile, Scope } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -22,8 +22,10 @@ function check<T>(r: { data: T; error: { message: string } | null }): T {
   return r.data;
 }
 
-const permMap = (rows: { module_key: string; can_edit: boolean }[] | null | undefined): PermMap =>
-  Object.fromEntries((rows ?? []).map((p) => [p.module_key, { edit: p.can_edit }])) as PermMap;
+type PermRow = { module_key: string; can_edit: boolean; can_delete?: boolean; scope?: Scope; people?: string[] | null };
+const PERM_SEL = 'module_key, can_edit, can_delete, scope, people';
+const permMap = (rows: PermRow[] | null | undefined): PermMap =>
+  Object.fromEntries((rows ?? []).map((p) => [p.module_key, { edit: p.can_edit, del: !!p.can_delete, scope: p.scope ?? 'eigene', people: p.people ?? [] }])) as PermMap;
 
 function toCompany(r: Row): Company {
   const profs = (r.profiles as { active: boolean; role: string; full_name: string }[] | undefined) ?? [];
@@ -95,18 +97,18 @@ export function supabaseBackend(url: string, key: string): Backend {
       if (!profile) throw new Error('Für dieses Login gibt es noch kein Trick2-Profil. Bitte an die Administration wenden.');
       let company: Company | null = null;
       if (profile.company_id) company = toCompany(check(await sb.from('companies').select(COMPANY_SEL).eq('id', profile.company_id).single()) as Row);
-      const perms = permMap(check(await sb.from('permissions').select('module_key, can_edit').eq('profile_id', profile.id)));
+      const perms = permMap(check(await sb.from('permissions').select(PERM_SEL).eq('profile_id', profile.id)));
       return { profile, company, perms };
     },
     async listEmployees(companyId) {
-      const rows = check(await sb.from('profiles').select('*, permissions(module_key, can_edit)').eq('company_id', companyId).order('full_name')) as Row[];
+      const rows = check(await sb.from('profiles').select(`*, permissions(${PERM_SEL})`).eq('company_id', companyId).order('full_name')) as Row[];
       return rows.map((r) => ({ ...(r as unknown as Profile), perms: permMap(r.permissions as never) })) as Employee[];
     },
     async createEmployee(input) { await invoke({ action: 'create_employee', ...input }); },
     async updateEmployee(id, patch) { check(await sb.from('profiles').update(patch).eq('id', id)); },
-    async setPermission(profileId, module, access, edit) {
-      if (!access) check(await sb.from('permissions').delete().match({ profile_id: profileId, module_key: module }));
-      else check(await sb.from('permissions').upsert({ profile_id: profileId, module_key: module, can_edit: edit }));
+    async setPermission(profileId, module, p) {
+      if (!p) check(await sb.from('permissions').delete().match({ profile_id: profileId, module_key: module }));
+      else check(await sb.from('permissions').upsert({ profile_id: profileId, module_key: module, can_edit: p.edit, can_delete: p.del, scope: p.scope, people: p.scope === 'personen' ? p.people : [] }));
     },
     async setEmployeePassword(profileId, password) { await invoke({ action: 'set_password', profile_id: profileId, password }); },
     async setLicenseCount(companyId, count) { check(await sb.rpc('set_license_count', { p_company: companyId, p_count: count })); },
@@ -166,7 +168,11 @@ export function supabaseBackend(url: string, key: string): Backend {
     },
     async insert(table, row) { return check(await sb.from(table).insert(row).select().single()) as never; },
     async update(table, id, patch) { check(await sb.from(table).update(patch).eq('id', id)); },
-    async remove(table, id) { check(await sb.from(table).delete().eq('id', id)); },
+    // Ohne Recht löscht die Datenbank still keine Zeile: das melden statt «gelöscht» anzuzeigen
+    async remove(table, id) {
+      const gone = check(await sb.from(table).delete().eq('id', id).select('id')) as Row[] | null;
+      if (!gone?.length) throw new Error('Nicht gelöscht: Dazu fehlt Ihnen das Recht «löschen» (oder der Eintrag ist schon weg).');
+    },
     async rpc(fn, args) { return check(await sb.rpc(fn, args)) as never; },
     async upload(file, name, personal = false) {
       const { data: u } = await sb.auth.getUser();

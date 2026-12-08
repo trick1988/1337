@@ -15,7 +15,7 @@ const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const booked = (p) => p.locator('section[aria-label="Eingebucht"]').waitFor({ timeout: 15000 }).then(() => true, () => false);
 const toast = async (p, want) => { await p.locator('.toast.on', { hasText: want }).waitFor({ timeout: 8000 }).catch(() => undefined); return p.locator('.toast').innerText(); };
-const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v16')));
+const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v17')));
 const item = (d, name) => d.data.stock_items.find((i) => i.name === name);
 async function login(p, label, reset = true) {
   await p.goto(URL); if (reset) { await p.evaluate(() => localStorage.clear()); await p.reload(); }
@@ -211,10 +211,10 @@ async function upload(p, button, file) {
   await logout(p);
 
   // 8) Handy: Prüfliste passt in die Breite
-  const store = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v16')); d.session = null; return JSON.stringify(d); });
+  const store = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v17')); d.session = null; return JSON.stringify(d); });
   const m = await b.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce', locale: 'de-CH' });
   const mp = await m.newPage(); watch(mp);
-  await mp.goto(URL); await mp.evaluate((s) => localStorage.setItem('trick2-demo-v16', s), store);
+  await mp.goto(URL); await mp.evaluate((s) => localStorage.setItem('trick2-demo-v17', s), store);
   await login(mp, 'Firmen-Admin', false);
   await mp.goto(URL + '#/m/lager'); await mp.waitForSelector('.list.stock');
   ok(await mp.getByRole('link', { name: 'Bestellliste einlesen' }).isVisible(), 'Handy: Knopf «Bestellliste einlesen» sichtbar');

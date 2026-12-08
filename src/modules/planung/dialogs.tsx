@@ -1,10 +1,12 @@
 // Personalplanung: Dialoge für Schicht, Mehrfach-Einteilung, Gruppe und Schichtart
 import { useState } from 'react';
+import { useMe } from '../../auth/AuthContext';
 import { Check, ErrorBox, Modal } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { Shift, ShiftBreak, ShiftGroup, ShiftType } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { COLORS, WD, addDays, breakMin, checkShift, clash, fromMin, hm, hoursText, overnight, planDates, sortBreaks, span, timeText, toMin, workMin } from '../../lib/shifts';
+import { canDelete } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
 
 const COLOR_NAMES = ['Blau', 'Marineblau', 'Petrol', 'Grün', 'Orange', 'Rot', 'Violett', 'Pink'];
@@ -60,6 +62,7 @@ export function ShiftDialog({ initial, preset, people, types, shifts, onClose, o
   initial?: Shift; preset?: { profile_id: string; date: string }; people: Employee[]; types: ShiftType[]; shifts: Shift[];
   onClose: () => void; onDone: (msg: string) => void;
 }) {
+  const mayDel = canDelete(useMe(), 'personalplanung');
   const t0 = types[0];
   const [f, setF] = useState(() => initial
     ? { profile_id: initial.profile_id, date: initial.date, type_id: initial.type_id ?? '', start_time: hm(initial.start_time), end_time: hm(initial.end_time), label: initial.label ?? '', note: initial.note ?? '', breaks: initial.breaks.map((b) => ({ ...b })) }
@@ -96,7 +99,7 @@ export function ShiftDialog({ initial, preset, people, types, shifts, onClose, o
   }
   return (
     <Modal title={initial ? 'Schicht bearbeiten' : 'Schicht eintragen'} onClose={onClose}
-      footer={<>{initial && <button className="btn danger" disabled={busy} onClick={() => void del()}>{sure ? 'Wirklich löschen?' : 'Löschen'}</button>}<button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="shf" disabled={busy}>Speichern</button></>}>
+      footer={<>{initial && mayDel && <button className="btn danger" disabled={busy} onClick={() => void del()}>{sure ? 'Wirklich löschen?' : 'Löschen'}</button>}<button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="shf" disabled={busy}>Speichern</button></>}>
       <form id="shf" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="row2">
           <div className="fl"><label htmlFor="sh-p">Mitarbeiter/in</label>
@@ -126,6 +129,7 @@ export function ShiftDialog({ initial, preset, people, types, shifts, onClose, o
 export function BulkDialog({ sections, types, from, to, onClose, onDone }: {
   sections: Section[]; types: ShiftType[]; from: string; to: string; onClose: () => void; onDone: (msg: string) => void;
 }) {
+  const mayDel = canDelete(useMe(), 'personalplanung');
   const t0 = types[0];
   const [sel, setSel] = useState<Set<string>>(() => new Set(sections.length === 1 ? sections[0].people.map((p) => p.id) : []));
   const [f, setF] = useState({ from, to, days: [0, 1, 2, 3, 4], type_id: t0?.id ?? '', label: '', replace: false, ...(fromType(t0) ?? { start_time: '08:00', end_time: '17:00', breaks: [{ start: '12:00', minutes: 60 }] }) });
@@ -150,7 +154,7 @@ export function BulkDialog({ sections, types, from, to, onClose, onDone }: {
       for (const pid of sel) {
         for (const d of dates) {
           setBusy(`Wird eingetragen … ${++i} von ${count}`);
-          if (f.replace) {
+          if (f.replace && mayDel) {
             for (const old of placed.filter((s) => s.profile_id === pid && s.date === d)) {
               await backend.remove('shifts', old.id); placed = placed.filter((x) => x.id !== old.id); replaced++;
             }
@@ -201,7 +205,7 @@ export function BulkDialog({ sections, types, from, to, onClose, onDone }: {
         {!f.type_id && <div className="fl"><label htmlFor="bk-l">Bezeichnung</label><input id="bk-l" value={f.label} maxLength={40} onChange={(e) => set('label', e.target.value)} placeholder="z. B. Pikett" /></div>}
         <BreakEditor breaks={f.breaks} onChange={(b) => set('breaks', b)} start={f.start_time} end={f.end_time} />
         <Summary start={f.start_time} end={f.end_time} breaks={f.breaks} />
-        <label className="sp-pp"><Check on={f.replace} onChange={(v) => set('replace', v)} label="Bestehende Schichten an diesen Tagen ersetzen" /> Bestehende Schichten an diesen Tagen ersetzen</label>
+        {mayDel && <label className="sp-pp"><Check on={f.replace} onChange={(v) => set('replace', v)} label="Bestehende Schichten an diesen Tagen ersetzen" /> Bestehende Schichten an diesen Tagen ersetzen</label>}
         <ErrorBox msg={err} />
       </form>
     </Modal>

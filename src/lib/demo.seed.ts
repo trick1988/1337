@@ -251,9 +251,9 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   // Fahrzeuge & Maschinen
   const inDays = (k: number) => { const d = new Date(); d.setDate(d.getDate() + k); return localISO(d); };
   const vehicles = [
-    r({ plate: 'ZH 555 101', make: 'VW', model: 'Crafter Kastenwagen', driver_id: 'e2', mfk_date: inDays(210), service_date: inDays(45), km: 84250, insurance: 'Flottenpolice 2026', notes: null, doc_path: `${C}/shared/demo-fahrzeugausweis.svg` }),
+    r({ plate: 'ZH 555 101', make: 'VW', model: 'Crafter Kastenwagen', driver_id: 'e2', shared_with: ['e4'], mfk_date: inDays(210), service_date: inDays(45), km: 84250, insurance: 'Flottenpolice 2026', notes: null, doc_path: `${C}/shared/demo-fahrzeugausweis.svg` }),
     r({ plate: 'ZH 555 102', make: 'Renault', model: 'Kangoo E-Tech', driver_id: 'e3', mfk_date: inDays(24), service_date: inDays(12), km: 31800, insurance: 'Flottenpolice 2026', notes: 'Ladekabel im Kofferraum', doc_path: null }),
-    r({ plate: 'TG 555 103', make: 'Dacia', model: 'Duster 4x4', driver_id: 'e8', mfk_date: inDays(-5), service_date: inDays(80), km: 112400, insurance: 'Flottenpolice 2026', notes: 'Pikettfahrzeug', doc_path: null })
+    r({ plate: 'TG 555 103', make: 'Dacia', model: 'Duster 4x4', driver_id: 'e8', shared_with: ['e2'], mfk_date: inDays(-5), service_date: inDays(80), km: 112400, insurance: 'Flottenpolice 2026', notes: 'Pikettfahrzeug', doc_path: null })
   ];
   const machines = [
     r({ name: 'Kaltvernebler', kind: 'ULV-Gerät', serial: 'KV-2291-A', location: 'Werkstatt', assignee_id: null, service_date: inDays(60), interval_months: 12, notes: null, doc_path: null }),

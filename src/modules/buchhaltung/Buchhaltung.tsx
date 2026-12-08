@@ -153,7 +153,7 @@ function EditorById(p: ModProps) {
   return <Editor key={id} {...p} />;
 }
 
-function Editor({ edit }: ModProps) {
+function Editor({ edit, del: mayDel }: ModProps) {
   const { id, kind: newKind } = useParams();
   const nav = useNavigate();
   const me = useMe();
@@ -552,7 +552,7 @@ function Editor({ edit }: ModProps) {
           {inv.kind === 'offerte' && (inv.status === 'angenommen' || inv.status === 'versendet') && <button className="btn" onClick={() => void toInvoice()} disabled={busy}>In Rechnung umwandeln</button>}
           {inv.kind === 'offerte' && !isNew && <button className="btn" onClick={() => void copyOffer()} disabled={busy}>Als neue Offerte kopieren</button>}
           {inv.status !== 'entwurf' && inv.status !== 'bezahlt' && dunQ.rows && payQ.rows && !pays.length && !dns.length && !inv.dunning_level && <button className="btn" onClick={() => void status('entwurf', { sent_at: null }, 'Zurück auf Entwurf.')} disabled={busy}>Wieder bearbeiten</button>}
-          {inv.status === 'entwurf' && !isNew && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
+          {inv.status === 'entwurf' && !isNew && mayDel && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
         </div>
       )}
       {mail && <MailDialog kind={mail.kind} inv={mail.doc} total={totals(mail.doc).total} customer={cust} settings={st} company={me.company?.name ?? ''}

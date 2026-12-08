@@ -58,8 +58,9 @@ export interface PlanArea extends Row { plan_id: string; name: string; color: st
 export interface TimeEntry extends Row { profile_id: string; date: string; start_time: string; end_time: string | null; break_min: number; job_id: string | null; note: string | null }
 export interface StockItem extends Row { name: string; sku: string | null; unit: string; qty: number; min_qty: number; location: string | null; price: number | null; sale_price: number | null; notes: string | null }
 export interface StockMove extends Row { item_id: string; qty: number; note: string | null; job_id: string | null; profile_id: string | null }
-export interface Vehicle extends Row { plate: string; make: string | null; model: string | null; driver_id: string | null; mfk_date: string | null; service_date: string | null; km: number | null; insurance: string | null; notes: string | null; doc_path: string | null }
-export interface Machine extends Row { name: string; kind: string | null; serial: string | null; location: string | null; assignee_id: string | null; service_date: string | null; interval_months: number | null; notes: string | null; doc_path: string | null }
+/** shared_with: «freigegeben für» weitere Personen (0018_rechte_personen.sql) */
+export interface Vehicle extends Row { plate: string; make: string | null; model: string | null; driver_id: string | null; shared_with?: string[]; mfk_date: string | null; service_date: string | null; km: number | null; insurance: string | null; notes: string | null; doc_path: string | null }
+export interface Machine extends Row { name: string; kind: string | null; serial: string | null; location: string | null; assignee_id: string | null; shared_with?: string[]; service_date: string | null; interval_months: number | null; notes: string | null; doc_path: string | null }
 export type ServiceKind = 'service' | 'mfk' | 'reparatur' | 'pruefung';
 export interface ServiceLog extends Row { vehicle_id: string | null; machine_id: string | null; kind: ServiceKind; date: string; km: number | null; cost: number | null; note: string | null; created_by: string | null }
 export type ReceiptKind = 'tankkarte' | 'tanken' | 'quittung';

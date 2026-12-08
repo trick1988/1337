@@ -1,7 +1,7 @@
 // Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
 // Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
-import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile } from './types';
-import { MODULES } from './modules';
+import type { AuditEntry, Backend, Company, Employee, ModuleKey, Perm, PermMap, Profile } from './types';
+import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
 import { defaultArticles, seedModuleData } from './demo.seed';
@@ -12,19 +12,29 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v16';  // v16: Modul «Spesen» (0017)
+const KEY = 'trick2-demo-v17';  // v17: Rechte pro Person (0018)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
 
-const P = (keys: ModuleKey[], edit: ModuleKey[] = []): PermMap =>
-  Object.fromEntries(keys.map((k) => [k, { edit: edit.includes(k) }])) as PermMap;
+/** Rechte: Zugriff auf keys, bearbeiten in edit, löschen in del; wessen Einträge: «alle» in all, ausgewählte Personen in people, sonst nur eigene */
+const P = (keys: ModuleKey[], edit: ModuleKey[] = [], o: { del?: ModuleKey[]; all?: ModuleKey[]; people?: Partial<Record<ModuleKey, string[]>> } = {}): PermMap =>
+  Object.fromEntries(keys.map((k) => [k, normPerm(k, {
+    edit: edit.includes(k), del: !!o.del?.includes(k),
+    scope: o.people?.[k] ? 'personen' : o.all?.includes(k) ? 'alle' : 'eigene', people: o.people?.[k] ?? []
+  })])) as PermMap;
+/** wie guard_permission in 0018: Module der ganzen Firma immer «alle», Auswahl ohne Doppelte */
+function normPerm(k: ModuleKey, p: Perm, self?: string): Perm {
+  if (!isPersonModule(k)) return { ...p, scope: 'alle', people: [] };
+  return { ...p, people: p.scope === 'personen' ? [...new Set(p.people)].filter((x) => x !== self).sort() : [] };
+}
 
 function seed(): DemoDB {
   const co = (id: string, name: string, branch: string, lic: number, extra: number, until: string, status: Company['status'], mods = ALL): DemoCompany =>
     ({ id, name, branch, address: null, status, license_count: lic, price_per_license: 40, subscription_until: until, created_at: '2026-01-10T09:00:00Z', modules: mods, extra_used: extra });
   const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
     ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
+  // Techniker/in: überall nur die eigenen Einträge, Monitoring bearbeiten, nichts löschen
   const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'spesen', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich'], ['monitoring']);
   const mod = seedModuleData();
   // Jede Firma hat den Grundbestand an Artikeln (c1 hat ihn schon, plus einen eigenen)
@@ -42,13 +52,15 @@ function seed(): DemoDB {
     users: [
       u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
       u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
-      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten', 'spesen'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'spesen'])), fleet_all: true },
+      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten', 'spesen'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'spesen'],
+        { all: ['einsatzplanung', 'zeiterfassung', 'spesen', 'fahrzeuge', 'maschinen'], del: ['anfragen', 'vertraege', 'lager', 'kunden', 'einsatzplanung', 'monitoring', 'personalplanung', 'zeiterfassung'] })) },
       { ...u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech), price_free: true },
-      u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'])),
+      u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'], ['monitoring', 'personalplanung'],
+        { del: ['personalplanung'], people: { zeiterfassung: ['e4', 'e5'] } })),
       u('e4', 'c1', 'mitarbeiter', 'Daniel Steiner', 'daniel.steiner@muster-sb.ch', 'Techniker', P(['zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten'])),
       u('e5', 'c1', 'mitarbeiter', 'Ana Gashi', 'ana.gashi@muster-sb.ch', 'Technikerin', P(['zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'maschinen', 'nachrichten'])),
       u('e6', 'c1', 'mitarbeiter', 'Nina Roth', 'nina.roth@muster-sb.ch', 'Lernende', P(['zeiterfassung', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'])),
-      { ...u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'cockpit', 'zeiterfassung', 'spesen', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'], ['kunden', 'buchhaltung', 'cockpit'])), payroll: true },
+      { ...u('e7', 'c1', 'mitarbeiter', 'Beat Hug', 'beat.hug@muster-sb.ch', 'Buchhaltung', P(['kunden', 'buchhaltung', 'cockpit', 'zeiterfassung', 'spesen', 'personalplanung', 'mitarbeiterbereich', 'nachrichten'], ['kunden', 'buchhaltung', 'cockpit'], { del: ['buchhaltung', 'cockpit'] })), payroll: true },
       u('e8', 'c1', 'mitarbeiter', 'Sven Huber', 'sven.huber@muster-sb.ch', 'Pikett', P(['zeiterfassung', 'personalplanung', 'einsatzplanung', 'fahrzeuge', 'mitarbeiterbereich', 'nachrichten']), false),
       u('a2', 'c2', 'admin', 'Petra Kunz', 'petra.kunz@wachdienst-beispiel.ch', 'Geschäftsführerin'),
       u('a3', 'c3', 'admin', 'Erika Baumann', 'erika.baumann@musterdorf.ch', 'Gemeindeschreiberin'),
@@ -57,7 +69,7 @@ function seed(): DemoDB {
       u('a6', 'c6', 'admin', 'Luca Moser', 'luca.moser@kammerjaeger-test.ch', 'Inhaber')
     ],
     audit: [
-      { id: 'x3', company_id: 'c1', actor_name: 'Reto Meier', action: 'Rechte Beat Hug: Buchhaltung bearbeiten', created_at: new Date(Date.now() - 864e5).toISOString() },
+      { id: 'x3', company_id: 'c1', actor_name: 'Reto Meier', action: 'Rechte Beat Hug: Buchhaltung sehen, bearbeiten, löschen', created_at: new Date(Date.now() - 864e5).toISOString() },
       { id: 'x2', company_id: 'c6', actor_name: 'Trick2 Inhaber', action: 'Firma angelegt: Kammerjäger Test (8 Lizenzen)', created_at: new Date(Date.now() - 14 * 864e5).toISOString() },
       { id: 'x1', company_id: 'c1', actor_name: 'Reto Meier', action: 'Benutzer deaktiviert: Sven Huber', created_at: new Date(Date.now() - 20 * 864e5).toISOString() }
     ]
@@ -127,7 +139,9 @@ export function demoBackend(): Backend {
       if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
       if (input.password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
       const perms: PermMap = {};
-      input.permissions.filter((p) => c.modules.includes(p.module_key)).forEach((p) => { perms[p.module_key] = { edit: p.can_edit }; });
+      input.permissions.filter((p) => c.modules.includes(p.module_key)).forEach((p) => {
+        perms[p.module_key] = normPerm(p.module_key, { edit: p.can_edit, del: !!p.can_delete, scope: p.scope === 'alle' ? 'alle' : 'eigene', people: [] });
+      });
       db.users.push({ id: 'u' + ++db.seq, company_id: c.id, role: input.role, full_name: input.full_name.trim(), email, job_title: input.job_title || null, active: true, created_at: nowISO(), password: input.password, perms: input.role === 'admin' ? {} : perms });
       const nu = db.users[db.users.length - 1], chat = (db.data.channels ?? []).find((x) => x.company_id === c.id && x.kind === 'firma');
       if (chat) db.data.channel_members.push({ id: 'm' + ++db.seq, company_id: c.id, created_at: nowISO(), channel_id: chat.id, profile_id: nu.id, last_read: nowISO() });
@@ -146,17 +160,28 @@ export function demoBackend(): Backend {
       if (patch.active !== undefined && patch.active !== x.active) log(x.company_id, `Benutzer ${patch.active ? 'aktiviert' : 'deaktiviert'}: ${x.full_name}`);
       if (patch.role && patch.role !== x.role) log(x.company_id, `Rolle geändert: ${x.full_name} ist jetzt ${patch.role}`);
       if (patch.payroll !== undefined && !!patch.payroll !== !!x.payroll) log(x.company_id, `Löhne verwalten ${x.full_name}: ${patch.payroll ? 'erlaubt' : 'nicht mehr erlaubt'}`);
-      if (patch.fleet_all !== undefined && !!patch.fleet_all !== !!x.fleet_all) log(x.company_id, `Alle Fahrzeugbelege sehen ${x.full_name}: ${patch.fleet_all ? 'erlaubt' : 'nicht mehr erlaubt'}`);
+      // früherer Schalter: stellt wie fleet_all_sync in 0018 die Auswahl bei den Fahrzeugen um
+      if (patch.fleet_all !== undefined && !!patch.fleet_all !== !!x.fleet_all && x.perms.fahrzeuge) x.perms.fahrzeuge = { ...x.perms.fahrzeuge, scope: patch.fleet_all ? 'alle' : 'eigene', people: [] };
       if (patch.price_free !== undefined && !!patch.price_free !== !!x.price_free) log(x.company_id, `Preise selbst eintragen ${x.full_name}: ${patch.price_free ? 'erlaubt' : 'nicht mehr erlaubt'}`);
       Object.assign(x, patch);
       await done();
     },
-    async setPermission(pid, mod, access, edit) {
+    async setPermission(pid, mod, perm) {
       const x = db.users.find((y) => y.id === pid) ?? fail('Benutzer nicht gefunden.');
       if (!isSuper() && !isAdminOf(x.company_id)) fail('Nicht erlaubt.');
+      if (x.role === 'admin' && !isSuper()) fail('Nicht erlaubt.');
       if (!companyOf(x.company_id!).modules.includes(mod)) fail('Dieses Modul ist für die Firma nicht freigeschaltet.');
-      if (access) x.perms[mod] = { edit }; else delete x.perms[mod];
-      log(x.company_id, `Rechte ${x.full_name}: ${label(mod)} ${!access ? 'kein Zugriff' : edit ? 'bearbeiten' : 'sehen'}`);
+      if (perm?.scope === 'personen' && perm.people.some((q) => !db.users.some((y) => y.id === q && y.company_id === x.company_id && y.role !== 'superadmin'))) fail('Diese Person gehört nicht zur Firma.');
+      const before = x.perms[mod];
+      if (perm) x.perms[mod] = normPerm(mod, perm, x.id); else delete x.perms[mod];
+      const now = x.perms[mod];
+      if (JSON.stringify(before ?? null) === JSON.stringify(now ?? null)) { await done(); return; }
+      // wie log_permission in 0018
+      const who = (ids: string[]) => ids.map((q) => db.users.find((y) => y.id === q)?.full_name).filter(Boolean).sort().join(', ').slice(0, 300) || 'nur eigene';
+      const txt = !now ? 'kein Zugriff' : 'sehen'
+        + (isPersonModule(mod) ? (now.scope === 'alle' ? ' (alle)' : now.scope === 'personen' ? ` (${who(now.people)})` : ' (nur eigene)') : '')
+        + (now.edit ? ', bearbeiten' : '') + (now.del ? ', löschen' : '');
+      log(x.company_id, `Rechte ${x.full_name}: ${label(mod)} ${txt}`);
       await done();
     },
     async setEmployeePassword(pid, password) {

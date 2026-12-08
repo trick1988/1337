@@ -1,4 +1,4 @@
-import type { Me, ModuleKey } from './types';
+import type { Me, ModuleKey, Perm, Scope } from './types';
 
 // Posteingang (Anfragen)
 const ICON_INBOX = 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z';
@@ -36,3 +36,40 @@ export function canUse(me: Me | null, key: ModuleKey, needEdit = false): boolean
   return !!p && (!needEdit || p.edit);
 }
 export const visibleModules = (me: Me | null) => MODULES.filter((m) => canUse(me, m.key));
+
+// ---------- Rechte pro Person (wie 0018_rechte_personen.sql) ----------
+/** Module mit persönlichen Einträgen: dort wählt der Admin, wessen Einträge jemand sieht */
+export const PERSON_MODULES: ModuleKey[] = ['einsatzplanung', 'zeiterfassung', 'spesen', 'personalplanung', 'fahrzeuge', 'maschinen', 'mitarbeiterbereich'];
+export const isPersonModule = (k: ModuleKey) => PERSON_MODULES.includes(k);
+export const SCOPE_LABEL: Record<Scope, string> = { eigene: 'Nur eigene', personen: 'Ausgewählte Personen', alle: 'Alle' };
+/** Recht beim Anlegen oder neu Freigeben: nur eigene, ohne Bearbeiten und Löschen */
+export const newPerm = (p: Partial<Perm> = {}): Perm => ({ edit: false, del: false, scope: 'eigene', people: [], ...p });
+
+/** Darf der Benutzer im Modul löschen? Admin: immer. */
+export function canDelete(me: Me | null, key: ModuleKey): boolean {
+  return canUse(me, key) && (me!.profile.role === 'admin' || !!me!.perms[key]?.del);
+}
+/** Sieht der Benutzer die Einträge aller (Admin, «alle» oder ein Modul der ganzen Firma)? */
+export function seesAll(me: Me | null, key: ModuleKey): boolean {
+  if (!canUse(me, key)) return false;
+  if (me!.profile.role === 'admin' || !isPersonModule(key)) return true;
+  return me!.perms[key]?.scope === 'alle';
+}
+/** Sieht der Benutzer neben den eigenen auch Einträge anderer? */
+export function seesOthers(me: Me | null, key: ModuleKey): boolean {
+  if (seesAll(me, key)) return true;
+  const p = me?.perms[key];
+  return !!p && p.scope === 'personen' && p.people.length > 0;
+}
+/** Sieht (bzw. bearbeitet, löscht) der Benutzer die Einträge dieser Person? */
+export function canPerson(me: Me | null, key: ModuleKey, pid: string | null | undefined, need: 'sehen' | 'bearbeiten' | 'loeschen' = 'sehen'): boolean {
+  if (!pid || !canUse(me, key)) return false;
+  if (me!.profile.role === 'admin') return true;
+  const p = me!.perms[key]!;
+  if (need === 'bearbeiten' && !p.edit) return false;
+  if (need === 'loeschen' && !p.del) return false;
+  return p.scope === 'alle' || pid === me!.profile.id || (p.scope === 'personen' && p.people.includes(pid));
+}
+/** Fahrzeug oder Maschine: sichtbar, wenn die zuständige Person oder eine aus «freigegeben für» sichtbar ist */
+export const assetVisible = (me: Me | null, key: 'fahrzeuge' | 'maschinen', owner: string | null | undefined, shared: string[] | undefined) =>
+  seesAll(me, key) || canPerson(me, key, owner) || (shared ?? []).some((x) => canPerson(me, key, x));

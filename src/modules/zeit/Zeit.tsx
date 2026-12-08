@@ -8,7 +8,7 @@ import { Avatar, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { onJob, type CompanySettings, type Job, type TimeEntry } from '../../lib/data';
 import { useRows, usePeople } from '../../lib/hooks';
-import { canUse } from '../../lib/modules';
+import { canPerson, canUse, seesOthers } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { addDays, clean, dayLabel, fromMin, isoWeek, mondayOf, nowTime, toMin, today, weekday } from '../shared';
 
@@ -59,15 +59,17 @@ function WeekNav({ mon, setMon }: { mon: string; setMon: (s: string) => void }) 
 }
 
 // ---------- Seiten ----------
-function Home({ edit }: ModProps) {
+function Home(_: ModProps) {
   const me = useMe();
+  // Team: wer die Zeiten anderer sehen darf (Admin, «Alle» oder ausgewählte Personen)
+  const team = seesOthers(me, 'zeiterfassung');
   const [tab, setTab] = useState<'mein' | 'team'>('mein');
   const [ver, setVer] = useState(0);
   const bump = () => setVer((v) => v + 1);
   return (
     <AppShell title="Zeiterfassung" back="/">
-      {edit && <Tabs label="Ansicht" value={tab} onChange={setTab} items={[['mein', 'Meine Zeit'], ['team', 'Team']]} />}
-      {tab === 'mein' ? <><Clock ver={ver} onChange={bump} /><Week pid={me.profile.id} ver={ver} onChange={bump} /></> : <Team />}
+      {team && <Tabs label="Ansicht" value={tab} onChange={setTab} items={[['mein', 'Meine Zeit'], ['team', 'Team']]} />}
+      {tab === 'mein' || !team ? <><Clock ver={ver} onChange={bump} /><Week pid={me.profile.id} ver={ver} onChange={bump} /></> : <Team />}
     </AppShell>
   );
 }
@@ -167,12 +169,14 @@ function Week({ pid, ver = 0, onChange }: { pid: string; ver?: number; onChange?
   const sollBisHeute = days.filter((d) => d <= today()).reduce((s, d) => s + dailyTarget(weekly, d), 0);
   const soll = days.reduce((s, d) => s + dailyTarget(weekly, d), 0);
   const jobTitle = (id: string | null) => (id ? jobs.rows?.find((j) => j.id === id)?.title : undefined);
+  // Eigene Zeiten immer; die anderer nur mit «bearbeiten» für diese Person
+  const mayEdit = pid === me.profile.id || canPerson(me, 'zeiterfassung', pid, 'bearbeiten');
 
   return (
     <section className="card">
       <div className="sechead">
         <WeekNav mon={mon} setMon={setMon} />
-        <button className="btn sm" onClick={() => setDlg({ date: today() >= mon && today() <= sun ? today() : mon })}><Icon name="plus" size={16} />Zeit nachtragen</button>
+        {mayEdit && <button className="btn sm" onClick={() => setDlg({ date: today() >= mon && today() <= sun ? today() : mon })}><Icon name="plus" size={16} />Zeit nachtragen</button>}
       </div>
       <div className="sums">
         <span><span className="muted small">Ist</span><b>{hm(ist)}</b></span>
@@ -192,12 +196,12 @@ function Week({ pid, ver = 0, onChange }: { pid: string; ver?: number; onChange?
                 <span className="zdl"><b>{dayLabel(d)}</b>{target > 0 && <span className="muted small">Soll {hm(target)}</span>}</span>
                 <span className="zents">
                   {list.map((e) => (
-                    <button key={e.id} className={'zent' + (e.end_time ? '' : ' run')} onClick={() => setDlg(e)} title={e.note ?? undefined}>
+                    <button key={e.id} className={'zent' + (e.end_time ? '' : ' run')} onClick={() => setDlg(e)} disabled={!mayEdit} title={e.note ?? undefined}>
                       {e.start_time}–{e.end_time ?? 'läuft'}{e.break_min ? ` · ${e.break_min}′ Pause` : ''}{jobTitle(e.job_id) ? ` · ${jobTitle(e.job_id)}` : ''}
                     </button>
                   ))}
                   {!list.length && d <= today() && target > 0 && <span className="muted small">keine Zeit erfasst</span>}
-                  <button className="zadd" onClick={() => setDlg({ date: d })} aria-label={`Zeit am ${dayLabel(d)} erfassen`}>+</button>
+                  {mayEdit && <button className="zadd" onClick={() => setDlg({ date: d })} aria-label={`Zeit am ${dayLabel(d)} erfassen`}>+</button>}
                 </span>
                 <b className="zsum">{sum ? hm(sum) : '–'}</b>
               </div>
@@ -205,7 +209,7 @@ function Week({ pid, ver = 0, onChange }: { pid: string; ver?: number; onChange?
           })}
         </div>
       )}
-      {dlg && <EntryDialog pid={pid} initial={'id' in dlg ? dlg : undefined} date={'id' in dlg ? undefined : dlg.date} others={rows ?? []}
+      {dlg && mayEdit && <EntryDialog pid={pid} initial={'id' in dlg ? dlg : undefined} date={'id' in dlg ? undefined : dlg.date} others={rows ?? []}
         onClose={() => setDlg(null)} onSaved={() => { setDlg(null); if (onChange) onChange(); else void reload(); }} />}
     </section>
   );
@@ -246,7 +250,7 @@ function EntryDialog({ pid, initial, date, others = [], onClose, onSaved }: { pi
   }
   return (
     <Modal title={initial ? 'Zeit bearbeiten' : 'Zeit erfassen'} onClose={onClose}
-      footer={<>{initial && <button className="btn danger" onClick={() => void del()}>Löschen</button>}<span className="sp" /><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="te" disabled={busy}>Speichern</button></>}>
+      footer={<>{initial && (pid === me.profile.id || canPerson(me, 'zeiterfassung', pid, 'loeschen')) && <button className="btn danger" onClick={() => void del()}>Löschen</button>}<span className="sp" /><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="te" disabled={busy}>Speichern</button></>}>
       <form id="te" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="fl"><label htmlFor="te-d">Datum</label><input id="te-d" type="date" required value={f.date} onChange={set('date')} max={addDays(today(), 31)} /></div>
         <div className="row2">
@@ -267,10 +271,11 @@ function EntryDialog({ pid, initial, date, others = [], onClose, onSaved }: { pi
   );
 }
 
-/** Teamübersicht für Personen mit «bearbeiten» */
+/** Teamübersicht: alle Personen, deren Zeiten man sehen darf */
 function Team() {
   const nav = useNavigate();
-  const { active } = usePeople();
+  const me = useMe();
+  const active = usePeople().active.filter((p) => canPerson(me, 'zeiterfassung', p.id));
   const [mon, setMon] = useState(() => mondayOf(today()));
   const sun = addDays(mon, 6);
   const { rows, err } = useRows<TimeEntry>('time_entries', { gte: ['date', mon], lte: ['date', sun] });
@@ -321,7 +326,7 @@ function Team() {
           </table>
         </div>
       )}
-      <p className="muted small">Soll {weekly} h pro Woche (Mo–Fr). Zeile antippen für Details und Korrekturen.</p>
+      <p className="muted small">Soll {weekly} h pro Woche (Mo–Fr). Zeile antippen für Details{canPerson(me, 'zeiterfassung', active.find((p) => p.id !== me.profile.id)?.id, 'bearbeiten') ? ' und Korrekturen' : ''}.</p>
     </section>
   );
 }
