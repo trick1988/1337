@@ -6,7 +6,7 @@ export type Table =
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
-  | 'leads' | 'lead_forms' | 'ad_costs';
+  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -35,6 +35,8 @@ export interface Job extends Row {
   bill_mode?: BillMode | null;
   /** weitere Mitarbeitende neben der verantwortlichen Person (assignee_id) */
   team_ids: string[];
+  /** Einsatz aus einem Servicevertrag (0014_vertraege.sql) */
+  contract_id?: string | null;
 }
 /** Alle Mitarbeitenden eines Auftrags: die verantwortliche Person zuerst, dann die weiteren */
 export const crewOf = (j: Pick<Job, 'assignee_id' | 'team_ids'>): string[] =>
@@ -81,7 +83,9 @@ export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: str
   /** verrechnet durch (Grundlage der Provision, 0008_loehne_lager.sql) */
   seller_id?: string | null;
   /** nur Offerten: eigene Seiten und Abschnitte (null = wie bisher, eine Seite mit den Positionen) */
-  layout?: OfferLayout | null }
+  layout?: OfferLayout | null;
+  /** Rechnung zu einem Servicevertrag (0014_vertraege.sql): Beginn der verrechneten Periode bzw. Datum des Einsatzes */
+  contract_id?: string | null; contract_period?: string | null }
 // Personalplanung (supabase/migrations/0003_personalplanung.sql)
 export interface ShiftBreak { start: string; minutes: number }
 export interface ShiftGroup extends Row { name: string; color: string; leader_id: string | null }
@@ -201,3 +205,19 @@ export interface LeadForm extends Row {
 export type AdSource = 'google_ads' | 'facebook' | 'instagram' | 'verzeichnis' | 'andere';
 /** Werbekosten eines Monats (month = erster Tag) für einen Kanal */
 export interface AdCost extends Row { month: string; source: AdSource; amount: number }
+
+// ---------- Serviceverträge (0014_vertraege.sql) ----------
+export type ContractStatus = 'aktiv' | 'pausiert' | 'gekuendigt';
+export type VisitUnit = 'woche' | 'monat';
+/** Abrechnung: Preis pro Monat, Quartal, Halbjahr, Jahr oder Einsatz; «keine» = Einsätze normal nach Aufwand verrechnen */
+export type BillEvery = 'monat' | 'quartal' | 'halbjahr' | 'jahr' | 'einsatz' | 'keine';
+export interface Contract extends Row {
+  customer_id: string; site_id: string | null; title: string; status: ContractStatus;
+  /** Laufzeit: end_date = Ende der ersten Laufzeit (leer = unbefristet), danach um renew_months verlängert (0 = endet) */
+  start_date: string; end_date: string | null; renew_months: number; notice_months: number;
+  /** gekündigt auf diesen Tag */
+  cancel_date: string | null;
+  visit_every: number; visit_unit: VisitUnit; next_visit: string | null; visit_time: string; visit_minutes: number; assignee_id: string | null;
+  bill_every: BillEvery; price: number; bill_text: string | null; next_bill: string | null;
+  notes: string | null; created_by: string | null; updated_at: string;
+}

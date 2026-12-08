@@ -13,6 +13,8 @@ const de = (m: string) =>
   : /different from the old password/i.test(m) ? 'Das neue Passwort muss sich vom bisherigen unterscheiden.'
   : /Password should be at least|weak password/i.test(m) ? 'Das Passwort ist zu kurz oder zu einfach.'
   : /Auth session missing|session.*expired/i.test(m) ? 'Der Link ist abgelaufen. Bitte «Passwort vergessen?» noch einmal wählen.'
+  : /jobs_contract_date_uq/.test(m) ? 'Für diesen Vertrag ist an diesem Tag schon ein Einsatz geplant.'
+  : /invoices_contract_period_uq/.test(m) ? 'Diese Periode des Vertrags ist schon verrechnet.'
   : m;
 
 function check<T>(r: { data: T; error: { message: string } | null }): T {

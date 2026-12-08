@@ -11,6 +11,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'einsatzplanung', label: 'Einsatzplanung', short: 'Einsatz­planung', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', desc: 'Routenplaner, Termine und neue Aufträge' },
   { key: 'monitoring', label: 'Monitoringpläne & Karten', short: 'Monitoring', icon: 'M3 6h11v14H3zM3 12.5h6V20M18 3.2a2.6 2.6 0 0 1 2.6 2.6c0 2.1-2.6 4.6-2.6 4.6s-2.6-2.5-2.6-4.6A2.6 2.6 0 0 1 18 3.2z', desc: 'Gebäudepläne mit Fallen, Karten mit Kontrollflächen' },
   { key: 'kunden', label: 'Kunden', short: 'Kunden', icon: 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', desc: 'Rechnungsnehmer, Einsatzorte, Kontakte' },
+  { key: 'vertraege', label: 'Serviceverträge', short: 'Service­verträge', icon: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M9 15a3 3 0 1 0 .9-2.1M9.5 11l.4 1.9 1.9-.4', desc: 'Wiederkehrende Einsätze, Laufzeit, Abo-Rechnungen' },
   { key: 'zeiterfassung', label: 'Zeiterfassung', short: 'Zeit­erfassung', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', desc: 'Stempeln und Wochenübersicht' },
   { key: 'personalplanung', label: 'Personalplanung', short: 'Personal­planung', icon: 'M3 4h18v16H3zM3 9h18M3 14.5h18M9 4v16M15 4v16', desc: 'Gruppen, Schichten und Pausen planen' },
   { key: 'lager', label: 'Lagerverwaltung', short: 'Lager', icon: 'M3 8l9-5 9 5v10l-9 5-9-5zM3 8l9 5 9-5M12 13v10', desc: 'Bestände, Mindestmengen, Buchungen' },

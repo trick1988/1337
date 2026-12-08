@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMe } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
@@ -16,6 +17,7 @@ export default function Home() {
   const unread = useUnread(me.profile.id, mods.some((m) => m.key === 'nachrichten'));
   const leads = useNewLeads(me.profile.id, mods.some((m) => m.key === 'anfragen'));
   const rem = useReminders(me);
+  const [allRem, setAllRem] = useState(false);
   return (
     <AppShell title="Übersicht">
       <div className="hello">
@@ -28,11 +30,11 @@ export default function Home() {
         <section className="card remind home" aria-label="Erinnerungen">
           <h2>Fällig</h2>
           <ul className="plain">
-            {rem.slice(0, 5).map((r) => (
+            {(allRem ? rem : rem.slice(0, 5)).map((r) => (
               <li key={r.key}><Link to={r.to}><b>{r.text}</b></Link> <span className={'pill ' + (r.level === 3 ? 'red' : 'amber')}>{r.when}</span></li>
             ))}
           </ul>
-          {rem.length > 5 && <p className="muted small">und {rem.length - 5} weitere</p>}
+          {rem.length > 5 && !allRem && <p className="muted small"><button type="button" className="linkbtn" onClick={() => setAllRem(true)}>und {rem.length - 5} weitere anzeigen</button></p>}
         </section>
       )}
       {mods.length === 0 && !admin ? (

@@ -40,7 +40,7 @@ export const DEMO_GEO: Record<string, GeoPoint> = {
 const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
-  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null },
+  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
   plan_areas: { color: '#2563EB', note: null },
@@ -51,7 +51,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
-  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null },
+  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null },
   company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -70,13 +70,15 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   leads: { status: 'neu', sort: 0, problem: '', description: null, org: null, phone: null, email: null, street: null, zip: null, city: null, wish: null, source: 'telefon', source_detail: null,
     value: null, customer_id: null, invoice_id: null, job_id: null, follow_up: null, note: null, photos: [], lost_reason: null, won_at: null },
   lead_forms: { enabled: true, title: 'Wobei dürfen wir helfen?', intro: null, problems: [], notify_office: true, notify_email: null, confirm_customer: true, privacy_url: null },
-  ad_costs: {}
+  ad_costs: {},
+  contracts: { site_id: null, status: 'aktiv', end_date: null, renew_months: 12, notice_months: 3, cancel_date: null, visit_every: 6, visit_unit: 'woche', next_visit: null,
+    visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
-  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null']],
-  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null']],
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del']],
+  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -86,7 +88,8 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
-  invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null']]
+  invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null']],
+  contracts: [['jobs', 'contract_id', 'null'], ['invoices', 'contract_id', 'null']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -131,7 +134,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return has('kunden', true);
@@ -196,6 +199,8 @@ export function demoData(ctx: Ctx): DataApi {
       case 'mail_log': return op === 'r' && has('buchhaltung');
       // Anfragen (wie die Policies in 0013_anfragen.sql)
       case 'leads': case 'lead_forms': case 'ad_costs': return has('anfragen', w);
+      // Serviceverträge (wie die Policies in 0014_vertraege.sql)
+      case 'contracts': return has('vertraege', w);
     }
     return false;
   }
@@ -215,6 +220,7 @@ export function demoData(ctx: Ctx): DataApi {
     for (const [ct, col, how] of CASCADE[t] ?? []) {
       for (const child of [...rowsOf(ct)].filter((x) => x[col] === id)) {
         if (how === 'del') removeRow(ct, child.id); else child[col] = null;
+        if (ct === 'invoices' && col === 'contract_id') child.contract_period = null;
       }
     }
   }
@@ -563,6 +569,50 @@ export function demoData(ctx: Ctx): DataApi {
     if (x.status !== 'gewonnen') x.won_at = null;
     if (x.status !== 'verloren') x.lost_reason = null;
   }
+  // wie contracts_guard, contract_link_guard und die eindeutigen Indizes in 0014_vertraege.sql
+  const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  function contractGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'jobs' || t === 'invoices') {
+      if (x.contract_id === undefined) x.contract_id = null;
+      if (x.contract_id && (!old || x.contract_id !== old.contract_id)
+        && (!rowsOf('contracts').some((y) => y.id === x.contract_id && y.company_id === x.company_id) || (uid() && !has('vertraege')))) fail('Vertrag nicht gefunden.');
+      if (t === 'invoices') {
+        if (!x.contract_id) x.contract_period = null;
+        if (x.contract_id && x.kind !== 'rechnung') fail('Nur Rechnungen gehören zu einem Vertrag.');
+        if (x.contract_id && x.contract_period && rowsOf('invoices').some((y) => y.id !== x.id && y.contract_id === x.contract_id && y.contract_period === x.contract_period)) fail('Diese Periode des Vertrags ist schon verrechnet.');
+      }
+      if (t === 'jobs' && x.contract_id && rowsOf('jobs').some((y) => y.id !== x.id && y.contract_id === x.contract_id && y.date === x.date)) fail('Für diesen Vertrag ist an diesem Tag schon ein Einsatz geplant.');
+      return;
+    }
+    if (t !== 'contracts') return;
+    if (old) { x.company_id = old.company_id; x.created_at = old.created_at; x.created_by = old.created_by; } else x.created_by = uid() || null;
+    x.title = squash(x.title); x.bill_text = squash(x.bill_text) || null; x.notes = String(x.notes ?? '').trim() || null;
+    x.updated_at = new Date().toISOString();
+    for (const k of ['site_id', 'end_date', 'cancel_date', 'next_visit', 'next_bill', 'assignee_id']) if (x[k] === '' || x[k] === undefined) x[k] = null;
+    if (!x.title || String(x.title).length > 120) fail('Bitte die Leistung angeben (höchstens 120 Zeichen).');
+    if (!['aktiv', 'pausiert', 'gekuendigt'].includes(String(x.status))) fail('Unbekannter Status.');
+    if (!['woche', 'monat'].includes(String(x.visit_unit))) fail('Unbekanntes Intervall.');
+    if (!['monat', 'quartal', 'halbjahr', 'jahr', 'einsatz', 'keine'].includes(String(x.bill_every))) fail('Unbekannte Abrechnung.');
+    if (!between(x.price, 0, 1e7)) fail('Bitte den Preis prüfen.');
+    if (!Number.isInteger(Number(x.visit_every)) || !between(x.visit_every, 1, 520)) fail('Bitte das Intervall prüfen.');
+    if (!between(x.visit_minutes, 15, 720) || !TIME.test(String(x.visit_time))) fail('Bitte Uhrzeit und Dauer prüfen.');
+    if (!between(x.renew_months, 0, 60) || !between(x.notice_months, 0, 24)) fail('Bitte Verlängerung und Kündigungsfrist prüfen.');
+    for (const k of ['price', 'visit_every', 'visit_minutes', 'renew_months', 'notice_months']) x[k] = Number(x[k]);
+    for (const k of ['start_date', 'end_date', 'cancel_date', 'next_visit', 'next_bill']) if (x[k] != null && !ISO.test(String(x[k]))) fail('Ungültiges Datum.');
+    if (!x.start_date) fail('Bitte den Beginn angeben.');
+    if (!rowsOf('customers').some((y) => y.id === x.customer_id && y.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    if (x.site_id && !rowsOf('sites').some((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id)) fail('Der Einsatzort gehört nicht zu diesem Kunden.');
+    if (x.assignee_id && (!old || x.assignee_id !== old.assignee_id) && !activeHere(x.assignee_id)) fail('Mitarbeiter nicht gefunden.');
+    if (x.end_date && String(x.end_date) < String(x.start_date)) fail('Das Ende liegt vor dem Beginn.');
+    if (x.status === 'gekuendigt') {
+      if (!x.cancel_date) fail('Bitte angeben, auf wann der Vertrag endet.');
+      if (String(x.cancel_date) < String(x.start_date)) fail('Das Vertragsende liegt vor dem Beginn.');
+    } else x.cancel_date = null;
+    if (x.next_visit && String(x.next_visit) < String(x.start_date)) fail('Der nächste Einsatz liegt vor dem Vertragsbeginn.');
+    if (x.bill_every === 'einsatz' || x.bill_every === 'keine') x.next_bill = null;
+    else if (!x.next_bill) x.next_bill = x.start_date;
+    else if (String(x.next_bill) < String(x.start_date)) fail('Die nächste Rechnung liegt vor dem Vertragsbeginn.');
+  }
   // wie leads_from_invoice und leads_from_job in 0013_anfragen.sql
   function leadsFromInvoice(inv: Row) {
     const total = clampValue(totals(inv as never).total);
@@ -615,7 +665,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -630,8 +680,8 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!);
-      if (t === 'jobs' && !has('einsatzplanung', true) && JOB_FIXED.some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!);
+      if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status;
       Object.assign(x!, next);
       if (t === 'vehicle_receipts') receiptKm(x!);

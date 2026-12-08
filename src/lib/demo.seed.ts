@@ -4,6 +4,7 @@ import { localISO } from './format';
 import type { Invoice, LeaveEntry, PaySettings, Payslip, Row, TimeEntry } from './data';
 import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
 import { totals } from '../modules/buchhaltung/invoice';
+import { addDays as addD, addMonths as addM, endOfMonth } from '../modules/vertraege/contract';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
@@ -515,8 +516,41 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     }, at(k, d)))
   ];
 
+  // Serviceverträge (0014_vertraege.sql): laufend, Kündigungsfrist bald, gekündigt, beendet. Am Schluss, damit die IDs oben gleich bleiben.
+  const y = now.getFullYear(), mFirst = `${today.slice(0, 7)}-01`;
+  const qStart = `${y}-${String(Math.floor(now.getMonth() / 3) * 3 + 1).padStart(2, '0')}-01`;
+  const hotelEnd = endOfMonth(addM(today, 3));
+  const schoolBill = today >= `${y}-08-01` ? `${y + 1}-08-01` : `${y}-08-01`;
+  const CT = (o: Record<string, unknown>) => r({ site_id: null, status: 'aktiv', end_date: null, renew_months: 12, notice_months: 3, cancel_date: null, visit_every: 6, visit_unit: 'woche',
+    next_visit: null, visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null, created_by: 'e1', updated_at: ts(day(-20)), ...o }, ts(day(-20)));
+  const contracts = [
+    CT({ customer_id: cB, site_id: sB, title: 'Monitoring HACCP', start_date: `${y - 1}-01-01`, end_date: `${y - 1}-12-31`, visit_every: 1, visit_unit: 'monat', next_visit: addM(day(0), 1),
+      visit_time: '07:30', visit_minutes: 90, assignee_id: 'e2', bill_every: 'quartal', price: 480, bill_text: 'Schädlingsmonitoring nach HACCP', next_bill: addM(qStart, 3), notes: 'Bericht jeweils an die Qualitätssicherung (Frau Frischknecht).' }),
+    CT({ customer_id: cR, site_id: sR, title: 'Schädlingskontrolle Küche', start_date: addM(mFirst, -9), end_date: null, renew_months: 0, notice_months: 3, visit_every: 6, next_visit: day(-3),
+      visit_time: '07:00', visit_minutes: 60, assignee_id: 'e2', bill_every: 'monat', price: 95, next_bill: mFirst, notes: 'Nur vor 10 Uhr, danach Küchenbetrieb.' }),
+    CT({ customer_id: cH, site_id: sH, title: 'Taubenabwehr Kontrolle', start_date: addM(addD(hotelEnd, 1), -12), end_date: hotelEnd, visit_every: 3, visit_unit: 'monat', next_visit: day(10),
+      visit_time: '09:00', visit_minutes: 120, assignee_id: 'e4', bill_every: 'halbjahr', price: 1200, next_bill: addD(hotelEnd, 1) }),
+    CT({ customer_id: cL, site_id: sL, title: 'Monitoring Areal', start_date: `${y - 1}-01-01`, end_date: `${y - 1}-12-31`, visit_every: 2, next_visit: day(15),
+      visit_time: '13:00', visit_minutes: 150, assignee_id: 'e5', bill_every: 'einsatz', price: 380, bill_text: 'Monitoring-Kontrolle Areal' }),
+    CT({ customer_id: cS, site_id: sS, title: 'Monitoring Schulhaus', start_date: `${y - 2}-08-01`, end_date: `${y - 1}-07-31`, visit_every: 2, visit_unit: 'monat', next_visit: day(9),
+      visit_time: '07:00', visit_minutes: 90, assignee_id: 'e3', bill_every: 'jahr', price: 1800, next_bill: schoolBill }),
+    CT({ customer_id: cW, site_id: sW2, title: 'Mäusekontrolle Keller', status: 'gekuendigt', cancel_date: endOfMonth(addM(today, 1)), start_date: `${y - 1}-01-01`, end_date: `${y - 1}-12-31`,
+      visit_every: 3, visit_unit: 'monat', next_visit: day(4), assignee_id: 'e3', bill_every: 'quartal', price: 210, next_bill: addM(qStart, 3), notes: 'Gekündigt per Brief der Verwaltung.' }),
+    CT({ customer_id: cV, site_id: sV2, title: 'Schaben-Monitoring Müllraum', start_date: `${y - 2}-03-01`, end_date: addD(`${y - 1}-03-01`, -1), renew_months: 0, visit_every: 8, next_visit: null,
+      assignee_id: 'e5', bill_every: 'jahr', price: 650, next_bill: `${y - 1}-03-01` })
+  ];
+  const [vB, , , vL] = contracts.map((c) => c.id);
+  // Erledigte Einsätze aus Verträgen: einer schon verrechnet (Abo), einer wartet auf die Rechnung pro Einsatz
+  const cjob = (title: string, cust: string, st: string, who: string, d: number, from: string, to: string, contract: string) => {
+    const s0 = site(st);
+    return r({ title, customer_id: cust, site_id: st, contact_name: s0.contact_name, contact_email: s0.contact_email, contact_phone: s0.contact_phone, assignee_id: who, team_ids: [],
+      date: day(d), start_time: from, end_time: to, status: 'erledigt', notes: null, report: 'Kontrolle gemäss Vertrag durchgeführt, keine Auffälligkeiten.', billing: 'ohne', bill_mode: null,
+      done_at: ts(day(d), to), created_by: 'e1', contract_id: contract }, ts(day(d - 7)));
+  };
+  jobs.push(cjob('Monitoring HACCP', cB, sB, 'e2', -28, '07:30', '09:00', vB), cjob('Monitoring Areal', cL, sL, 'e5', -12, '13:00', '15:30', vL));
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),

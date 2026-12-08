@@ -8,7 +8,7 @@ const srv = http.createServer((q, s) => { let f = path.join(root, decodeURICompo
 const URL = 'http://localhost:4986/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-const KEY = 'trick2-demo-v13';
+const KEY = 'trick2-demo-v14';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);

@@ -27,7 +27,7 @@ async function login(p, label) {
   // Firmen-Admin
   await login(p, 'Firmen-Admin');
   const tiles = await p.locator('.tiles .tile').count();
-  ok(tiles === 14, 'Admin sieht 12 Module + Verwaltung + Einstellungen (' + tiles + ')');
+  ok(tiles === 15, 'Admin sieht 13 Module + Verwaltung + Einstellungen (' + tiles + ')');
   await p.screenshot({ path: S + 'd2-admin-home.png' });
   await p.locator('a.tile.admin[href$="verwaltung"]').click();
   await p.waitForSelector('.rights');

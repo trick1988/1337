@@ -5,7 +5,7 @@ import type { FormApi } from '../anfrage/widget';
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
 export type ModuleKey =
-  | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'zeiterfassung' | 'personalplanung' | 'lager'
+  | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'vertraege' | 'zeiterfassung' | 'personalplanung' | 'lager'
   | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung';
 
 export interface Company {

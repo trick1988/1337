@@ -13,6 +13,7 @@ export interface ModProps { edit: boolean }
 const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
   anfragen: lazy(() => import('../modules/anfragen/Anfragen')),
   kunden: lazy(() => import('../modules/kunden/Kunden')),
+  vertraege: lazy(() => import('../modules/vertraege/Vertraege')),
   einsatzplanung: lazy(() => import('../modules/einsatz/Einsatz')),
   monitoring: lazy(() => import('../modules/monitoring/Monitoring')),
   zeiterfassung: lazy(() => import('../modules/zeit/Zeit')),

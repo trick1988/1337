@@ -3,8 +3,9 @@
 // Jede Person sieht nur, was zu ihren freigegebenen Modulen gehört.
 import { useEffect, useState } from 'react';
 import { backend } from './backend';
-import { DOC_KINDS, type Doc, type Invoice, type Machine, type Vehicle } from './data';
-import { dateCH, daysUntil } from './format';
+import { DOC_KINDS, type Contract, type Customer, type Doc, type Invoice, type Machine, type Vehicle } from './data';
+import { dateCH, daysUntil, localISO } from './format';
+import { addDays, deadlineSoon, dueBills, dueVisits, term } from '../modules/vertraege/contract';
 import { canUse } from './modules';
 import type { Me } from './types';
 
@@ -38,6 +39,23 @@ export async function loadReminders(me: Me): Promise<Reminder[]> {
     }
   }
   const overdue = invs.filter((i) => i.kind === 'rechnung' && i.due_date && daysUntil(i.due_date) < 0);
+  // Serviceverträge: Kündigungsfrist läuft ab, Einsätze einplanen, Abo-Rechnungen erstellen
+  if (canUse(me, 'vertraege')) {
+    const [cons, custs] = await Promise.all([safe(backend.list<Contract>('contracts')), safe(backend.list<Customer>('customers'))]);
+    const day = localISO(new Date()), cname = (id: string) => custs.find((c) => c.id === id)?.name ?? 'Kunde';
+    for (const c of cons) {
+      const t = term(c, day);
+      if (t.deadline && deadlineSoon(t, day, SOON)) add('kf' + c.id, `Kündigungsfrist ${cname(c.customer_id)}: ${c.title}`, t.deadline, '/m/vertraege');
+    }
+    if (canUse(me, 'vertraege', true) && canUse(me, 'einsatzplanung', true)) {
+      const v = cons.flatMap((c) => dueVisits(c, day, addDays(day, 7)));
+      if (v.length) out.push({ key: 'vtv', text: v.length === 1 ? '1 Vertragseinsatz einplanen' : `${v.length} Vertragseinsätze einplanen`, when: v.some((x) => x.overdue) ? 'überfällig' : 'in den nächsten 7 Tagen', to: '/m/vertraege?ansicht=einsaetze', level: v.some((x) => x.overdue) ? 3 : 2 });
+    }
+    if (canUse(me, 'vertraege', true) && canUse(me, 'buchhaltung', true)) {
+      const b = cons.flatMap((c) => dueBills(c, day, day));
+      if (b.length) out.push({ key: 'vtb', text: b.length === 1 ? '1 Abo-Rechnung erstellen' : `${b.length} Abo-Rechnungen erstellen`, when: 'fällig', to: '/m/vertraege?ansicht=rechnungen', level: 2 });
+    }
+  }
   if (overdue.length) out.push({ key: 'inv', text: overdue.length === 1 ? `Rechnung ${overdue[0].number} überfällig` : `${overdue.length} Rechnungen überfällig`, when: overdue.length === 1 ? `fällig seit ${dateCH(overdue[0].due_date)}` : 'Zahlungseingang prüfen', to: '/m/buchhaltung', level: 3 });
   return out.sort((a, b) => b.level - a.level);
 }

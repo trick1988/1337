@@ -21,7 +21,7 @@ async function prepare(ctx) {
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
 }
 let tiles = 0;
-const store = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v13')).data);
+const store = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v14')).data);
 const todayOf = (p) => p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
 const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Pausen eines Tages wie in der App (Nachtschicht: nur vor Mitternacht) */
