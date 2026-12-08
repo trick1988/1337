@@ -51,8 +51,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   machines: { kind: null, serial: null, location: null, assignee_id: null, service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
-  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
+  invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
   shift_group_members: {},
@@ -73,7 +73,9 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   ad_costs: {},
   contracts: { site_id: null, status: 'aktiv', end_date: null, renew_months: 12, notice_months: 3, cancel_date: null, visit_every: 6, visit_unit: 'woche', next_visit: null,
     visit_time: '08:00', visit_minutes: 60, assignee_id: null, bill_every: 'jahr', price: 0, bill_text: null, next_bill: null, notes: null },
-  expenses: { category: 'andere', supplier: null, text: null, vat_rate: 8.1, file_path: null, file_name: null }
+  expenses: { category: 'andere', supplier: null, text: null, vat_rate: 8.1, file_path: null, file_name: null },
+  dunnings: { fee: 0, sent: 'pdf', created_by: null },
+  payments: { invoice_id: null, currency: 'CHF', reference: null, debtor: null, message: null, source: 'hand', bank_key: null, created_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -89,7 +91,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
-  invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null']],
+  invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null'], ['dunnings', 'invoice_id', 'del'], ['payments', 'invoice_id', 'null']],
   contracts: [['jobs', 'contract_id', 'null'], ['invoices', 'contract_id', 'null']]
 };
 
@@ -204,6 +206,8 @@ export function demoData(ctx: Ctx): DataApi {
       case 'contracts': return has('vertraege', w);
       // Cockpit: Ausgaben sehen mit dem Modul, erfassen mit «bearbeiten» (wie die Policies in 0015_cockpit.sql)
       case 'expenses': return has('cockpit', w);
+      // Mahnwesen und Zahlungen: wie die Buchhaltung (wie die Policies in 0016_mahnwesen.sql)
+      case 'dunnings': case 'payments': return has('buchhaltung', w);
     }
     return false;
   }
@@ -590,6 +594,84 @@ export function demoData(ctx: Ctx): DataApi {
       if (c !== x.company_id || kind !== 'personal' || (uid() && who !== uid())) fail('Ungültiger Beleg.');
     }
   }
+  // wie invoices_dunning_guard, dunnings_guard, payments_guard und cs_dunning in 0016_mahnwesen.sql
+  const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const addDaysISO = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  function dunGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'company_settings') {
+      const v = (k: string, lo: number, hi: number) => x[k] === undefined || between(x[k], lo, hi);
+      if (!(v('dun_days', 0, 90) && v('dun_terms', 1, 60) && v('dun_fee1', 0, 500) && v('dun_fee2', 0, 500) && v('dun_fee3', 0, 500))) fail('Bitte die Angaben zum Mahnwesen prüfen.');
+      for (const k of ['dun_days', 'dun_terms', 'dun_fee1', 'dun_fee2', 'dun_fee3']) if (x[k] !== undefined) x[k] = Number(x[k]);
+      return;
+    }
+    if (t === 'invoices') {
+      if (!old) { x.dunning_level = 0; x.dunning_due = null; return; }
+      x.dunning_level = old.dunning_level ?? 0; x.dunning_due = old.dunning_due ?? null;
+      if (x.status === 'entwurf' && old.status !== 'entwurf') {
+        if (rowsOf('payments').some((y) => y.invoice_id === x.id)) fail('Diese Rechnung hat schon Zahlungen. Bitte zuerst die Zahlungen löschen.');
+        if (rowsOf('dunnings').some((y) => y.invoice_id === x.id)) fail('Diese Rechnung wurde schon gemahnt. Bitte zuerst die Mahnungen löschen.');
+      }
+      return;
+    }
+    if (t === 'dunnings') {
+      if (old) { for (const k of ['company_id', 'invoice_id', 'level', 'date', 'due_date', 'fee', 'created_by', 'created_at']) x[k] = old[k]; }
+      else {
+        x.date ??= todayISO();
+        const inv = rowsOf('invoices').find((y) => y.id === x.invoice_id);
+        if (!inv || inv.company_id !== x.company_id) fail('Rechnung nicht gefunden.');
+        if (inv!.kind !== 'rechnung' || inv!.status !== 'versendet') fail('Mahnen lassen sich nur versendete, offene Rechnungen.');
+        const lvl = Number(x.level);
+        if (![1, 2, 3].includes(lvl)) fail('Unbekannte Mahnstufe.');
+        if (lvl <= Number(inv!.dunning_level ?? 0) || rowsOf('dunnings').some((y) => y.invoice_id === x.invoice_id && Number(y.level) === lvl)) fail('Diese Mahnstufe hat die Rechnung schon.');
+        if (!ISO.test(String(x.date)) || String(x.date) < String(inv!.date) || String(x.date) > plusDays(1)) fail('Bitte das Datum der Mahnung prüfen.');
+        if (!ISO.test(String(x.due_date ?? '')) || String(x.due_date) < String(x.date) || String(x.due_date) > addDaysISO(String(x.date), 90)) fail('Bitte die Zahlungsfrist prüfen.');
+        if (!between(x.fee, 0, 500)) fail('Die Mahngebühr liegt zwischen Fr. 0.– und Fr. 500.–.');
+        x.level = lvl; x.fee = Number(x.fee);
+        if (uid()) x.created_by = uid();
+      }
+      if (!['pdf', 'mail'].includes(String(x.sent))) fail('Ungültige Versandart.');
+      return;
+    }
+    if (t !== 'payments') return;
+    if (old) { for (const k of ['company_id', 'created_by', 'created_at', 'source', 'bank_key']) x[k] = old[k]; }
+    else if (uid()) x.created_by = uid();
+    x.debtor = squash(x.debtor) || null; x.message = squash(x.message) || null;
+    x.reference = String(x.reference ?? '').replace(/\s+/g, '').toUpperCase() || null;
+    if (!['camt', 'hand'].includes(String(x.source))) fail('Unbekannte Quelle.');
+    if (!/^[A-Z]{3}$/.test(String(x.currency))) fail('Ungültige Währung.');
+    if (!ISO.test(String(x.date ?? '')) || String(x.date) < '2000-01-01') fail('Bitte das Zahlungsdatum prüfen.');
+    if (String(x.date) > plusDays(1)) fail('Das Zahlungsdatum liegt in der Zukunft.');
+    const a = Number(x.amount);
+    if (!Number.isFinite(a) || a <= 0 || a > 1e8) fail('Bitte den Betrag prüfen.');
+    x.amount = Math.round(a * 100) / 100;
+    if (String(x.reference ?? '').length > 40 || String(x.debtor ?? '').length > 140 || String(x.message ?? '').length > 280 || String(x.bank_key ?? '').length > 300) fail('Text zu lang.');
+    if (x.invoice_id) {
+      const inv = rowsOf('invoices').find((y) => y.id === x.invoice_id);
+      if (!inv || inv.company_id !== x.company_id || inv.kind !== 'rechnung') fail('Rechnung nicht gefunden.');
+      if (x.currency !== 'CHF') fail('Nur Zahlungen in Franken lassen sich einer Rechnung zuordnen.');
+      if (!['versendet', 'bezahlt'].includes(String(inv!.status)) && (!old || x.invoice_id !== old.invoice_id)) fail('Zahlungen lassen sich nur versendeten Rechnungen zuordnen.');
+    }
+    if (x.bank_key && rowsOf('payments').some((y) => y.id !== x.id && y.company_id === x.company_id && y.bank_key === x.bank_key)) fail('Diese Gutschrift ist schon eingelesen.');
+  }
+  /** wie dunnings_sync: Stufe und Frist am Beleg aus der höchsten Mahnung */
+  function dunSync(invId: unknown) {
+    const inv = rowsOf('invoices').find((y) => y.id === invId);
+    if (!inv) return;
+    const last = rowsOf('dunnings').filter((y) => y.invoice_id === invId).sort((a, b) => Number(b.level) - Number(a.level))[0];
+    inv.dunning_level = last ? Number(last.level) : 0; inv.dunning_due = last ? last.due_date : null;
+  }
+  /** wie invoice_payment_sync: bezahlt, sobald die Zahlungen Total und Mahngebühren decken; wieder offen, wenn sie nicht mehr reichen */
+  function paySync(invId: unknown, removal: boolean) {
+    if (!invId) return;
+    const inv = rowsOf('invoices').find((y) => y.id === invId);
+    if (!inv || inv.kind !== 'rechnung') return;
+    const pays = rowsOf('payments').filter((y) => y.invoice_id === invId);
+    const paid = pays.reduce((a, y) => a + Number(y.amount), 0);
+    const last = pays.map((y) => String(y.date)).sort().pop() ?? null;
+    const due = totals(inv as never).total + rowsOf('dunnings').filter((y) => y.invoice_id === invId).reduce((a, y) => a + Number(y.fee), 0);
+    if (paid > 0 && paid >= due - 0.05 && inv.status === 'versendet') { inv.status = 'bezahlt'; inv.paid_at = last; leadsFromInvoice(inv); }
+    else if (removal && paid < due - 0.05 && inv.status === 'bezahlt') { inv.status = 'versendet'; inv.paid_at = null; leadsFromInvoice(inv); }
+  }
   // wie contracts_guard, contract_link_guard und die eindeutigen Indizes in 0014_vertraege.sql
   const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   function contractGuard(t: Table, x: Row, old?: Row) {
@@ -735,11 +817,13 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'vehicle_receipts') x.profile_id = uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x);
+      planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
       if (t === 'invoices') leadsFromInvoice(x);
+      if (t === 'dunnings') dunSync(x.invoice_id);
+      if (t === 'payments') paySync(x.invoice_id, false);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -750,10 +834,11 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!);
+      planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
-      const before = x!.status;
+      const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       Object.assign(x!, next);
+      if (t === 'payments') { if (prevInv !== x!.invoice_id) paySync(prevInv, true); paySync(x!.invoice_id, Number(x!.amount) < prevAmt); }
       if (t === 'vehicle_receipts') receiptKm(x!);
       if (t === 'invoices') leadsFromInvoice(x!);
       if (t === 'jobs') leadsFromJob(x!, before);
@@ -764,6 +849,8 @@ export function demoData(ctx: Ctx): DataApi {
       if (!x || !allowed(t, 'd', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       removeRow(t, id);
+      if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
+      if (t === 'payments') paySync(x!.invoice_id, true);
       await ctx.done();
     },
     async rpc(fn, args) {

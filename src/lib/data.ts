@@ -6,7 +6,7 @@ export type Table =
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
-  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses';
+  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -85,7 +85,13 @@ export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: str
   /** nur Offerten: eigene Seiten und Abschnitte (null = wie bisher, eine Seite mit den Positionen) */
   layout?: OfferLayout | null;
   /** Rechnung zu einem Servicevertrag (0014_vertraege.sql): Beginn der verrechneten Periode bzw. Datum des Einsatzes */
-  contract_id?: string | null; contract_period?: string | null }
+  contract_id?: string | null; contract_period?: string | null;
+  /** Mahnstufe (0016_mahnwesen.sql): 0 keine, 1 Zahlungserinnerung, 2 1. Mahnung, 3 2. Mahnung; setzt nur die Datenbank */
+  dunning_level?: number; dunning_due?: string | null }
+/** Erinnerung oder Mahnung einer Rechnung (0016_mahnwesen.sql) */
+export interface Dunning extends Row { invoice_id: string; level: 1 | 2 | 3; date: string; due_date: string; fee: number; sent: 'pdf' | 'mail'; created_by: string | null }
+/** Zahlung aus der camt-Datei der Bank oder von Hand (0016_mahnwesen.sql), auch Teilzahlungen */
+export interface Payment extends Row { invoice_id: string | null; date: string; amount: number; currency: string; reference: string | null; debtor: string | null; message: string | null; source: 'camt' | 'hand'; bank_key: string | null; created_by: string | null }
 // Personalplanung (supabase/migrations/0003_personalplanung.sql)
 export interface ShiftBreak { start: string; minutes: number }
 export interface ShiftGroup extends Row { name: string; color: string; leader_id: string | null }
@@ -97,6 +103,8 @@ export interface PlannerPrefs extends Row { profile_id: string; people_order: st
 export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode;
   /** Kosten pro Arbeitsstunde fürs Cockpit (0015_cockpit.sql), leer = aus Löhnen und Stunden berechnet */
   hour_cost?: number | null;
+  /** Mahnwesen (0016_mahnwesen.sql): Tage nach Fälligkeit bis zur Erinnerung, neue Frist, Gebühr pro Stufe */
+  dun_days?: number; dun_terms?: number; dun_fee1?: number; dun_fee2?: number; dun_fee3?: number;
   /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
   mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean }
 

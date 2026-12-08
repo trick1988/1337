@@ -14,13 +14,17 @@ export function greeting(c: Pick<Customer, 'kind' | 'name' | 'contact'> | null):
   return who.trim() ? `Guten Tag ${who.trim()}` : 'Guten Tag';
 }
 
-/** Dateiname des Anhangs, z. B. «Rechnung-R-2026-0042.pdf» */
-export const mailFileName = (kind: MailKind, number: string) =>
-  `${kind === 'erinnerung' ? 'Zahlungserinnerung' : kind === 'offerte' ? 'Offerte' : 'Rechnung'}-${number}.pdf`;
+/** Dateiname des Anhangs, z. B. «Rechnung-R-2026-0042.pdf», «Zahlungserinnerung-…», «Mahnung-1-…» (1. Mahnung) */
+export const mailFileName = (kind: MailKind, number: string, level = 1) =>
+  `${kind === 'erinnerung' ? (level >= 2 ? `Mahnung-${level - 1}` : 'Zahlungserinnerung') : kind === 'offerte' ? 'Offerte' : 'Rechnung'}-${number}.pdf`;
+
+/** Erinnerung oder Mahnung im E-Mail-Text: Stufe, neue Frist, Mahngebühren bis zu dieser Stufe, bereits bezahlt */
+export interface MailDunning { level: 1 | 2 | 3; due: string; fees: number; paid: number }
 
 export function mailDefaults(o: {
   kind: MailKind; inv: Pick<Invoice, 'number' | 'title' | 'date' | 'due_date'>; total: number;
   customer: Pick<Customer, 'kind' | 'name' | 'contact'> | null; settings: CompanySettings | null; company: string; now?: Date;
+  dunning?: MailDunning | null;
 }): { subject: string; text: string } {
   const { kind, inv } = o;
   const sender = (o.settings?.mail_name || o.company).trim();
@@ -28,9 +32,26 @@ export function mailDefaults(o: {
   const title = inv.title?.trim() ? ` – ${inv.title.trim()}` : '';
   const hello = greeting(o.customer);
   if (kind === 'erinnerung') {
+    const d = o.dunning ?? { level: 1, due: remindDue(o.now), fees: 0, paid: 0 };
+    const open = Math.round((o.total + d.fees - d.paid) * 100) / 100;
+    const what = d.paid > 0 ? `Von unserer Rechnung ${inv.number} vom ${dateCH(inv.date)} über ${chf(o.total)} sind noch ${chf(open)} offen.` : `Unsere Rechnung ${inv.number} vom ${dateCH(inv.date)} über ${chf(o.total)} ist noch offen.`;
+    const fee = d.fees > 0 ? ` (inklusive ${chf(d.fees)} Mahngebühren)` : '';
+    const paidNote = 'Falls Sie bereits bezahlt haben, betrachten Sie diese E-Mail bitte als gegenstandslos.';
+    if (d.level === 1) {
+      return {
+        subject: `Zahlungserinnerung zu Rechnung ${inv.number}`,
+        text: `${hello}\n\n${what} Vielleicht ist sie untergegangen.\n\nBitte überweisen Sie den ${d.paid > 0 || d.fees > 0 ? `offenen Betrag von ${chf(open)}${fee}` : 'Betrag'} bis ${dateCH(d.due)}. Die Zahlungserinnerung mit dem QR-Zahlteil finden Sie im Anhang.\n\n${paidNote}\n\n${sign}`
+      };
+    }
+    if (d.level === 2) {
+      return {
+        subject: `1. Mahnung zu Rechnung ${inv.number}`,
+        text: `${hello}\n\nTrotz unserer Zahlungserinnerung ist die Rechnung ${inv.number} vom ${dateCH(inv.date)} über ${chf(o.total)} noch nicht bezahlt.\n\nBitte überweisen Sie den offenen Betrag von ${chf(open)}${fee} bis spätestens ${dateCH(d.due)}. Die Mahnung mit dem QR-Zahlteil finden Sie im Anhang.\n\n${paidNote}\n\n${sign}`
+      };
+    }
     return {
-      subject: `Zahlungserinnerung zu Rechnung ${inv.number}`,
-      text: `${hello}\n\nUnsere Rechnung ${inv.number} vom ${dateCH(inv.date)} über ${chf(o.total)} ist noch offen. Vielleicht ist sie untergegangen.\n\nBitte überweisen Sie den Betrag bis ${dateCH(remindDue(o.now))}. Die Zahlungserinnerung mit dem QR-Zahlteil finden Sie im Anhang.\n\nFalls Sie bereits bezahlt haben, betrachten Sie diese E-Mail bitte als gegenstandslos.\n\n${sign}`
+      subject: `2. Mahnung zu Rechnung ${inv.number}`,
+      text: `${hello}\n\nLeider haben wir trotz Erinnerung und Mahnung noch keine Zahlung für die Rechnung ${inv.number} vom ${dateCH(inv.date)} erhalten.\n\nWir bitten Sie letztmals, den offenen Betrag von ${chf(open)}${fee} bis ${dateCH(d.due)} zu überweisen. Erhalten wir bis dahin keine Zahlung, leiten wir ohne weitere Mitteilung die Betreibung ein. Die Mahnung mit dem QR-Zahlteil finden Sie im Anhang.\n\n${paidNote}\n\n${sign}`
     };
   }
   if (kind === 'offerte') {

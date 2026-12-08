@@ -5,7 +5,8 @@ import { ErrorBox, Modal, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { validMail, type CompanySettings, type Customer, type Invoice, type MailKind, type MailLog } from '../../lib/data';
 import { dateCH } from '../../lib/format';
-import { mailDefaults, mailFileName, splitRecipients } from './mail';
+import { DUN_LABEL } from './dunning';
+import { mailDefaults, mailFileName, splitRecipients, type MailDunning } from './mail';
 
 export const MAIL_ICON = 'M3 6h18v12H3zM3 6l9 7 9-7';
 const LABEL: Record<MailKind, string> = { rechnung: 'Rechnung', offerte: 'Offerte', erinnerung: 'Zahlungserinnerung' };
@@ -17,14 +18,18 @@ const when = (iso: string) => `${dateCH(iso)} ${new Date(iso).toLocaleTimeString
  * «smtp»: Trick2 sendet direkt über das Postfach der Firma (Absender aus den Einstellungen).
  * «programm»: Trick2 öffnet das eigene Mail-Programm (bzw. «Teilen» auf dem Handy), das PDF wird heruntergeladen.
  */
-export function MailDialog({ kind, inv, total, customer, suggest, settings, company, log, isAdmin, makePdf, onClose, onSent }: {
+export function MailDialog({ kind, inv, total, customer, suggest, settings, company, log, isAdmin, makePdf, onClose, onSent, dunning }: {
   kind: MailKind; inv: Invoice; total: number; customer: Customer | null; suggest: string[]; settings: CompanySettings | null; company: string;
-  log: MailLog[]; isAdmin: boolean; makePdf: () => Promise<Blob>; onClose: () => void; onSent: (markSent: boolean) => void;
+  log: MailLog[]; isAdmin: boolean; makePdf: () => Promise<Blob>; onClose: () => void;
+  /** Gesendet (oder dem eigenen Mail-Programm übergeben); markSent: Entwurf als versendet markieren */
+  onSent: (markSent: boolean) => void;
+  /** Erinnerung oder Mahnung: Stufe, Frist, Gebühren und Teilzahlungen für Betreff, Text und Dateinamen */
+  dunning?: MailDunning | null;
 }) {
   const smtp = settings?.mail_mode === 'smtp';
   const from = (settings?.mail_from || settings?.email || '').trim();
   const fromName = (settings?.mail_name || company).trim();
-  const first = useMemo(() => mailDefaults({ kind, inv, total, customer, settings, company }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const first = useMemo(() => mailDefaults({ kind, inv, total, customer, settings, company, dunning }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [to, setTo] = useState(customer?.email?.trim() ?? '');
   const [subject, setSubject] = useState(first.subject);
   const [text, setText] = useState(first.text);
@@ -32,8 +37,8 @@ export function MailDialog({ kind, inv, total, customer, suggest, settings, comp
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
-  const fileName = mailFileName(kind, inv.number);
-  const label = LABEL[kind];
+  const fileName = mailFileName(kind, inv.number, dunning?.level ?? 1);
+  const label = kind === 'erinnerung' && dunning ? DUN_LABEL[dunning.level] : LABEL[kind];
   // «Als versendet markieren» nur bei Entwürfen (eine Erinnerung ändert den Status nicht)
   const canMark = kind !== 'erinnerung' && inv.status === 'entwurf';
 
@@ -83,13 +88,13 @@ export function MailDialog({ kind, inv, total, customer, suggest, settings, comp
     m.href = `mailto:${list.join(',')}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(text)}`;
     m.click();
     toast(`Das PDF «${fileName}» wurde heruntergeladen. Bitte in der E-Mail anhängen.`);
-    if (canMark) setAsked(true); else onClose();
+    if (canMark) setAsked(true); else onSent(false);
   }
   const file = pdf ? new File([pdf.blob], fileName, { type: 'application/pdf' }) : null;
   const canShare = !!file && typeof navigator !== 'undefined' && !!navigator.canShare && navigator.canShare({ files: [file] });
   async function share() {
     if (!file) return;
-    try { await navigator.share({ files: [file], title: subject.trim(), text }); if (canMark) setAsked(true); else onClose(); }
+    try { await navigator.share({ files: [file], title: subject.trim(), text }); if (canMark) setAsked(true); else onSent(false); }
     catch (e) { if ((e as Error).name !== 'AbortError') toast('Teilen ist hier nicht möglich. Bitte «Mail-Programm öffnen» wählen.', true); }
   }
 

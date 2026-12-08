@@ -3,9 +3,10 @@
 // Jede Person sieht nur, was zu ihren freigegebenen Modulen gehört.
 import { useEffect, useState } from 'react';
 import { backend } from './backend';
-import { DOC_KINDS, type Contract, type Customer, type Doc, type Invoice, type Machine, type Vehicle } from './data';
+import { DOC_KINDS, type CompanySettings, type Contract, type Customer, type Doc, type Invoice, type Machine, type Vehicle } from './data';
 import { dateCH, daysUntil, localISO } from './format';
 import { addDays, deadlineSoon, dueBills, dueVisits, term } from '../modules/vertraege/contract';
+import { dunSettings, nextStep } from '../modules/buchhaltung/dunning';
 import { canUse } from './modules';
 import type { Me } from './types';
 
@@ -18,11 +19,12 @@ const safe = <T,>(p: Promise<T[]>) => p.catch(() => [] as T[]);
 export async function loadReminders(me: Me): Promise<Reminder[]> {
   const out: Reminder[] = [];
   const add = (key: string, text: string, iso: string, to: string) => { const l = lvl(iso); if (l) out.push({ key, text, when: when(iso), to, level: l }); };
-  const [veh, mach, docs, invs] = await Promise.all([
+  const [veh, mach, docs, invs, cs] = await Promise.all([
     canUse(me, 'fahrzeuge') ? safe(backend.list<Vehicle>('vehicles')) : [],
     canUse(me, 'maschinen') ? safe(backend.list<Machine>('machines')) : [],
     canUse(me, 'mitarbeiterbereich') ? safe(backend.list<Doc>('documents', { eq: { profile_id: me.profile.id } })) : [],
-    canUse(me, 'buchhaltung') ? safe(backend.list<Invoice>('invoices', { eq: { status: 'versendet' } })) : []
+    canUse(me, 'buchhaltung') ? safe(backend.list<Invoice>('invoices', { eq: { status: 'versendet' } })) : [],
+    canUse(me, 'buchhaltung') ? safe(backend.list<CompanySettings>('company_settings')) : []
   ]);
   // Fahrzeuge: alle, die man bearbeiten darf; sonst nur das eigene
   const vEdit = canUse(me, 'fahrzeuge', true);
@@ -56,7 +58,12 @@ export async function loadReminders(me: Me): Promise<Reminder[]> {
       if (b.length) out.push({ key: 'vtb', text: b.length === 1 ? '1 Abo-Rechnung erstellen' : `${b.length} Abo-Rechnungen erstellen`, when: 'fällig', to: '/m/vertraege?ansicht=rechnungen', level: 2 });
     }
   }
-  if (overdue.length) out.push({ key: 'inv', text: overdue.length === 1 ? `Rechnung ${overdue[0].number} überfällig` : `${overdue.length} Rechnungen überfällig`, when: overdue.length === 1 ? `fällig seit ${dateCH(overdue[0].due_date)}` : 'Zahlungseingang prüfen', to: '/m/buchhaltung', level: 3 });
+  // Mahnwesen (0016_mahnwesen.sql): sind Erinnerungen oder Mahnungen fällig, führt der Eintrag direkt zum Mahnlauf
+  const dset = dunSettings(cs[0]), today = localISO(new Date());
+  const toDun = overdue.filter((i) => nextStep(i, today, dset)).length;
+  if (overdue.length) out.push({ key: 'inv', text: overdue.length === 1 ? `Rechnung ${overdue[0].number} überfällig` : `${overdue.length} Rechnungen überfällig`,
+    when: (overdue.length === 1 ? `fällig seit ${dateCH(overdue[0].due_date)}` : 'Zahlungseingang prüfen') + (toDun ? ` · ${toDun === 1 && overdue.length === 1 ? 'jetzt mahnen' : `${toDun} jetzt mahnen`}` : ''),
+    to: toDun ? '/m/buchhaltung/mahnwesen' : '/m/buchhaltung', level: 3 });
   return out.sort((a, b) => b.level - a.level);
 }
 

@@ -5,6 +5,7 @@ import { dateCH, localISO } from '../../lib/format';
 import type { Logo } from '../../lib/logo';
 import { ADDRESS_Y, letterhead } from '../../lib/pdfHead';
 import { type Addr, customerAddr, formatIban, formatRef, lineAmount, qrBill, qrPayload, splitAddress, totals, validIban } from './invoice';
+import { DUN_LABEL, dunText } from './dunning';
 import { colsOf, isPlain, normLayout, orderedLines, textSections } from './offerLayout';
 
 /** Bild für das PDF (JPEG als Data-URL) */
@@ -14,20 +15,47 @@ export interface PdfInput {
   inv: Invoice; customer: Customer | null; site?: Site | null;
   company: { name: string; address: string | null }; settings: CompanySettings | null;
   reminder?: boolean;
+  /** Zahlungserinnerung oder Mahnung: Stufe, Datum, neue Frist, alle Mahngebühren bis zu dieser Stufe, bereits bezahlt */
+  dunning?: PdfDunning | null;
   logo?: Logo | null;
   /** Bilder der gestalteten Offerte laden (höchstens maxPx Pixel); null = fehlt */
   images?: (path: string, maxPx: number) => Promise<PdfImage | null>;
 }
+
+export interface PdfDunning { level: 1 | 2 | 3; date: string; due: string; fees: number; paid: number }
 
 const money = (n: number) => { const [i, f] = Math.abs(n).toFixed(2).split('.'); return `${n < 0 ? '-' : ''}${i.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}.${f}`; };
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('de-CH', { maximumFractionDigits: 2 }));
 const NAVY: [number, number, number] = [18, 41, 74], MUTED: [number, number, number] = [90, 105, 125];
 const L = 20, R = 190;
 
+/** Erinnerung (auch die frühere «Zahlungserinnerung» ohne Angaben: Stufe 1, heute, Frist 10 Tage) oder Mahnung */
+function dunOf(o: PdfInput): PdfDunning | null {
+  if (o.dunning) return o.dunning;
+  if (!o.reminder) return null;
+  const now = new Date();
+  return { level: 1, date: localISO(now), due: localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10)), fees: 0, paid: 0 };
+}
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
 export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  await render(doc, o);
+  return doc.output('blob');
+}
+
+/** Mahnlauf: alle Erinnerungen und Mahnungen in einem PDF, jede beginnt auf einer neuen Seite */
+export async function buildDunningPdfs(list: PdfInput[]): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  for (let k = 0; k < list.length; k++) { if (k) doc.addPage(); await render(doc, list[k]); }
+  return doc.output('blob');
+}
+
+async function render(doc: JsPDF, o: PdfInput): Promise<void> {
   const { inv, customer, settings: st } = o;
+  const dn = dunOf(o);
   const isInv = inv.kind === 'rechnung';
   const t = totals(inv);
   const ca = splitAddress(o.company.address);
@@ -44,16 +72,15 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   }
 
   // Titel und Angaben
-  const title = o.reminder ? 'Zahlungserinnerung' : isInv ? 'Rechnung' : 'Offerte';
+  const title = dn ? DUN_LABEL[dn.level] : isInv ? 'Rechnung' : 'Offerte';
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(...NAVY); doc.text(title, L, 88);
   doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTED);
-  // Erinnerung: neues Datum und eine neue Frist von 10 Tagen ab heute
-  const now = new Date();
-  const remindDue = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10));
+  // Erinnerung und Mahnung: eigenes Datum und eine neue Zahlungsfrist
+  const open = dn ? r2(t.total + dn.fees - dn.paid) : t.total;
   const meta: [string, string][] = [
     [isInv ? 'Rechnungsnummer' : 'Offertnummer', inv.number],
-    ...(o.reminder
-      ? [['Rechnung vom', dateCH(inv.date)], ['Erinnerung vom', dateCH(localISO(now))], ['Zahlbar bis', dateCH(remindDue)]] as [string, string][]
+    ...(dn
+      ? [['Rechnung vom', dateCH(inv.date)], [`${dn.level === 1 ? 'Erinnerung' : 'Mahnung'} vom`, dateCH(dn.date)], ['Zahlbar bis', dateCH(dn.due)]] as [string, string][]
       : [['Datum', dateCH(inv.date)] as [string, string], ...(inv.due_date ? [[isInv ? 'Zahlbar bis' : 'Gültig bis', dateCH(inv.due_date)] as [string, string]] : [])]),
     ...(o.site ? [['Einsatzort', [o.site.name !== o.site.street ? o.site.name : null, [o.site.street, o.site.city].filter(Boolean).join(', ')].filter(Boolean).join(', ')] as [string, string]] : []),
     ...(st?.vat_no ? [['MWST-Nr.', st.vat_no] as [string, string]] : [])
@@ -61,19 +88,19 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
   let y = 96;
   for (const [k, v] of meta) { doc.setTextColor(...MUTED); doc.text(k, L, y); doc.setTextColor(...NAVY); doc.text(doc.splitTextToSize(v, 120)[0], L + 38, y); y += 5; }
   if (inv.title) { y += 3; doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(doc.splitTextToSize(inv.title, R - L), L, y); y += 6; doc.setFont('helvetica', 'normal'); }
-  if (o.reminder) {
+  if (dn) {
     y += 2; doc.setFontSize(10); doc.setTextColor(...NAVY);
-    const msg = `Unsere Rechnung vom ${dateCH(inv.date)} war am ${dateCH(inv.due_date)} fällig. Vielleicht ist sie untergegangen. Bitte überweisen Sie den offenen Betrag bis ${dateCH(remindDue)}. Falls Sie bereits bezahlt haben, betrachten Sie dieses Schreiben als gegenstandslos.`;
+    const msg = dunText(dn.level, { number: inv.number, date: inv.date, due: inv.due_date ?? inv.date, newDue: dn.due, open, fees: dn.fees, chf: (n) => `CHF ${money(n)}`, ch: (d) => dateCH(d) });
     const ls = doc.splitTextToSize(msg, R - L); doc.text(ls, L, y); y += ls.length * 4.8 + 2;
   }
 
   // Gestaltete Offerte: eigene Seiten mit Abschnitten (Text, Bilder, Preise) und dem Block «Positionen und Total»
-  if (!isInv && !o.reminder && !isPlain(inv.layout)) {
+  if (!isInv && !dn && !isPlain(inv.layout)) {
     await offerPages(doc, y, o, normLayout(inv.layout));
-    return doc.output('blob');
+    return;
   }
 
-  const end = positions(doc, y, o, inv.lines);
+  const end = positions(doc, y, o, inv.lines, dn);
   y = end.y;
   const bottom = end.bottom;
 
@@ -82,13 +109,12 @@ export async function buildInvoicePdf(o: PdfInput): Promise<Blob> {
     // Zahlteil beginnt bei 192 mm: endet der Text darüber mit etwas Abstand, bleibt alles auf einer Seite
     if (bottom > 186) doc.addPage();
     const creditor: Addr = { name: o.company.name, street: ca.street, building: ca.building, zip: ca.zip, city: ca.city, country: 'CH' };
-    const bill = qrBill({ iban: st!.iban!, creditor, amount: t.total, debtor: customer ? customerAddr(customer) : null, number: inv.number, message: `${o.reminder ? 'Zahlungserinnerung' : 'Rechnung'} ${inv.number}` });
+    const bill = qrBill({ iban: st!.iban!, creditor, amount: open > 0 ? open : null, debtor: customer ? customerAddr(customer) : null, number: inv.number, message: `${dn ? DUN_LABEL[dn.level] : 'Rechnung'} ${inv.number}` });
     await paymentPart(doc, bill);
   } else if (isInv) {
     if (y > 280) { doc.addPage(); y = 24; }
     doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text('Für den QR-Zahlteil die IBAN unter «Einstellungen» hinterlegen.', L, Math.max(y + 4, 287));
   }
-  return doc.output('blob');
 }
 
 /** Tabelle mit Kopfzeile (Beschreibung, Menge, Einheit, Preis, Betrag); bricht bei Bedarf auf die nächste Seite um */
@@ -118,7 +144,7 @@ function table(doc: JsPDF, y0: number, lines: InvoiceLine[]): number {
 }
 
 /** Positionen, Total und der Text darunter (Zahlungsfrist bzw. Gültigkeit, Bemerkung, Text aus den Einstellungen) */
-function positions(doc: JsPDF, y0: number, o: PdfInput, lines: InvoiceLine[]): { y: number; bottom: number } {
+function positions(doc: JsPDF, y0: number, o: PdfInput, lines: InvoiceLine[], dn: PdfDunning | null = null): { y: number; bottom: number } {
   const { inv, settings: st } = o;
   const isInv = inv.kind === 'rechnung';
   const t = totals(inv);
@@ -136,12 +162,20 @@ function positions(doc: JsPDF, y0: number, o: PdfInput, lines: InvoiceLine[]): {
   if (t.rounding) row('Rundung', money(t.rounding));
   doc.setDrawColor(...NAVY); doc.setLineWidth(0.5); doc.line(130, y - 3.4, R, y - 3.4); y += 1;
   doc.setFontSize(11); row('Total CHF', money(t.total), true);
+  // Mahnung: bereits bezahlt und Mahngebühren, darunter der offene Betrag (wie im QR-Zahlteil)
+  if (dn && (dn.paid > 0 || dn.fees > 0)) {
+    doc.setFontSize(9.5);
+    if (dn.paid > 0) row('Bereits bezahlt', '-' + money(dn.paid));
+    if (dn.fees > 0) row('Mahngebühren', money(dn.fees));
+    doc.setDrawColor(...NAVY); doc.setLineWidth(0.5); doc.line(130, y - 3.4, R, y - 3.4); y += 1;
+    doc.setFontSize(11); row('Offen CHF', money(r2(t.total + dn.fees - dn.paid)), true);
+  }
   let bottom = y - 5.2; // Grundlinie der letzten gedruckten Zeile
 
   // Text
   y += 4; doc.setFontSize(9.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(...NAVY);
   // Die Erinnerung nennt die neue Frist schon im Brieftext
-  const foot = o.reminder ? [] : [
+  const foot = dn ? [] : [
     isInv ? (inv.due_date ? `Zahlbar bis ${dateCH(inv.due_date)} netto.` : `Zahlbar innert ${st?.payment_days ?? 30} Tagen netto.`) : inv.due_date ? `Diese Offerte ist gültig bis ${dateCH(inv.due_date)}.` : null,
     inv.notes, st?.invoice_text
   ].filter(Boolean) as string[];
