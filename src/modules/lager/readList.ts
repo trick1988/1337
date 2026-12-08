@@ -1,9 +1,10 @@
 // Bestellliste aus einer Datei lesen: Foto (Texterkennung im Browser), PDF (Text, sonst Texterkennung), Excel, CSV oder Text.
 // Die Texterkennung (Tesseract, gratis, ohne fremden Server) wird erst beim ersten Foto geladen und danach vom Browser gespeichert.
-import { parseCsv, parseTable, parseText, readXlsx, type ImportRow } from './importer';
+import { parseCsv, parseDoc, parseTable, parseText, readXlsx, type ImportRow } from './importer';
 
 export type Progress = (label: string, pct: number | null) => void;
-export interface ReadResult { rows: ImportRow[]; text: string; how: 'foto' | 'pdf' | 'tabelle' | 'text' }
+/** skipped: Zeilen mit Text, die nicht als Position gelten (Kopf, Adressen, Zusatzzeilen, Hinweise); lassen sich von Hand übernehmen */
+export interface ReadResult { rows: ImportRow[]; text: string; how: 'foto' | 'pdf' | 'tabelle' | 'text'; skipped?: string[] }
 
 const MAX_PAGES = 5;
 const ext = (f: File) => (f.name.match(/\.(\w+)$/)?.[1] ?? '').toLowerCase();
@@ -32,7 +33,8 @@ export async function readOrderFile(file: File, progress: Progress): Promise<Rea
   if (e === 'pdf' || type === 'application/pdf') return readPdf(file, progress);
   if (type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp'].includes(e)) {
     const text = await ocr([await imageCanvas(file)], progress);
-    return { rows: parseText(text, true), text, how: 'foto' };
+    const d = parseDoc(text);
+    return { rows: d.rows, skipped: d.skipped, text, how: 'foto' };
   }
   throw new Error('Bitte ein Foto, ein PDF, eine Excel-Datei (.xlsx) oder eine CSV-Datei wählen.');
 }
@@ -60,7 +62,7 @@ async function readPdf(file: File, progress: Progress): Promise<ReadResult> {
     rows.sort((a, b) => b.y - a.y).forEach((r) => lines.push(r.parts.sort((a, b) => a.x - b.x).map((p) => p.s).join(' ')));
   }
   const text = lines.join('\n');
-  if (text.replace(/\s/g, '').length > 30) return { rows: parseText(text, true), text, how: 'pdf' };
+  if (text.replace(/\s/g, '').length > 30) { const d = parseDoc(text); return { rows: d.rows, skipped: d.skipped, text, how: 'pdf' }; }
   // Eingescanntes PDF ohne Text: Seiten als Bild lesen
   const canvases: HTMLCanvasElement[] = [];
   for (let n = 1; n <= pages; n++) {
@@ -75,7 +77,8 @@ async function readPdf(file: File, progress: Progress): Promise<ReadResult> {
     canvases.push(c);
   }
   const t2 = await ocr(canvases, progress);
-  return { rows: parseText(t2, true), text: t2, how: 'foto' };
+  const d2 = parseDoc(t2);
+  return { rows: d2.rows, skipped: d2.skipped, text: t2, how: 'foto' };
 }
 
 // ---------- Foto ----------

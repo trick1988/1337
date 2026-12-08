@@ -168,8 +168,29 @@ async function upload(p, button, file) {
   ok(Number(item(d5, 'Köderbox klein').qty) === Number(item(before, 'Köderbox klein').qty) + 30, 'Foto eingebucht: Köderbox klein +30');
   ok(d5.data.stock_items.some((i) => /^Klebefalle Schaben/.test(i.name) && Number(i.qty) === 20 && Number(i.price) === 3.2), 'Klebefalle Schaben neu angelegt (20 Stk., 3.20)');
 
-  // 6) Nichts erkannt: verständliche Meldung
+  // 5b) Echter Lieferschein, schräg fotografiert: Kopf, Adressen, EAN, Charge, Verpackung und Hinweise werden nicht zu Artikeln
   await p.getByRole('button', { name: 'Weitere Liste einlesen' }).click();
+  await upload(p, 'Foto aufnehmen', path.join(__dirname, 'fixtures', 'lieferschein-schraeg.jpg'));
+  await p.waitForSelector('section[aria-label="Erkannte Positionen"]', { timeout: 180000 }).catch(() => undefined);
+  const lr = [];
+  for (let i = 0; i < await rowsUi(p).count(); i++) lr.push({ ...(await stateOf(p, i)), raw: await rowOf(p, i).locator('.imp-raw').innerText() });
+  console.log('     Lieferschein:', lr.map((x) => `${x.qty} × ${x.target.slice(0, 24)} (${x.pill}) [${x.raw.replace(/^[\s\S]*?Erkannt:/, '')}]`).join(' | '));
+  ok(lr.length === 6, `Lieferschein: genau 6 Positionen, keine Kopf- oder Zusatzzeilen (${lr.length})`);
+  ok(!lr.some((x) => /Bestellung|EAN|Zulassung|Charge|Stück»|Rückstand|Bitte|Gewerbestrasse|Cham|Gewicht|Unterschrift|IBAN/.test(x.raw.replace(/^[\s\S]*?Erkannt:/, ''))), 'Keine Adresse, EAN, Charge, Verpackungsangabe oder Hinweis als Artikel');
+  const lrHas = (name, qty) => lr.some((x) => x.target.startsWith(name) && x.qty === qty);
+  ok(lrHas('Köderbox klein', '30') && lrHas('Schabengel 30 g', '10') && lrHas('Wespenschaum 500 ml', '12') && lrHas('Insektenspray Universal 400 ml', '6'), 'Lieferschein: Köderbox 30, Schabengel 10, Wespenschaum 12, Insektenspray 6 zugeordnet');
+  const sk = p.locator('details.imp-skip');
+  ok(await seen(sk) && /\d+ Zeilen übergangen/.test(await sk.locator('summary').innerText()), 'Übergangene Zeilen zusammengefasst');
+  await sk.locator('summary').click();
+  ok(await seen(sk.locator('li', { hasText: 'EAN 7612345000123' })) && await seen(sk.locator('li', { hasText: 'Rückstand' })), 'Übergangene Zeilen einsehbar (EAN, Rückstand)');
+  const nSkip = await sk.locator('li').count();
+  await sk.locator('li', { hasText: 'Rückstand' }).getByRole('button', { name: /als Position übernehmen$/ }).click();
+  ok(await rowsUi(p).count() === 7 && await sk.locator('li').count() === nSkip - 1, 'Übergangene Zeile mit einem Klick als Position übernommen');
+  ok((await stateOf(p, 6)).pill !== 'Gefunden', 'Von Hand übernommene Zeile ist zum Prüfen markiert');
+  await p.screenshot({ path: S + 'import-2b-lieferschein.png', fullPage: true });
+  await p.getByRole('button', { name: 'Andere Liste' }).click();
+
+  // 6) Nichts erkannt: verständliche Meldung
   await p.getByRole('button', { name: 'Text einfügen' }).click();
   await p.fill('#imp-t', 'Total CHF 120.00');
   await p.getByRole('button', { name: 'Artikel erkennen' }).click();

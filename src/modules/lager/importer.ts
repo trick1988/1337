@@ -33,6 +33,10 @@ export const unitOf = (s: string | undefined | null) => (s ? UNITS.find(([r]) =>
 
 // Zeilen, die keine Position sind: Kopf, Summen, Adressen, Zahlungsangaben
 const SKIP = /\b(total|summe|zwischensumme|subtotal|gesamt|mwst|mehrwertsteuer|ust|rabatt|skonto|versandkosten|porto|fracht|lieferkosten|rechnung|lieferschein|bestellung\s*(nr|nummer)|auftragsbest[aä]tigung|datum|seite|iban|telefon|tel|fax|e-?mail|kunden-?nr|kundennummer|zahlbar|uid|bank|konto|referenz|bezeichnung|artikelnummer|beschreibung|einzelpreis)\b|@|www\.|https?:|\bch\d{2}\s?\d{4}/i;
+// Zusatzzeilen unter einer Position und Angaben im Kopf eines Lieferscheins (EAN, Charge, Zulassung, Rückstand, Versand …)
+const DETAIL = /\b(ean|gtin|charge|charg|lot|los-?nr|zulassung|zulassungs-?nr|haltbar|mhd|verfall|verfalldatum|seriennummer|serien-?nr|r[uü]ckstand|rueckstand|nachlieferung|folgt|folgen|lieferdatum|liefertermin|versandart|sachbearbeiter(in)?|gewicht|bruttogewicht|nettogewicht|ihre|unsere|lieferadresse|rechnungsadresse|empf[aä]nger|absender|unterschrift|erhalten|beanstandung(en)?|agb|herr|frau|bitte|besten|vielen|danke|freundlichen?|gr[uü]ssen?|gruessen?|postfach|kommission|objekt|bemerkung(en)?)\b/i;
+// «VE à 10 Stück», «Box à 100 Stück», «Inhalt 12 Stk»: Verpackungsangabe, keine eigene Position
+const PACK_INFO = /^(\S+\s+)?((à|a|ä|zu|je)\s+|inhalt:?\s+)\d+([.,]\d+)?\s*(stk\.?|st[uü]ck|stueck|st\.?|ml|l|g|kg|m|x|tabletten|beutel)?\.?$/i;
 const ADDRESS = /^((ch-)?\d{4}\s+[A-ZÄÖÜ][\wäöüéè.-]*(\s[A-ZÄÖÜ][\wäöüéè.-]*)?|.*(strasse|str\.|weg|gasse|platz|allee|rain|ring)\s+\d+[a-z]?)$/i;
 // Absenderzeile «Firma, Strasse 4, 8400 Ort» oder «Postfach 12»
 const ADDRESS_IN = /((strasse|str\.|weg|gasse|platz|allee)\s+\d+[a-z]?\b.*\b\d{4}\s+[A-ZÄÖÜ])|\bpostfach\b/i;
@@ -46,13 +50,23 @@ type Qty = { qty: number; unit: string | null; n: number; bare: boolean };
 export function parseLine(line: string, strict = false): ImportRow | null {
   const s = line.replace(/[|¦_]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s || !/[a-zäöüéè]{2,}/i.test(s) || SKIP.test(s) || ADDRESS.test(s) || ADDRESS_IN.test(s)) return null;
-  if (strict && !/\d/.test(s)) return null;
+  if (strict && (!/\d/.test(s) || DETAIL.test(s) || PACK_INFO.test(s) || DATE.test(s))) return null;
   const each = /(^|\s)(à|je|@|pro)\s/i.test(s); // «à CHF 24.00»: der eine Betrag ist der Einzelpreis
   const t = s.split(' ').filter((x) => !/^(chf|fr\.?|sfr\.?|à|je|@)$/i.test(x));
   // Beträge am Schluss (Preis, Betrag), Prozente (Rabatt, MWST)
   const money: number[] = [];
-  while (t.length > 1 && (MONEY.test(t[t.length - 1]) || /^\d+([.,]\d+)?%$/.test(t[t.length - 1]))) { const x = t.pop()!; if (!x.endsWith('%')) money.unshift(toNum(x)); }
+  let disc: number | null = null;
+  while (t.length > 1) {
+    const x = t[t.length - 1];
+    if (MONEY.test(x)) money.unshift(toNum(t.pop()!));
+    else if (/^\d+([.,]\d+)?%$/.test(x)) { t.pop(); if (money.length) disc = toNum(x.slice(0, -1)); }
+    // Rabatt ohne %-Zeichen zwischen Preis und Betrag («38.00 10 171.00»)
+    else if (money.length === 1 && disc == null && /^\d{1,2}$/.test(x) && t.length > 2 && MONEY.test(t[t.length - 2])) disc = toNum(t.pop()!);
+    else break;
+  }
   if (t.length > 1 && /^pos\.?$/i.test(t[0])) t.shift();
+  // Lesefehler der Texterkennung vor der Positionsnummer oder Artikelnummer («X 10234 …», «| 2 SG-30 …»)
+  if (t.length > 2 && /^[xXlIi|[\]:;.,'"`´~-]$/.test(t[0]) && (/^\d/.test(t[1]) || SKU.test(t[1]))) t.shift();
   if (t.length > 2 && /^\d{1,3}[.)]$/.test(t[0]) && /\d/.test(t[1])) t.shift(); // Positionsnummer «1.», «2)»
   let sku: string | null = null;
   if (t.length > 1 && /^(art\.?-?nr\.?|artikel-?nr\.?|art\.?|nr\.?):?$/i.test(t[0])) { t.shift(); if (t.length > 1) sku = t.shift()!; }
@@ -79,7 +93,8 @@ export function parseLine(line: string, strict = false): ImportRow | null {
   else if (L - from > 1 && /^\d{1,5}([.,]\d{1,3})?$/.test(last) && !SIZE.test(prev) && !/[.,]$/.test(prev)) trail = { qty: toNum(last), unit: null, n: 1, bare: true };
   // Welche Zahl ist die Menge? Menge × Preis = Betrag entscheidet, sonst die mit Einheit, sonst vorne
   const price = money.length >= 2 ? money[money.length - 2] : null, total = money.length >= 2 ? money[money.length - 1] : null;
-  const fits = (q: Qty | null) => !!q && price != null && total != null && Math.abs(q.qty * price - total) <= Math.max(0.051, total * 0.005);
+  const net = (q: Qty) => q.qty * (price ?? 0) * (1 - (disc ?? 0) / 100);
+  const fits = (q: Qty | null) => !!q && price != null && total != null && Math.abs(net(q) - total) <= Math.max(0.051, total * 0.005);
   let use: 'lead' | 'trail' | null = lead ? 'lead' : trail ? 'trail' : null;
   if (lead && trail) {
     if (fits(trail) && !fits(lead)) use = 'trail';
@@ -97,15 +112,59 @@ export function parseLine(line: string, strict = false): ImportRow | null {
   // «400 mi» aus der Texterkennung ist «400 ml»
   const name = t.join(' ').replace(/^[-–:;,.*•]+\s*/, '').replace(/\s*[-–:;,*•]+$/, '').replace(/(\d)\s?mi\b/g, '$1 ml').trim();
   if (name.replace(/[^a-zäöüéè]/gi, '').length < 2) return null;
+  // Foto und PDF: ohne Menge und ohne Preis ist es keine Position (Hinweis, Kopf- oder Zusatzzeile)
+  if (strict && !q && !money.length) return null;
   const qty = q?.qty ?? 1;
   if (!(qty > 0) || qty > 100000) return null;
-  const unitPrice = price != null ? price : money.length === 1 ? (each || qty === 1 ? money[0] : Math.round((money[0] / qty) * 100) / 100) : null;
+  // Mit Rabatt gilt der Nettopreis pro Stück (Betrag ÷ Menge) als Einstandspreis
+  const unitPrice = price != null && total != null && disc && qty > 0 ? Math.round((total / qty) * 100) / 100 : price != null ? price : money.length === 1 ? (each || qty === 1 ? money[0] : Math.round((money[0] / qty) * 100) / 100) : null;
   return { raw: s, qty, unit: q?.unit ?? null, sku, name, price: unitPrice != null && unitPrice > 0 && unitPrice < 1e6 ? unitPrice : null };
 }
 
 /** Text (aus Foto, PDF oder eingefügt) in Positionen zerlegen */
 export function parseText(text: string, strict = false): ImportRow[] {
   return text.split(/\r?\n/).map((l) => parseLine(l, strict)).filter((r): r is ImportRow => !!r);
+}
+
+// ---------- Lieferschein oder Rechnung als Ganzes (Foto, PDF) ----------
+const DATE = /^\D{0,30}\b\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\b\D{0,20}$/; // Zeile, die nur aus einem Datum mit Beschriftung besteht
+const HEAD_WORD = /^(pos|position|art|art-?nr|artikel-?nr|artikelnummer|artikel|nr|bezeichnung|artikelbezeichnung|beschreibung|produkt|leistung|menge|anzahl|anz|me|einheit|eh|vpe|geliefert|liefermenge|bestellt|preis|einzelpreis|ep|betrag|total|gesamt|chf|rabatt|mwst|code|ean)$/i;
+const HEAD_MAIN = /^(bezeichnung|artikelbezeichnung|beschreibung|produkt|artikel|leistung|menge|anzahl|liefermenge|geliefert)$/i;
+const words = (l: string) => l.replace(/[|¦_]+/g, ' ').split(/\s+/).map((w) => w.replace(/^[^\wäöüÄÖÜ]+|[^\wäöüÄÖÜ]+$/g, '').replace(/\./g, '')).filter(Boolean);
+/** Kopfzeile der Artikeltabelle: mindestens zwei Spaltennamen, darunter Bezeichnung oder Menge, kaum anderes */
+function isHead(l: string) {
+  const w = words(l);
+  if (!w.length || w.length > 9) return false;
+  const h = w.filter((x) => HEAD_WORD.test(x));
+  return h.length >= 2 && h.length >= w.length * 0.6 && w.some((x) => HEAD_MAIN.test(x));
+}
+const TABLE_END = /^(zwischensumme|summe|total|warenwert|nettobetrag|netto|bruttobetrag|versandkosten|versand|porto|fracht|mwst|mehrwertsteuer|rundung|gesamttotal|gesamtbetrag|endbetrag|übertrag|uebertrag|ware\s|erhalten|unterschrift|bemerkung|bitte|besten dank|vielen dank|freundliche|wir danken|zahlbar|zahlungsbedingungen|lieferbedingungen|es gelten|seite \d)|\b(unterschrift|iban|mwst-?nr|uid|agb)\b/i;
+
+export interface DocResult { rows: ImportRow[]; skipped: string[]; table: boolean }
+/**
+ * Lieferschein, Rechnung oder Bestellung aus Foto oder PDF: nur die Zeilen der Artikeltabelle (unter der Kopfzeile bis zur Summe,
+ * auch über mehrere Seiten). Ohne erkennbare Kopfzeile alle Zeilen mit Menge oder Preis. Übergangene Zeilen mit Text kommen in «skipped».
+ */
+export function parseDoc(text: string): DocResult {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => /[a-zäöüéè]{2,}/i.test(l));
+  const inTable: boolean[] = [], head = new Set<number>();
+  let on = false;
+  lines.forEach((l, i) => {
+    // Kopfzeile, auch auf zwei Zeilen verteilt (schräges Foto: «Menge ME» rutscht über «Pos. Artikel-Nr. Bezeichnung»)
+    const two = !head.has(i) && i + 1 < lines.length && words(l).length <= 3 && words(l).every((x) => HEAD_WORD.test(x)) && isHead(l + ' ' + lines[i + 1]);
+    if (head.has(i) || isHead(l) || two) { head.add(i); if (two) head.add(i + 1); on = true; inTable.push(false); return; }
+    if (on && TABLE_END.test(l)) on = false;
+    inTable.push(on);
+  });
+  const rows: ImportRow[] = [], skipped: string[] = [];
+  lines.forEach((l, i) => {
+    if (head.has(i)) return;
+    const r = !head.size || inTable[i] ? parseLine(l, true) : null;
+    if (r) rows.push(r); else skipped.push(l);
+  });
+  // Kopfzeile gefunden, aber darunter nichts lesbar (z. B. Spalten falsch erkannt): alle Zeilen prüfen
+  if (head.size && !rows.length) { const all = lines.map((l) => parseLine(l, true)); return { rows: all.filter((r): r is ImportRow => !!r), skipped: lines.filter((_, i) => !all[i]), table: false }; }
+  return { rows, skipped, table: head.size > 0 };
 }
 
 // ---------- Tabellen (CSV, Excel) ----------
@@ -217,6 +276,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<string[][]> {
 export const key = (s: string | null | undefined) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss')
   .replace(/([aou])e/g, '$1').replace(/(\d)\s?mi\b/g, '$1 ml').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)[.,](\d)/g, '$1_$2').replace(/[^a-z0-9_]+/g, ' ').trim();
 const skuKey = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const look = (k: string) => k.replace(/[il|]/g, '1').replace(/o/g, '0').replace(/s/g, '5').replace(/b/g, '8').replace(/z/g, '2').replace(/g/g, '6');
 const VARIANTS = [new Set(['klein', 'mittel', 'gross', 'mini', 'maxi', 'xs', 'xl', 'xxl']), new Set(['schwarz', 'weiss', 'rot', 'blau', 'grun', 'gelb', 'braun', 'grau', 'transparent']), new Set(['links', 'rechts'])];
 const STOP = new Set(['inkl', 'mit', 'und', 'fur', 'der', 'die', 'das', 'von', 'zu', 'ca', 'neu', 'art', 'nr', 'stk', 'stuck', 'st', 'x', 'je', 'pro', 'a']);
 const tokens = (s: string) => key(s).split(' ').filter((t) => t && !STOP.has(t) && (t.length >= 2 || /\d/.test(t)));
@@ -265,6 +325,11 @@ export function matchRow(row: Pick<ImportRow, 'name' | 'sku' | 'raw'>, items: Ca
   if (!items.length) return none;
   const sk = skuKey(row.sku);
   if (sk.length >= 3) { const it = items.find((i) => skuKey(i.sku) === sk); if (it) return { item: it, score: 1, how: 'nummer', sure: true }; }
+  // Lesefehler der Texterkennung in der Artikelnummer: «15-400» für «IS-400», «B0X-K» für «BOX-K» (eindeutig, aber bitte prüfen)
+  if (sk.length >= 4) {
+    const near = items.filter((i) => skuKey(i.sku).length >= 4 && look(skuKey(i.sku)) === look(sk));
+    if (near.length === 1) return { item: near[0], score: 0.9, how: 'nummer', sure: false };
+  }
   const rawTok = new Set(row.raw.split(/\s+/).map(skuKey));
   const bySku = items.find((i) => skuKey(i.sku).length >= 4 && rawTok.has(skuKey(i.sku)));
   if (bySku) return { item: bySku, score: 1, how: 'nummer', sure: true };

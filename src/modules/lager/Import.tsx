@@ -13,7 +13,7 @@ import { useRows } from '../../lib/hooks';
 import type { ModProps } from '../../pages/ModulePage';
 import { clean } from '../shared';
 import { qtyFmt } from './dialogs';
-import { aliasKey, key, matchRow, unitOf, type ImportRow } from './importer';
+import { aliasKey, key, matchRow, parseLine, unitOf, type ImportRow } from './importer';
 import { readOrderFile, rowsFromText } from './readList';
 
 const NEW = '__neu';
@@ -40,21 +40,28 @@ export function Import({ edit }: ModProps) {
   const [prices, setPrices] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
   const byId = useMemo(() => new Map((items.rows ?? []).map((i) => [i.id, i])), [items.rows]);
 
   if (!edit) return <AppShell title="Lieferschein oder Bestellliste einlesen" back="/m/lager"><Empty>Bestelllisten einlesen dürfen nur Personen mit «bearbeiten» im Lager.</Empty></AppShell>;
   if (!items.rows) return <AppShell title="Lieferschein oder Bestellliste einlesen" back="/m/lager"><ErrorBox msg={items.err} />{!items.err && <Spinner />}</AppShell>;
 
-  const take = (rows: ImportRow[], from: string) => {
+  const take = (rows: ImportRow[], from: string, skip: string[] = []) => {
     if (!rows.length) { setErr(`In ${from} wurden keine Artikel erkannt. Tipp: Die Liste gerade und hell fotografieren, oder den Text einfügen.`); return; }
     setLines(rows.map((r) => toLine(r, items.rows!, aliases.rows ?? [])));
-    setSource(from); setErr(null); setDone(null);
+    setSkipped(skip); setSource(from); setErr(null); setDone(null);
+  };
+  /** Übergangene Zeile doch als Position übernehmen */
+  const addSkipped = (raw: string) => {
+    const r = parseLine(raw) ?? { raw, qty: 1, unit: null, sku: null, name: raw, price: null };
+    setLines((ls) => [...(ls ?? []), { ...toLine(r, items.rows!, aliases.rows ?? []), sure: false }]);
+    setSkipped((xs) => xs.filter((x) => x !== raw));
   };
   async function onFile(f: File, foto: boolean) {
     setErr(null); setDone(null); setProg({ label: 'Datei wird gelesen', pct: null });
     try {
       const r = await readOrderFile(f, (label, pct) => setProg({ label, pct }));
-      take(r.rows, foto ? 'dem Foto' : `«${f.name}»`);
+      take(r.rows, foto ? 'dem Foto' : `«${f.name}»`, r.skipped);
       setNote(`Lieferung · ${foto ? 'Foto' : f.name.replace(/\.\w+$/, '')}`.slice(0, 120));
     } catch (e) { setErr((e as Error).message); }
     setProg(null);
@@ -154,7 +161,7 @@ export function Import({ edit }: ModProps) {
       {lines && (
         <>
           <section className="card" aria-label="Erkannte Positionen">
-            <div className="sechead"><h2>Erkannt in {source}: {lines.length} {lines.length === 1 ? 'Position' : 'Positionen'}</h2><button className="btn sm" onClick={() => { setLines(null); setErr(null); }}>Andere Liste</button></div>
+            <div className="sechead"><h2>Erkannt in {source}: {lines.length} {lines.length === 1 ? 'Position' : 'Positionen'}</h2><button className="btn sm" onClick={() => { setLines(null); setSkipped([]); setErr(null); }}>Andere Liste</button></div>
             <p className="muted small">Bitte kurz prüfen: Menge, Lagerartikel oder «Neuer Artikel». Gelb markierte Zeilen sind unsicher.</p>
             <div className="implist">
               {lines.map((l, i) => {
@@ -187,6 +194,15 @@ export function Import({ edit }: ModProps) {
             </div>
             <datalist id="imp-ul">{['Stk.', 'Pack', 'Karton', 'Rolle', 'Dose', 'Tube', 'Box', 'Eimer', 'Sack', 'kg', 'l', 'm'].map((u) => <option key={u} value={u} />)}</datalist>
             <button className="btn sm" onClick={() => setLines((ls) => [...ls!, { id: ++seq, on: true, raw: 'von Hand ergänzt', name: '', sku: null, qty: '1', unit: 'Stk.', price: null, target: NEW, how: null, sure: true, guess: '' }])}>+ Position ergänzen</button>
+            {skipped.length > 0 && (
+              <details className="imp-skip">
+                <summary>{skipped.length === 1 ? '1 Zeile übergangen' : `${skipped.length} Zeilen übergangen`} (Kopf, Adressen, Zusatzangaben wie EAN oder Charge, Hinweise)</summary>
+                <p className="muted small">Fehlt ein Artikel? Die Zeile hier übernehmen und danach Menge und Artikel prüfen.</p>
+                <ul aria-label="Übergangene Zeilen">
+                  {skipped.map((x, i) => <li key={i}><span>{x}</span><button className="linkbtn" onClick={() => addSkipped(x)} aria-label={`«${x}» als Position übernehmen`}>Übernehmen</button></li>)}
+                </ul>
+              </details>
+            )}
           </section>
           <section className="card" aria-label="Einbuchen">
             <div className="row2">

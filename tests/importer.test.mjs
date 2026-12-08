@@ -138,5 +138,30 @@ eq(m.unitOf('Pak.'), 'Pack', 'Einheit «Pak.»');
 eq(m.unitOf('Liter'), 'l', 'Einheit «Liter»');
 eq(m.unitOf('Gr.'), null, '«Gr.» ist keine Einheit');
 
+
+// ---------- Ganzer Lieferschein aus der Texterkennung (schräges Handyfoto, echter Text von Tesseract) ----------
+const doc1 = m.parseDoc(src('./fixtures/ocr-lieferschein-schraeg.txt'));
+eq(doc1.rows.map((r) => [r.qty, r.unit, r.sku, r.name]), [[30, 'Stk.', '10234', 'Köderbox klein, schwarz'], [10, 'Stk.', 'SG-30', 'Schabengel 30 g'], [2, 'Karton', 'KF-200', 'Klebefalle Schaben'],
+  [12, 'Dose', 'WS-500', 'Wespenschaum 500 ml'], [4, 'Box', 'NH-L', 'Nitril-Handschuhe Grösse L'], [6, 'Stk.', '15-400', 'Insektenspray Universal 400 ml']], 'Lieferschein: genau die 6 Positionen der Tabelle');
+ok(doc1.table, 'Kopfzeile der Tabelle erkannt');
+for (const junk of ['Gewerbestrasse 17', 'Ihre Bestellung', 'Gewicht', 'EAN 7612345000123', 'Zulassung CHZN2345', 'VE a 10 Stück', 'Box ä 100 Stück', 'Rückstand: 6 Stk folgen', 'Bitte prüfen Sie', 'IBAN', 'Herr Reto Meier'])
+  ok(doc1.skipped.some((x) => x.includes(junk)) && !doc1.rows.some((r) => r.raw.includes(junk)), `Übergangen: «${junk}»`);
+ok(!doc1.skipped.some((x) => /Artikel-Nr/.test(x)), 'Kopfzeile selbst gilt nicht als übergangene Zeile');
+const noHead = m.parseDoc(src('./fixtures/ocr-lieferschein-schraeg.txt').replace(/^Pos\..*$/m, ''));
+eq([noHead.table, noHead.rows.length], [false, 6], 'Ohne lesbare Kopfzeile: trotzdem nur die 6 Positionen (Zeilen ohne Menge übergangen)');
+const doc2 = m.parseDoc(src('./fixtures/ocr-lieferschein-rabatt.txt'));
+eq(doc2.rows.map((r) => [r.qty, r.unit, r.sku, r.price]), [[5, 'Pack', 'K-0815', 34.2], [2, 'Karton', 'HS-M', 12.5], [24, 'Stk.', 'FAL-12', 1.8], [1, 'Stk.', 'SPR-5', 89], [3, 'Rolle', 'AB-SC', 7.9]],
+  'Lieferschein mit Menge vorne, Preisen und Rabatt: 5 Positionen, Warenwert und Versandkosten übergangen');
+eq(doc2.rows[0].name, 'Köderblock 25 ppm 1 kg', 'Rabatt ohne %-Zeichen gehört nicht zur Bezeichnung, Nettopreis 34.20');
+eq(pick(m.parseLine('2 Karton Absperrband 7.90 20% 12.64', true)), { qty: 2, unit: 'Karton', sku: null, name: 'Absperrband', price: 6.32 }, 'Rabatt mit %: Nettopreis pro Stück');
+for (const line of ['VE à 10 Stück', 'Inhalt: 12 Stk', 'Charge L2611 haltbar bis 12.2028', 'Lieferdatum 05.12.2026', 'Datum: 04.12.2026', 'Rückstand 4 Stk folgen'])
+  eq(m.parseLine(line, true), null, `Foto: keine Position «${line}»`);
+eq(m.parseLine('X 10234 Köderbox klein 30 Stk', true)?.sku, '10234', 'Lesefehler «X» vor der Artikelnummer wird übergangen');
+// Artikelnummer mit Lesefehler: «15-400» = «IS-400», «B0X-K» = «BOX-K» (eindeutig, aber «bitte prüfen»)
+const stock2 = [{ id: 'is', name: 'Insektenspray 400 ml', sku: 'IS-400', unit: 'Stk.' }, { id: 'bx', name: 'Köderbox klein', sku: 'BOX-K', unit: 'Stk.' }, { id: 'sg', name: 'Schabengel', sku: 'SG-30', unit: 'Stk.' }];
+eq((({ item, how, sure }) => [item?.id, how, sure])(m.matchRow({ name: 'Insektenspray Universal', sku: '15-400', raw: '6 15-400 Insektenspray Universal' }, stock2)), ['is', 'nummer', false], 'Artikelnummer «15-400» als «IS-400» erkannt, bitte prüfen');
+eq(m.matchRow({ name: 'Box', sku: 'B0X-K', raw: 'B0X-K Box' }, stock2).item?.id, 'bx', '«B0X-K» als «BOX-K» erkannt');
+eq(m.matchRow({ name: 'Gel', sku: 'SG-3O', raw: 'SG-3O Gel' }, stock2).item?.id, 'sg', '«SG-3O» als «SG-30» erkannt');
+
 console.log(fails ? `\n${fails} Fehler` : '\nAlles ok');
 process.exit(fails ? 1 : 0);

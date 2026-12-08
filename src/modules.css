@@ -757,6 +757,12 @@ td:hover > .sp-add, .sp-add:focus-visible { border-color: #b9cdf6; color: var(--
 .imp-m select { width: 100%; min-width: 0; }
 .imp-new { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; }
 .imp-raw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.imp-skip { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.imp-skip summary { cursor: pointer; font-weight: 600; color: var(--muted-2); min-height: 36px; display: flex; align-items: center; }
+.imp-skip ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.imp-skip li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; color: var(--muted-2); overflow-wrap: anywhere; }
+.imp-skip li span { min-width: 0; }
+.imp-skip li .linkbtn { flex: none; }
 .imp-pr { align-self: end; gap: 8px; padding-bottom: 10px; }
 .imp-go { justify-content: space-between; align-items: center; gap: 10px; }
 @media (max-width: 600px) {
