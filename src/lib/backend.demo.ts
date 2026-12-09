@@ -6,10 +6,11 @@ import { localISO } from './format';
 import type { Row } from './data';
 import { defaultArticles, seedModuleData } from './demo.seed';
 import { demoData } from './backend.demo.data';
+import { demoTrick2, type T2Store } from './backend.demo.trick2';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
 const KEY = 'trick2-demo-v20';  // v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
@@ -107,8 +108,23 @@ export function demoBackend(): Backend {
     people: () => db.users
   });
 
+  // Rechnungen von Trick2 an die Firmen (0021); Rechnungsadresse aus Firma, Einstellungen und Admin
+  const t2 = demoTrick2({
+    store: () => db, isSuper, save, done, wait,
+    actor: () => me()?.full_name ?? 'Trick2',
+    company: (id) => companyOf(id),
+    contact: (id) => {
+      const c = companyOf(id);
+      const adm = db.users.find((x) => x.company_id === id && x.role === 'admin' && x.active);
+      const cs = (db.data.company_settings ?? []).find((r) => r.company_id === id) as { email?: string | null } | undefined;
+      const emails = [...new Set([cs?.email?.trim() || '', adm?.email.toLowerCase() ?? ''].filter((x) => x.includes('@')))];
+      return { name: c.name, address: c.address ?? '', contact: adm?.full_name ?? '', emails };
+    }
+  });
+
   return {
     ...data,
+    ...t2,
     mode: 'demo',
     async signIn(email, password) {
       await wait();

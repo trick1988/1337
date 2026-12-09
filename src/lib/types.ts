@@ -102,6 +102,30 @@ export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'ac
 export interface MailInput { kind: MailKind; invoice_id: string; to: string[]; subject: string; text: string; filename: string; pdf: Blob }
 export interface MailResult { from: string; to: string[]; bcc: boolean; demo?: boolean }
 
+/** Trick2 als Rechnungssteller für die Lizenzrechnungen an die Firmen (0021); nur der Superadmin liest und ändert */
+export interface Trick2Billing {
+  name: string; street: string; zip: string; city: string; email: string; phone: string; website: string;
+  iban: string; vat_no: string; vat_rate: number; payment_days: number;
+  /** Postfach für den Versand (info@trick2.com); das Passwort liegt verschlüsselt im Vault */
+  smtp_host: string; smtp_port: number; smtp_user: string; mail_bcc: boolean;
+}
+export type Trick2InvoiceStatus = 'offen' | 'versendet' | 'bezahlt' | 'storniert';
+/** Lizenzrechnung von Trick2 an eine Firma: Lizenzen × Preis × Monate (0021) */
+export interface Trick2Invoice {
+  id: string; number: string; company_id: string | null;
+  to_name: string; to_contact: string; to_street: string; to_zip: string; to_city: string; to_email: string;
+  date: string; due_date: string; period_from: string; period_to: string;
+  months: number; licenses: number; price: number; vat_rate: number; net: number; vat: number; total: number;
+  status: Trick2InvoiceStatus; sent_at: string | null; sent_to: string | null; paid_at: string | null;
+  created_by_name: string; created_at: string;
+}
+/** Rechnungsadresse und E-Mail-Vorschläge einer Firma (aus Firma, Einstellungen und Admin) */
+export interface Trick2Contact { name: string; address: string; contact: string; emails: string[] }
+export interface Trick2Recipient { name: string; contact: string; street: string; zip: string; city: string; email: string }
+export interface NewTrick2Invoice { company_id: string; from: string; months: 1 | 3 | 6 | 12; licenses: number; price: number; to: Trick2Recipient }
+/** Lizenzrechnung per E-Mail von info@trick2.com */
+export interface Trick2MailInput { invoice_id: string; to: string[]; subject: string; text: string; filename: string; pdf: Blob }
+
 export interface Backend {
   mode: 'supabase' | 'demo';
   signIn(email: string, password: string): Promise<void>;
@@ -126,6 +150,21 @@ export interface Backend {
   withdrawLicenseRequest(id: string): Promise<void>;
   /** Nur Superadmin: Anfrage freischalten (granted = Anzahl, sonst wie angefragt) oder ablehnen; answer sieht die Firma */
   handleLicenseRequest(id: string, approve: boolean, granted?: number, answer?: string): Promise<void>;
+  // Rechnungen von Trick2 an die Firmen (nur Superadmin, 0021)
+  getTrick2Billing(): Promise<Trick2Billing>;
+  saveTrick2Billing(patch: Partial<Trick2Billing>): Promise<void>;
+  /** Passwort von info@trick2.com verschlüsselt speichern, '' = entfernen. Liefert, ob eins hinterlegt ist. */
+  setTrick2MailPassword(password: string): Promise<boolean>;
+  trick2MailPasswordSet(): Promise<boolean>;
+  /** Test-E-Mail an die Absenderadresse von Trick2 */
+  testTrick2Mail(): Promise<MailResult>;
+  trick2BillingContact(companyId: string): Promise<Trick2Contact>;
+  /** Lizenzrechnungen, neueste zuerst: alle oder die einer Firma */
+  listTrick2Invoices(companyId?: string): Promise<Trick2Invoice[]>;
+  createTrick2Invoice(input: NewTrick2Invoice): Promise<Trick2Invoice>;
+  setTrick2InvoiceStatus(id: string, status: Trick2InvoiceStatus, paid?: string): Promise<void>;
+  /** Rechnung als PDF von info@trick2.com senden; setzt «versendet» */
+  sendTrick2Invoice(input: Trick2MailInput): Promise<MailResult>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
   createCompany(input: NewCompany): Promise<void>;

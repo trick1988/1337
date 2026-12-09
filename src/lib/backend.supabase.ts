@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope } from './types';
+import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -39,6 +39,14 @@ function toCompany(r: Row): Company {
     admin_name: profs.find((p) => p.role === 'admin' && p.active)?.full_name ?? null
   };
 }
+
+/** Zahlen aus numeric-Spalten kommen als Text */
+const toT2Invoice = (r: Row): Trick2Invoice => ({
+  ...(r as unknown as Trick2Invoice),
+  months: Number(r.months), licenses: Number(r.licenses), price: Number(r.price), vat_rate: Number(r.vat_rate),
+  net: Number(r.net), vat: Number(r.vat), total: Number(r.total)
+});
+const T2_FIELDS = ['name', 'street', 'zip', 'city', 'email', 'phone', 'website', 'iban', 'vat_no', 'vat_rate', 'payment_days', 'smtp_host', 'smtp_port', 'smtp_user', 'mail_bcc'] as const;
 
 // Über den Link «Passwort vergessen» geöffnet? (vor createClient lesen, Supabase entfernt die Angaben aus der Adresse)
 const linkArgs = typeof location !== 'undefined' ? location.hash + location.search : '';
@@ -121,6 +129,42 @@ export function supabaseBackend(url: string, key: string): Backend {
     async withdrawLicenseRequest(id) { check(await sb.rpc('withdraw_license_request', { p_id: id })); },
     async handleLicenseRequest(id, approve, granted, answer) {
       check(await sb.rpc('handle_license_request', { p_id: id, p_approve: approve, p_granted: granted ?? null, p_answer: answer ?? '' }));
+    },
+    // ---------- Rechnungen von Trick2 (0021) ----------
+    async getTrick2Billing() {
+      const r = check(await sb.from('trick2_billing').select(T2_FIELDS.join(', ')).eq('id', 1).maybeSingle()) as Row | null;
+      if (!r) throw new Error('Die Rechnungsangaben von Trick2 fehlen (Migration 0021).');
+      return { ...(r as unknown as Trick2Billing), vat_rate: Number(r.vat_rate), payment_days: Number(r.payment_days), smtp_port: Number(r.smtp_port) };
+    },
+    async saveTrick2Billing(patch) {
+      const p = Object.fromEntries(Object.entries(patch).filter(([k]) => (T2_FIELDS as readonly string[]).includes(k)));
+      const r = check(await sb.from('trick2_billing').update(p).eq('id', 1).select('id')) as Row[] | null;
+      if (!r?.length) throw new Error('Nicht gespeichert: Das darf nur der Superadmin.');
+    },
+    async setTrick2MailPassword(pw) { return !!check(await sb.rpc('set_trick2_mail_password', { pw })); },
+    async trick2MailPasswordSet() { return !!check(await sb.rpc('trick2_mail_password_set')); },
+    async testTrick2Mail() {
+      const r = await invoke({ action: 'trick2_test' }, 'trick2-mail');
+      return { from: r.from, to: r.to, bcc: false };
+    },
+    async trick2BillingContact(companyId) {
+      const r = check(await sb.rpc('trick2_billing_contact', { p_company: companyId })) as Trick2Contact;
+      return { name: r.name ?? '', address: r.address ?? '', contact: r.contact ?? '', emails: r.emails ?? [] };
+    },
+    async listTrick2Invoices(companyId) {
+      let q = sb.from('trick2_invoices').select('*').order('date', { ascending: false }).order('number', { ascending: false }).limit(500);
+      if (companyId) q = q.eq('company_id', companyId);
+      return (check(await q) as Row[]).map(toT2Invoice);
+    },
+    async createTrick2Invoice(i) {
+      const r = check(await sb.rpc('create_trick2_invoice', { p_company: i.company_id, p_from: i.from, p_months: i.months, p_to: i.to, p_licenses: i.licenses, p_price: i.price })) as Row;
+      return toT2Invoice(r);
+    },
+    async setTrick2InvoiceStatus(id, status, paid) { check(await sb.rpc('set_trick2_invoice_status', { p_id: id, p_status: status, p_paid: paid ?? null })); },
+    async sendTrick2Invoice(input) {
+      const pdf = await blobBase64(input.pdf);
+      const r = await invoke({ action: 'trick2_invoice', invoice_id: input.invoice_id, to: input.to, subject: input.subject, text: input.text, filename: input.filename, pdf }, 'trick2-mail');
+      return { from: r.from, to: r.to, bcc: !!r.bcc };
     },
     async listCompanies() {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);

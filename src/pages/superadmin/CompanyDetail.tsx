@@ -10,6 +10,7 @@ import type { AuditEntry, Company } from '../../lib/types';
 import { AuditList, TeamManager } from '../admin/Team';
 import { statusOf } from './Overview';
 import { LicenseRequests } from './LicenseRequests';
+import { T2CompanyCard } from './Trick2Invoices';
 
 export default function CompanyDetail() {
   const { id = '' } = useParams();
@@ -77,6 +78,7 @@ export default function CompanyDetail() {
               </div>
             </section>
           </div>
+          <T2CompanyCard company={c} />
           <h2 className="sec">Mitarbeiter &amp; Rechte</h2>
           <TeamManager key={k} companyId={c.id} />
           <section className="card">

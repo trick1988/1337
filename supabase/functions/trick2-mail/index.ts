@@ -3,6 +3,8 @@
 // Absender ist die Adresse aus den Einstellungen (z. B. buchhaltung@firma.ch), nicht Trick2.
 // Das Passwort des Postfachs liegt verschlüsselt im Supabase Vault und wird nur hier mit der Service-Rolle gelesen.
 // Aktionen: send (Beleg senden, Admin oder Buchhaltung mit «bearbeiten») · test (Test-E-Mail an die Absenderadresse, nur Admin)
+// Rechnungen von Trick2 an die Firmen (0021, nur Superadmin): trick2_invoice (Lizenzrechnung senden) · trick2_test (Test-E-Mail)
+//   Absender ist das Postfach aus «Rechnungen» (info@trick2.com), das Passwort liegt im Vault (trick2_mail_secret).
 // Deploy: supabase functions deploy trick2-mail
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildMessage, fromB64, safeFileName, sendSmtp, SmtpError } from './smtp.ts';
@@ -85,6 +87,7 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return fail('Ungültige Anfrage.'); }
   const action = String(body.action ?? '');
+  if (action === 'trick2_invoice' || action === 'trick2_test') return trick2(me, body, action);
   if (action !== 'send' && action !== 'test') return fail('Unbekannte Aktion.');
 
   // Admin oder Buchhaltung mit «bearbeiten», Firma nicht gesperrt (mail_company prüft das in der Datenbank)
@@ -134,24 +137,9 @@ Deno.serve(async (req) => {
     if (!inv) return fail('Beleg nicht gefunden.', 404);
     if ((kind === 'erinnerung' ? 'rechnung' : kind) !== inv.kind) return fail('Die Belegart passt nicht zum Beleg.');
 
-    const raw = Array.isArray(body.to) ? body.to : [];
-    to = [...new Set(raw.map((x) => String(x).trim().toLowerCase()).filter(Boolean))];
-    if (!to.length) return fail('Bitte eine Empfänger-Adresse angeben.');
-    if (to.length > MAX_TO) return fail(`Höchstens ${MAX_TO} Empfänger.`);
-    const bad = to.find((a) => !EMAIL.test(a) || a.length > 200);
-    if (bad) return fail(`«${bad}» ist keine gültige E-Mail-Adresse.`);
-
-    subject = String(body.subject ?? '').trim();
-    if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) return fail('Bitte einen Betreff angeben (höchstens 200 Zeichen, eine Zeile).');
-    text = String(body.text ?? '');
-    if (!text.trim() || text.length > 20000) return fail('Bitte eine Nachricht schreiben (höchstens 20 000 Zeichen).');
-
-    const pdf = String(body.pdf ?? '');
-    if (!pdf || pdf.length > MAX_PDF * 1.4) return fail('Das PDF fehlt oder ist zu gross (höchstens 4.5 MB).');
-    let bytes: Uint8Array;
-    try { bytes = fromB64(pdf); } catch { return fail('Das PDF ist beschädigt.'); }
-    if (bytes.length > MAX_PDF || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return fail('Der Anhang ist kein gültiges PDF.');
-    attachment = { name: safeFileName(String(body.filename ?? `${KIND_LABEL[kind]}-${inv.number}.pdf`)), bytes, type: 'application/pdf' };
+    const m = readMail(body, `${KIND_LABEL[kind]}-${inv.number}.pdf`);
+    if (typeof m === 'string') return fail(m);
+    ({ to, subject, text, attachment } = m);
   }
 
   const rcpt = [...to];
@@ -166,3 +154,82 @@ Deno.serve(async (req) => {
   await admin.from('mail_log').insert({ company_id: company, invoice_id: invoiceId, kind, recipients: to.join(', '), subject, sent_by: me.id });
   return json({ ok: true, from, to, bcc: rcpt.length > to.length });
 });
+
+/** Empfänger, Betreff, Text und PDF aus der Anfrage prüfen; Text = Fehlermeldung */
+function readMail(body: Record<string, unknown>, defaultName: string):
+  string | { to: string[]; subject: string; text: string; attachment: { name: string; bytes: Uint8Array; type: string } } {
+  const raw = Array.isArray(body.to) ? body.to : [];
+  const to = [...new Set(raw.map((x) => String(x).trim().toLowerCase()).filter(Boolean))];
+  if (!to.length) return 'Bitte eine Empfänger-Adresse angeben.';
+  if (to.length > MAX_TO) return `Höchstens ${MAX_TO} Empfänger.`;
+  const bad = to.find((a) => !EMAIL.test(a) || a.length > 200);
+  if (bad) return `«${bad}» ist keine gültige E-Mail-Adresse.`;
+
+  const subject = String(body.subject ?? '').trim();
+  if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) return 'Bitte einen Betreff angeben (höchstens 200 Zeichen, eine Zeile).';
+  const text = String(body.text ?? '');
+  if (!text.trim() || text.length > 20000) return 'Bitte eine Nachricht schreiben (höchstens 20 000 Zeichen).';
+
+  const pdf = String(body.pdf ?? '');
+  if (!pdf || pdf.length > MAX_PDF * 1.4) return 'Das PDF fehlt oder ist zu gross (höchstens 4.5 MB).';
+  let bytes: Uint8Array;
+  try { bytes = fromB64(pdf); } catch { return 'Das PDF ist beschädigt.'; }
+  if (bytes.length > MAX_PDF || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return 'Der Anhang ist kein gültiges PDF.';
+  return { to, subject, text, attachment: { name: safeFileName(String(body.filename ?? defaultName)), bytes, type: 'application/pdf' } };
+}
+
+/** Rechnungen von Trick2 an die Firmen (0021): nur der Superadmin, Absender = Postfach aus «Rechnungen» (info@trick2.com) */
+async function trick2(me: { id: string; role: string }, body: Record<string, unknown>, action: string): Promise<Response> {
+  if (me.role !== 'superadmin') return fail('Rechnungen von Trick2 sendet nur der Superadmin.', 403);
+  const { data: s } = await admin.from('trick2_billing').select('name, email, smtp_host, smtp_port, smtp_user, mail_bcc').eq('id', 1).maybeSingle();
+  if (!s) return fail('Die Angaben von Trick2 fehlen (Migration 0021).', 409);
+  const from = String(s.email ?? '').trim();
+  if (!EMAIL.test(from)) return fail('Bitte unter «Rechnungen» die Absender-E-Mail von Trick2 angeben.', 409);
+  const host = String(s.smtp_host ?? '').trim().toLowerCase();
+  const port = s.smtp_port === 587 ? 587 : 465;
+  const user = String(s.smtp_user || from).trim();
+  const { data: pass, error: pe } = await admin.rpc('trick2_mail_secret');
+  if (pe) return fail('Das Passwort des Postfachs konnte nicht gelesen werden.', 500);
+  if (!pass) return fail(`Bitte unter «Rechnungen» das Passwort des Postfachs ${from} speichern.`, 409);
+  const fromName = String(s.name || 'Trick2').trim();
+
+  try {
+    const ips = [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
+    if (ips.some(internalIp)) return fail(`Der Mailserver «${host}» ist nicht erlaubt.`);
+  } catch { /* Namensauflösung hier nicht möglich: die Verbindung prüft es */ }
+
+  let to: string[], subject: string, text: string, invoiceId: string | null = null;
+  let attachment: { name: string; bytes: Uint8Array; type: string } | undefined;
+  if (action === 'trick2_test') {
+    to = [from];
+    subject = 'Test-E-Mail für die Rechnungen von Trick2';
+    text = `Guten Tag\n\nDiese Test-E-Mail wurde direkt über das Postfach ${from} (Server ${host}, Port ${port}) gesendet.\n\nDer Versand funktioniert: Lizenzrechnungen gehen ab jetzt mit dieser Absenderadresse an die Firmen.\n\nFreundliche Grüsse\n${fromName}`;
+  } else {
+    invoiceId = String(body.invoice_id ?? '');
+    if (!UUID.test(invoiceId)) return fail('Rechnung fehlt.');
+    const { data: inv } = await admin.from('trick2_invoices').select('id, number, status').eq('id', invoiceId).maybeSingle();
+    if (!inv) return fail('Rechnung nicht gefunden.', 404);
+    if (inv.status === 'storniert') return fail('Diese Rechnung ist storniert.', 409);
+    // Höchstens 200 Rechnungen in 24 Stunden (Schutz vor Missbrauch des Postfachs)
+    const { count } = await admin.from('trick2_invoices').select('id', { count: 'exact', head: true }).gte('sent_at', new Date(Date.now() - 864e5).toISOString());
+    if ((count ?? 0) >= DAY_LIMIT) return fail(`Heute wurden schon ${DAY_LIMIT} Rechnungen gesendet. Bitte morgen wieder versuchen.`, 429);
+    const m = readMail(body, `Rechnung-${inv.number}.pdf`);
+    if (typeof m === 'string') return fail(m);
+    ({ to, subject, text, attachment } = m);
+  }
+
+  const rcpt = [...to];
+  if (s.mail_bcc && action === 'trick2_invoice' && !rcpt.includes(from.toLowerCase())) rcpt.push(from);
+  try {
+    await sendSmtp({ host, port, user, pass: String(pass), from, rcpt, data: buildMessage({ fromName, from, to, subject, text, attachment }) });
+  } catch (e) {
+    if (e instanceof SmtpError) return fail(explain(e, host, port, from, user), 502);
+    return fail('Die E-Mail konnte nicht gesendet werden.', 502);
+  }
+  if (invoiceId) {
+    const { data: cur } = await admin.from('trick2_invoices').select('status').eq('id', invoiceId).single();
+    await admin.from('trick2_invoices').update({ sent_at: new Date().toISOString(), sent_to: to.join(', '), status: cur?.status === 'offen' ? 'versendet' : cur?.status })
+      .eq('id', invoiceId);
+  }
+  return json({ ok: true, from, to, bcc: rcpt.length > to.length });
+}

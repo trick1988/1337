@@ -1049,3 +1049,27 @@ fieldset.vtform { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (max-width: 640px) {
   .sprow .sp-act { flex-basis: 100%; margin-left: 64px; justify-content: flex-start; }
 }
+
+/* Rechnungen von Trick2 an die Firmen (Superadmin, 0021) */
+.t2card { display: grid; gap: 10px; margin-top: 16px; }
+.t2card .sechead { margin-bottom: 0; flex-wrap: wrap; }
+.t2card .sechead .btn { gap: 8px; }
+.t2tbl .t2st { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.t2tbl .num, .t2tbl .t2no, .t2tbl .t2per { white-space: nowrap; }
+.t2tbl .acts { text-align: right; }
+.t2tbl .acts .btn { margin: 2px 0 2px 4px; }
+.t2tbl .t2sel { width: auto; min-height: 32px; padding: 3px 28px 3px 10px; font-size: 13px; font-weight: 600; border-radius: 999px; border-color: transparent; background-color: #eef2f6; color: var(--muted-2); }
+.t2tbl .t2sel.blue { background-color: var(--sky); color: var(--blue-d); }
+.t2tbl .t2sel.amber { background-color: var(--amber-bg); color: var(--amber); }
+.t2tbl .t2sel.green { background-color: #e7f6ec; color: #166534; }
+.t2new .t2per-row { grid-template-columns: minmax(0, 1fr) auto; }
+.t2new h3 { margin: 6px 0 0; font-size: 15px; }
+.t2sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding: 12px 14px; background: var(--sky); border-radius: 10px; color: var(--muted-2); font-size: 14px; }
+.t2sum b { margin-left: auto; font-size: 17px; color: var(--navy); }
+@media (max-width: 760px) {
+  .t2tbl .acts { flex-wrap: wrap; gap: 6px; }
+  .t2tbl .acts .btn { margin: 0; }
+  .t2new .t2per-row { grid-template-columns: 1fr; }
+  .t2tbl .t2st { align-items: flex-end; }
+  .t2sum b { margin-left: 0; }
+}
