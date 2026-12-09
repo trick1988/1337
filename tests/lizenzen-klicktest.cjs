@@ -95,13 +95,13 @@ async function anlegen(p, name, email) {
   await s.waitForSelector('.lreqs');
   ok((await text(s.locator('.lreqs h2'))).includes('2 offen'), 'Übersicht: «Lizenz-Anfragen 2 offen» (Beispiel + neue)');
   const row = s.locator('.lreq', { hasText: 'Muster Schädlingsbekämpfung' });
-  ok((await text(row)).includes('7 weitere Lizenzen') && (await text(row)).includes('heute 10, neu 17') && (await text(row)).includes('+ Fr. 280.–'), 'Zeile: 7 weitere, heute 10, neu 17, + Fr. 280.–');
+  ok((await text(row)).includes('7 weitere Lizenzen') && (await text(row)).includes('heute 10, neu 17') && (await text(row)).includes('+ Fr. 245.–'), 'Zeile: 7 weitere, heute 10, neu 17, + Fr. 245.–');
   ok((await text(row)).includes('Drei Lernende ab Januar'), 'Zeile zeigt die Bemerkung');
   await s.screenshot({ path: S + 'l4-uebersicht.png' });
   await row.getByRole('button', { name: 'Bearbeiten' }).click();
   await s.waitForSelector('#lr-n');
   ok(await s.inputValue('#lr-n') === '7', 'Freischalten: vorgeschlagen 7');
-  ok((await text(s.locator('.modal .lictotal'))).includes('neu 17 Lizenzen') && (await text(s.locator('.modal .lictotal'))).includes('Fr. 680.–'), 'Freischalten: neu 17 Lizenzen, Fr. 680.–');
+  ok((await text(s.locator('.modal .lictotal'))).includes('neu 17 Lizenzen') && (await text(s.locator('.modal .lictotal'))).includes('Fr. 595.–'), 'Freischalten: neu 17 Lizenzen, Fr. 595.–');
   await s.fill('#lr-a', 'Rechnung ist bezahlt, danke.');
   await s.screenshot({ path: S + 'l5-freischalten.png' });
   await s.getByRole('button', { name: '7 Lizenzen freischalten' }).click();
