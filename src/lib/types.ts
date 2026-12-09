@@ -93,6 +93,10 @@ export interface NewCompany {
   admin_name: string;
   admin_email: string;
   admin_password: string;
+  /** freigeschaltete Module; fehlt = alle (0024_module_auswahl.sql) */
+  modules?: ModuleKey[];
+  /** Preis pro Lizenz und Monat in Franken; fehlt = Standardpreis */
+  price_per_license?: number;
 }
 
 /** Weiterer Superadmin (z. B. Stellvertretung des Softwareinhabers) */
@@ -173,6 +177,8 @@ export interface Backend {
   createCompany(input: NewCompany): Promise<void>;
   updateCompany(id: string, patch: CompanyPatch): Promise<void>;
   setCompanyModule(id: string, module: ModuleKey, on: boolean): Promise<void>;
+  /** Superadmin: Module der Firma auf einmal setzen (alle oder eine Auswahl), 0024_module_auswahl.sql */
+  setCompanyModules(id: string, modules: ModuleKey[]): Promise<void>;
   listAllUsers(): Promise<(Profile & { company_name: string | null })[]>;
   listAudit(companyId?: string): Promise<AuditEntry[]>;
   /** Nur Superadmin: weiteren Superadmin anlegen (mindestens 10 Zeichen Passwort) */

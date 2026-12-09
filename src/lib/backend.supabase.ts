@@ -170,12 +170,26 @@ export function supabaseBackend(url: string, key: string): Backend {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
     },
     async getCompany(id) { return toCompany(check(await sb.from('companies').select(COMPANY_SEL).eq('id', id).single()) as Row); },
-    async createCompany(input) { await invoke({ action: 'create_company', ...input }); },
+    async createCompany(input) {
+      const { modules, price_per_license, ...rest } = input;
+      const res = await invoke({ action: 'create_company', ...rest }) as { id?: string } | null;
+      if (!res?.id || (!modules && price_per_license === undefined)) return;
+      // Auswahl der Module und eigener Preis (die Firma ist schon angelegt, mit allen Modulen)
+      try {
+        if (modules) check(await sb.rpc('set_company_modules', { p_company: res.id, p_modules: modules }));
+        if (price_per_license !== undefined) check(await sb.from('companies').update({ price_per_license }).eq('id', res.id));
+      } catch (x) {
+        throw new Error(`Die Firma ist angelegt, aber Module oder Preis konnten nicht gespeichert werden (${(x as Error).message}). Bitte unter «Einsehen» anpassen.`);
+      }
+    },
     async updateCompany(id, patch) { check(await sb.from('companies').update(patch).eq('id', id)); },
     async setCompanyModule(id, module, on) {
-      if (on) check(await sb.from('company_modules').upsert({ company_id: id, module_key: module }));
-      else check(await sb.from('company_modules').delete().match({ company_id: id, module_key: module }));
+      // über set_company_modules, damit jede Änderung im Protokoll steht (0024)
+      const cur = (check(await sb.from('company_modules').select('module_key').eq('company_id', id)) as { module_key: ModuleKey }[]).map((r) => r.module_key);
+      const next = on ? [...new Set([...cur, module])] : cur.filter((m) => m !== module);
+      check(await sb.rpc('set_company_modules', { p_company: id, p_modules: next }));
     },
+    async setCompanyModules(id, modules) { check(await sb.rpc('set_company_modules', { p_company: id, p_modules: modules })); },
     async listAllUsers() {
       const rows = check(await sb.from('profiles').select('*, companies(name)').order('full_name')) as Row[];
       return rows.map((r) => ({ ...(r as unknown as Profile), company_name: (r.companies as { name: string } | null)?.name ?? null }));

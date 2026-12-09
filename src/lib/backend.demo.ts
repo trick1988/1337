@@ -100,6 +100,21 @@ export function demoBackend(): Backend {
   };
   const strip = (x: DemoUser): Profile => { const { password: _p, perms: _q, ...p } = x; return p; };
   const label = (k: ModuleKey) => MODULES.find((m) => m.key === k)?.label ?? k;
+  /** Module der Firma setzen, wie set_company_modules (0024): Rechte in abgewählten Modulen fallen weg, ein Protokolleintrag */
+  const setModules = (id: string, mods: ModuleKey[]) => {
+    const c = companyOf(id);
+    const bad = mods.find((m) => !ALL.includes(m));
+    if (bad) fail(`Unbekanntes Modul: ${bad}`);
+    const next = ALL.filter((m) => mods.includes(m));
+    const on = next.filter((m) => !c.modules.includes(m)), off = ALL.filter((m) => c.modules.includes(m) && !next.includes(m));
+    c.modules = next;
+    db.users.filter((x) => x.company_id === id).forEach((x) => off.forEach((m) => { delete x.perms[m]; }));
+    if (!on.length && !off.length) return;
+    let msg = `${c.name}: ${next.length === ALL.length ? `alle ${ALL.length} Module` : `${next.length} von ${ALL.length} Modulen`}`;
+    if (on.length) msg += ` · freigeschaltet: ${on.map(label).join(', ')}`;
+    if (off.length) msg += ` · abgeschaltet: ${off.map(label).join(', ')}`;
+    log(id, msg);
+  };
   const done = async () => { save(); await wait(); };
 
   const data = demoData({
@@ -277,10 +292,11 @@ export function demoBackend(): Backend {
       if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
       if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
       const id = 'c' + ++db.seq;
-      db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: LICENSE_PRICE, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
+      db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: input.price_per_license ?? LICENSE_PRICE, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
       (db.data.plan_articles ??= []).push(...defaultArticles(id));
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
       log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);
+      if (input.modules) setModules(id, input.modules);
       await done();
     },
     async updateCompany(id, patch) {
@@ -294,9 +310,12 @@ export function demoBackend(): Backend {
     async setCompanyModule(id, mod, on) {
       if (!isSuper()) fail('Nur Superadmin.');
       const c = companyOf(id);
-      c.modules = on ? [...new Set([...c.modules, mod])] : c.modules.filter((m) => m !== mod);
-      if (!on) db.users.filter((x) => x.company_id === id).forEach((x) => { delete x.perms[mod]; });
-      log(id, `${c.name}: Modul ${label(mod)} ${on ? 'freigeschaltet' : 'abgeschaltet'}`);
+      setModules(id, on ? [...c.modules, mod] : c.modules.filter((m) => m !== mod));
+      await done();
+    },
+    async setCompanyModules(id, mods) {
+      if (!isSuper()) fail('Nur der Superadmin darf Module freischalten.');
+      setModules(id, mods);
       await done();
     },
     async listAllUsers() {

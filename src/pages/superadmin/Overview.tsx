@@ -5,7 +5,8 @@ import { Icon } from '../../components/Icon';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/format';
-import { LICENSE_PRICE, type Company } from '../../lib/types';
+import { LICENSE_PRICE, type Company, type ModuleKey } from '../../lib/types';
+import { MODULES } from '../../lib/modules';
 import { LicenseRequests } from './LicenseRequests';
 
 export const STATUS: Record<Company['status'], [string, string]> = { aktiv: ['Aktiv', 'blue'], test: ['Test', 'sky'], gesperrt: ['Gesperrt', 'red'] };
@@ -81,15 +82,25 @@ export default function Overview() {
 function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const inYear = new Date(); inYear.setFullYear(inYear.getFullYear() + 1);
   const [f, setF] = useState({ name: '', branch: 'Schädlingsbekämpfung', address: '', license_count: 5, trial: true, admin_name: '', admin_email: '', admin_password: randomPassword() });
+  const [pick, setPick] = useState(false); // false = alle Module, true = einzeln auswählen
+  const [mods, setMods] = useState<ModuleKey[]>([]);
+  const [price, setPrice] = useState(LICENSE_PRICE);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const toggleMod = (k: ModuleKey, on: boolean) => setMods(on ? [...mods, k] : mods.filter((m) => m !== k));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'license_count' ? Number(e.target.value) : e.target.value });
   const until = (() => { const d = new Date(); d.setDate(d.getDate() + 30); return localISO(f.trial ? d : inYear); })();
   return (
     <Modal title="Neues Unternehmen" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="newco" disabled={busy}>{busy ? 'Wird angelegt …' : 'Anlegen'}</button></>}>
       <form id="newco" className="form" onSubmit={async (e) => {
-        e.preventDefault(); setBusy(true); setErr(null);
-        try { await backend.createCompany({ ...f, subscription_until: until }); toast(`${f.name} ist angelegt. Zugang für ${f.admin_name}: ${f.admin_email}`); onDone(); }
+        e.preventDefault(); setErr(null);
+        if (pick && !mods.length) { setErr('Bitte mindestens ein Modul auswählen oder «Alle Module» wählen.'); return; }
+        if (!(price >= 0)) { setErr('Bitte einen gültigen Preis pro Lizenz eingeben.'); return; }
+        setBusy(true);
+        try {
+          await backend.createCompany({ ...f, subscription_until: until, ...(pick ? { modules: MODULES.map((m) => m.key).filter((k) => mods.includes(k)) } : {}), ...(price !== LICENSE_PRICE ? { price_per_license: price } : {}) });
+          toast(`${f.name} ist angelegt. Zugang für ${f.admin_name}: ${f.admin_email}`); onDone();
+        }
         catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
       }}>
         <div className="row2">
@@ -101,13 +112,29 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
           <div className="fl"><label htmlFor="c-l">Lizenzen</label><input id="c-l" type="number" min={1} max={500} value={f.license_count} onChange={set('license_count')} /></div>
         </div>
         <label className="row"><input type="checkbox" checked={f.trial} onChange={(e) => setF({ ...f, trial: e.target.checked })} />30 Tage Testphase (sonst Abo für 1 Jahr)</label>
+        <h3>Module &amp; Preis</h3>
+        <div className="modpick" role="radiogroup" aria-label="Module">
+          <label className="row"><input type="radio" name="c-mods" checked={!pick} onChange={() => setPick(false)} />Alle Module ({MODULES.length})</label>
+          <label className="row"><input type="radio" name="c-mods" checked={pick} onChange={() => setPick(true)} />Einzeln auswählen{pick ? ` (${mods.length} gewählt)` : ''}</label>
+        </div>
+        {pick && (
+          <div className="modlist" aria-label="Module auswählen">
+            {MODULES.map((m) => (
+              <label key={m.key} className="row"><input type="checkbox" checked={mods.includes(m.key)} onChange={(e) => toggleMod(m.key, e.target.checked)} /><Icon d={m.icon} size={18} />{m.label}</label>
+            ))}
+          </div>
+        )}
+        <div className="row2">
+          <div className="fl"><label htmlFor="c-p">Preis pro Lizenz und Monat (Fr.)</label><input id="c-p" type="number" min={0} step={1} value={price} onChange={(e) => setPrice(e.target.value === '' ? NaN : Number(e.target.value))} /></div>
+          <p className="muted small modhint">Zum Beispiel günstiger für ein Abo mit wenigen Modulen. Alles lässt sich später unter «Einsehen» ändern.</p>
+        </div>
         <h3>Administrator/in der Firma</h3>
         <div className="row2">
           <div className="fl"><label htmlFor="c-an">Name *</label><input id="c-an" required value={f.admin_name} onChange={set('admin_name')} /></div>
           <div className="fl"><label htmlFor="c-ae">E-Mail (Login) *</label><input id="c-ae" type="email" required value={f.admin_email} onChange={set('admin_email')} /></div>
         </div>
         <div className="fl"><label htmlFor="c-ap">Startpasswort *</label><input id="c-ap" required minLength={8} value={f.admin_password} onChange={set('admin_password')} /></div>
-        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * LICENSE_PRICE)} pro Monat. Alle Module sind freigeschaltet; anpassen unter «Einsehen».</p>
+        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * (price >= 0 ? price : 0))} pro Monat · {pick ? `${mods.length} von ${MODULES.length} Modulen` : `alle ${MODULES.length} Module`}. Anpassen jederzeit unter «Einsehen».</p>
         <ErrorBox msg={err} />
       </form>
     </Modal>

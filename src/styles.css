@@ -78,9 +78,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .form { display: grid; gap: 14px; }
 .fl { display: grid; gap: 5px; min-width: 0; align-content: start; }
 .fl label { font-size: 13px; font-weight: 600; color: var(--muted-2); }
-input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); font-size: 16px; }
+input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); font-size: 16px; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: var(--blue); }
-input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--blue); }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--blue); }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .row { display: flex; align-items: center; gap: 10px; }
 
@@ -304,6 +304,10 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--blue); }
 .cellname { display: flex; align-items: center; gap: 10px; }
 .cohead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.modbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 14px; }
+.modbar > span { margin-right: auto; }
+.modpick { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.modhint { align-self: end; margin: 0 0 10px; }
 .modlist { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .modlist .ic { color: var(--blue); }
 .sec { margin-top: 8px; }
