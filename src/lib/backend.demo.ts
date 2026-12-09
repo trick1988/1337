@@ -12,7 +12,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v19';  // v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
+const KEY = 'trick2-demo-v20';  // v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -73,7 +73,7 @@ function seed(): DemoDB {
       licenses_before: 25, status: 'offen', granted: null, answer: '', created_at: new Date(Date.now() - 2 * 864e5).toISOString(), handled_at: null, handled_by_name: null }],
     audit: [
       { id: 'x3', company_id: 'c1', actor_name: 'Reto Meier', action: 'Rechte Beat Hug: Buchhaltung sehen, bearbeiten, löschen', created_at: new Date(Date.now() - 864e5).toISOString() },
-      { id: 'x2', company_id: 'c6', actor_name: 'Trick2 Inhaber', action: 'Firma angelegt: Kammerjäger Test (8 Lizenzen)', created_at: new Date(Date.now() - 14 * 864e5).toISOString() },
+      { id: 'x2', company_id: 'c6', actor_name: 'Trick2 Inhaber', action: 'Firma angelegt: Kammerjäger Test (8 Lizenzen)', created_at: new Date(Date.now() - 14 * 864e5).toISOString(), by_owner: true },
       { id: 'x1', company_id: 'c1', actor_name: 'Reto Meier', action: 'Benutzer deaktiviert: Sven Huber', created_at: new Date(Date.now() - 20 * 864e5).toISOString() }
     ]
   };
@@ -91,7 +91,8 @@ export function demoBackend(): Backend {
   const companyOf = (id: string) => db.companies.find((c) => c.id === id) ?? fail('Firma nicht gefunden.');
   const isAdminOf = (cid: string | null) => { const m = me(); return !!m && m.active && m.role === 'admin' && m.company_id === cid && companyOf(cid!).status !== 'gesperrt'; };
   const used = (cid: string) => db.users.filter((x) => x.company_id === cid && x.active && x.role !== 'superadmin').length + (companyOf(cid).extra_used ?? 0);
-  const log = (company_id: string | null, action: string) => { db.audit.unshift({ id: String(++db.seq), company_id, actor_name: me()?.full_name ?? 'System', action, created_at: nowISO() }); };
+  // Wie 0020: Einträge eines Superadmins sieht nur Trick2, nie die Firma
+  const log = (company_id: string | null, action: string) => { db.audit.unshift({ id: String(++db.seq), company_id, actor_name: me()?.full_name ?? 'System', action, created_at: nowISO(), by_owner: isSuper() }); };
   const view = (c: DemoCompany): Company => {
     const { extra_used: _x, ...rest } = c;
     return { ...rest, modules: [...c.modules], used: used(c.id), admin_name: db.users.find((x) => x.company_id === c.id && x.role === 'admin' && x.active)?.full_name ?? null };
@@ -244,10 +245,10 @@ export function demoBackend(): Backend {
         if (c.license_count + g > 500) fail('Höchstens 500 Lizenzen pro Firma.');
         log(c.id, `${c.name}: Lizenzen ${c.license_count} → ${c.license_count + g}`);
         c.license_count += g;
-        Object.assign(r, { status: 'freigeschaltet', granted: g, answer: a, handled_at: nowISO(), handled_by_name: me()!.full_name });
+        Object.assign(r, { status: 'freigeschaltet', granted: g, answer: a, handled_at: nowISO(), handled_by_name: 'Trick2' });
         log(c.id, `Lizenzanfrage freigeschaltet: ${g} weitere, jetzt ${c.license_count}`);
       } else {
-        Object.assign(r, { status: 'abgelehnt', answer: a, handled_at: nowISO(), handled_by_name: me()!.full_name });
+        Object.assign(r, { status: 'abgelehnt', answer: a, handled_at: nowISO(), handled_by_name: 'Trick2' });
         log(c.id, `Lizenzanfrage abgelehnt (${r.additional} weitere)${a ? ': ' + a : ''}`);
       }
       await done();
@@ -311,7 +312,7 @@ export function demoBackend(): Backend {
     async listAudit(cid) {
       await wait();
       if (!isSuper() && !(cid && isAdminOf(cid))) fail('Nicht erlaubt.');
-      return db.audit.filter((a) => !cid || a.company_id === cid).slice(0, 100);
+      return db.audit.filter((a) => (!cid || a.company_id === cid) && (isSuper() || !a.by_owner)).slice(0, 100);
     }
   };
 }

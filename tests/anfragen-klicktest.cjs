@@ -20,7 +20,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4987);
 const URL = 'http://localhost:4987/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v19';
+const KEY = 'trick2-demo-v20';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
@@ -302,7 +302,7 @@ async function mouseDrag(p, from, toCol, where = 'end', key) {
   // ---------- Öffentliches Formular (ohne Login), Spam-Schutz ----------
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const q = await ctx2.newPage(); watch(q);
-  await q.goto(URL); await q.evaluate((data) => localStorage.setItem('trick2-demo-v19', data), JSON.stringify(await db(p)));
+  await q.goto(URL); await q.evaluate((data) => localStorage.setItem('trick2-demo-v20', data), JSON.stringify(await db(p)));
   await q.goto(URL + '#/anfrage/muster?gclid=test123&utm_campaign=Marder'); await q.reload();
   const f = q.locator('.pubin');
   await f.getByRole('button', { name: 'Marder' }).waitFor();

@@ -8,7 +8,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4969);
 const URL = 'http://localhost:4969/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v19';
+const KEY = 'trick2-demo-v20';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -114,6 +114,13 @@ async function anlegen(p, name, email) {
   // Firmenprofil: Verlauf
   await s.goto(URL + '#/superadmin/firma/c1'); await s.waitForSelector('.lreqh');
   ok((await text(s.locator('.lreq-done'))).includes('Freigeschaltet') && (await text(s.locator('.lreq-done'))).includes('7 angefragt'), 'Firmenprofil: Anfrage als «Freigeschaltet» im Verlauf');
+  // Superadmin ändert im Firmenprofil auch ein Recht von Marco Keller
+  await s.getByRole('option', { name: /Marco Keller/ }).click();
+  await s.getByRole('switch', { name: 'Kunden: Zugriff' }).click();
+  await s.waitForTimeout(500);
+  await s.reload(); await s.waitForSelector('.lreqh'); await s.waitForSelector('.audit li');
+  const saLog = await text(s.locator('.audit').last());
+  ok(saLog.includes('Trick2 Inhaber') && saLog.includes('nur für Trick2'), 'Superadmin sieht die eigenen Einträge, markiert mit «nur für Trick2»');
   await s.screenshot({ path: S + 'l6-firmenprofil.png', fullPage: true });
   await s.close();
 
@@ -123,6 +130,14 @@ async function anlegen(p, name, email) {
   ok((await text(a.locator('.licm'))).includes('10 von 17'), 'Admin: 10 von 17');
   ok((await text(a.locator('.licreq'))).includes('7 weitere Lizenzen freigeschaltet') && (await text(a.locator('.licreq'))).includes('Rechnung ist bezahlt'), 'Banner: Trick2 hat 7 weitere Lizenzen freigeschaltet, mit Mitteilung');
   await a.screenshot({ path: S + 'l7-freigeschaltet.png' });
+  // Trick2 ist für die Firma unsichtbar: kein Eintrag des Superadmins im Protokoll
+  await a.getByRole('button', { name: 'Protokoll' }).click(); await a.waitForSelector('.audit li');
+  const adLog = await text(a.locator('.audit'));
+  ok(!adLog.includes('Trick2 Inhaber') && !adLog.includes('nur für Trick2') && !adLog.includes('Lizenzen 10 → 17') && !adLog.includes('Rechte Marco Keller: Kunden'),
+    'Protokoll der Firma: kein Eintrag von Trick2 (Freischalten, Rechte-Änderung)');
+  ok(adLog.includes('Lizenzen angefordert: 7 weitere (bisher 10)') && adLog.includes('Reto Meier'), 'Protokoll der Firma: eigene Einträge bleiben');
+  await a.screenshot({ path: S + 'l7b-protokoll-firma.png' });
+  await a.keyboard.press('Escape');
   for (let i = 1; i <= 7; i++) await anlegen(a, 'Neue Person ' + i, `neu${i}@muster-sb.ch`);
   ok((await text(a.locator('.licm'))).includes('17 von 17'), 'Sieben weitere angelegt: 17 von 17');
   await a.getByRole('button', { name: 'Mitarbeiter anlegen' }).click();

@@ -67,7 +67,8 @@ export interface LicenseRequest {
   handled_by_name: string | null;
 }
 
-export interface AuditEntry { id: string; company_id: string | null; actor_name: string | null; action: string; created_at: string }
+/** by_owner: von Trick2 (Superadmin) ausgelöst, nur für Trick2 sichtbar (0020) */
+export interface AuditEntry { id: string; company_id: string | null; actor_name: string | null; action: string; created_at: string; by_owner?: boolean }
 
 export interface NewEmployee {
   company_id: string;

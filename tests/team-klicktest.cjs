@@ -8,7 +8,7 @@ const srv = http.createServer((q, s) => { let f = path.join(root, decodeURICompo
 const URL = 'http://localhost:4986/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-const KEY = 'trick2-demo-v19';
+const KEY = 'trick2-demo-v20';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -45,7 +45,7 @@ const center = (loc) => loc.evaluate((e) => e.scrollIntoView({ block: 'center', 
   await login(p, 'Firmen-Admin');
   const today = await todayOf(p);
   let data = await store(p);
-  const seedTeam = data.jobs.find((j) => j.date === today && (j.team_ids || []).length);
+  const seedTeam = data.jobs.find((j) => j.date === today && j.assignee_id === 'e3' && (j.team_ids || []).length);
   ok(!!seedTeam && seedTeam.assignee_id === 'e3' && seedTeam.team_ids.join() === 'e4', 'Beispiel: heute ein Auftrag zu zweit (Lea Brunner mit Daniel Steiner)');
   await p.goto(URL + '#/m/einsatzplanung'); await p.waitForSelector('.board');
   const row = (n) => p.locator('.brow', { has: p.locator('.bname', { hasText: n }) });

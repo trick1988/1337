@@ -418,7 +418,7 @@ export function AuditList({ rows }: { rows: AuditEntry[] }) {
   if (!rows.length) return <p className="muted">Noch keine Einträge.</p>;
   return (
     <ul className="audit">
-      {rows.map((a) => <li key={a.id}><span><b>{a.actor_name ?? 'System'}</b> {a.action}</span><time>{dateTimeCH(a.created_at)}</time></li>)}
+      {rows.map((a) => <li key={a.id}><span><b>{a.actor_name ?? 'System'}</b> {a.action}{a.by_owner && <> <span className="pill sky" title="Diesen Eintrag sieht die Firma nicht.">nur für Trick2</span></>}</span><time>{dateTimeCH(a.created_at)}</time></li>)}
     </ul>
   );
 }
