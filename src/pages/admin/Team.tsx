@@ -138,7 +138,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
                 <h2>{cur.full_name}</h2>
                 <p className="muted small">Login: {cur.email} · <button className="linkbtn" onClick={() => setDlg('pw')}>Passwort zurücksetzen</button></p>
               </div>
-              <span className="pill blue">{cur.role === 'admin' ? 'Alle Module' : `${Object.keys(cur.perms).filter((k) => company.modules.includes(k as ModuleKey)).length} von ${booked.length} Modulen`}</span>
+              <span className="pill blue">{cur.role === 'admin' ? (booked.length === MODULES.length ? 'Alle Module' : `Alle ${booked.length} gebuchten Module`) : `${Object.keys(cur.perms).filter((k) => company.modules.includes(k as ModuleKey)).length} von ${booked.length} Modulen`}</span>
             </div>
             <div className="rsettings">
               <label className="row"><Toggle on={cur.active} label="Zugang aktiv" disabled={cur.id === me.profile.id}

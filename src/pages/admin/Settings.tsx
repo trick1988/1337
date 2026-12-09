@@ -5,6 +5,7 @@ import { FileButton } from '../../components/kit';
 import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { BILL_MODES, validMail, validMailHost, type BillMode, type CompanySettings, type MailMode } from '../../lib/data';
+import type { ModuleKey } from '../../lib/types';
 import { prepareLogo } from '../../lib/files';
 import { loadLogo, logoDpi } from '../../lib/logo';
 import { useRows } from '../../lib/hooks';
@@ -15,9 +16,20 @@ const num = (s: string) => Number(String(s).replace(',', '.'));
 /** Schweizer MWST-Sätze ab 2024 */
 const VAT_PRESETS: [number, string][] = [[8.1, 'Normalsatz'], [2.6, 'reduziert'], [3.8, 'Beherbergung'], [0, 'nicht pflichtig']];
 
-/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Pauschalen, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, E-Mail-Versand, Arbeitszeit */
+/** Firmeneinstellungen (nur Admin): Firmenlogo, Rapport & Rechnung, Pauschalen, Ansätze, Mehrwertsteuer, Angaben für Rechnungen, E-Mail-Versand, Arbeitszeit.
+ *  Ein Bereich erscheint nur, wenn die Firma ein Modul hat, das ihn braucht (die Module schaltet der Superadmin frei). */
 export default function Settings() {
   const me = useMe();
+  const booked = (...k: ModuleKey[]) => k.some((m) => !!me.company?.modules.includes(m));
+  const show = {
+    report: booked('einsatzplanung'),
+    rates: booked('einsatzplanung', 'buchhaltung'),
+    vat: booked('buchhaltung', 'einsatzplanung', 'vertraege'),
+    invoice: booked('buchhaltung', 'einsatzplanung', 'vertraege', 'anfragen'),
+    mail: booked('buchhaltung', 'anfragen'),
+    work: booked('zeiterfassung', 'buchhaltung', 'cockpit')
+  };
+  const anyForm = Object.values(show).some(Boolean);
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
   const cur = rows?.[0];
   const [f, setF] = useState<Record<string, string> | null>(null);
@@ -74,7 +86,7 @@ export default function Settings() {
     if (nums.some(([, v]) => !Number.isFinite(v) || v < 0)) { setMsg('Bitte die Zahlen prüfen.'); return false; }
     if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return false; }
     if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return false; }
-    const me2 = mailCheck(); if (me2) { setMailErr(me2); setMsg('Bitte die Angaben zum E-Mail-Versand prüfen (siehe oben).'); return false; }
+    const me2 = show.mail ? mailCheck() : null; if (me2) { setMailErr(me2); setMsg('Bitte die Angaben zum E-Mail-Versand prüfen (siehe oben).'); return false; }
     setBusy(true);
     try {
       const mailRow = { mail_mode: mailMode, mail_bcc: mailBcc, smtp_port: Number(f.smtp_port) === 587 ? 587 : 465, smtp_host: f.smtp_host.trim().toLowerCase() || null, ...Object.fromEntries(['mail_from', 'mail_name', 'smtp_user'].map((k) => [k, f[k].trim() || null])) };
@@ -103,7 +115,7 @@ export default function Settings() {
       {!f ? <Spinner /> : (
         <form className="settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <LogoCard cur={cur} reload={reload} />
-          <section className="card">
+          {show.report && <section className="card">
             <h2>Rapport und Rechnung nach dem Einsatz</h2>
             <p className="muted">Wenn ein Einsatz erledigt ist, legt Trick2 den Rapport als PDF beim Kunden unter «Dokumente» ab (mit Strasse und Datum). Hier bestimmen Sie, ob dazu automatisch ein Rechnungsentwurf entsteht.</p>
             <div className="setrow">
@@ -120,9 +132,9 @@ export default function Settings() {
               <div className="fl"><label htmlFor="s-h">Stundenansatz (Fr.)</label><input id="s-h" inputMode="decimal" value={f.hourly_rate} onChange={set('hourly_rate')} /></div>
               <div className="fl"><label htmlFor="s-t">Anfahrtspauschale (Fr.)</label><input id="s-t" inputMode="decimal" value={f.travel_fee} onChange={set('travel_fee')} /><span className="muted small">0 = keine</span></div>
             </div>
-          </section>
-          <FlatRatesCard />
-          <section className="card" aria-label="Mehrwertsteuer">
+          </section>}
+          {show.rates && <FlatRatesCard />}
+          {show.vat && <section className="card" aria-label="Mehrwertsteuer">
             <h2>Mehrwertsteuer</h2>
             <p className="muted small">Gilt für neue Rechnungen und Offerten und für Rechnungen aus Rapporten. Auf jedem Beleg einzeln änderbar.</p>
             <div className="dr-chips" role="group" aria-label="MWST-Satz wählen">
@@ -134,8 +146,8 @@ export default function Settings() {
               <div className="fl"><label htmlFor="s-v">MWST-Satz (%)</label><input id="s-v" inputMode="decimal" value={f.vat_rate} onChange={set('vat_rate')} /><span className="muted small">0 = nicht MWST-pflichtig (keine MWST auf Belegen)</span></div>
               <div className="fl"><label htmlFor="s-u">MWST-Nummer</label><input id="s-u" value={f.vat_no} onChange={set('vat_no')} placeholder="CHE-123.456.789 MWST" /></div>
             </div>
-          </section>
-          <section className="card">
+          </section>}
+          {show.invoice && <section className="card">
             <h2>Angaben auf Rechnungen</h2>
             <p className="muted small">{me.company?.name}{me.company?.address ? ` · ${me.company.address}` : ''}</p>
             <div className="fl"><label htmlFor="s-i">IBAN (für QR-Rechnung)</label><input id="s-i" value={f.iban} onChange={set('iban')} placeholder="CH.. .... .... .... .... ." /></div>
@@ -148,16 +160,16 @@ export default function Settings() {
               <div className="fl"><label htmlFor="s-d">Zahlungsfrist (Tage)</label><input id="s-d" inputMode="numeric" value={f.payment_days} onChange={set('payment_days')} /></div>
               <div className="fl"><label htmlFor="s-x">Schlusstext</label><input id="s-x" value={f.invoice_text} onChange={set('invoice_text')} placeholder="Vielen Dank für Ihren Auftrag." /></div>
             </div>
-          </section>
-          <MailSettingsCard f={f as unknown as MailForm} set={(k, v) => setF((o) => ({ ...o!, [k]: v }))} email={f.email} company={me.company?.name ?? ''}
+          </section>}
+          {show.mail && <MailSettingsCard f={f as unknown as MailForm} set={(k, v) => setF((o) => ({ ...o!, [k]: v }))} email={f.email} company={me.company?.name ?? ''}
             mode={mailMode} setMode={setMailMode} bcc={mailBcc} setBcc={setMailBcc} pw={pw} setPw={setPw} pwSet={pwSet} pwDrop={pwDrop} setPwDrop={setPwDrop}
-            testing={testing || busy} err={mailErr} onTest={() => void testMail()} />
-          <section className="card">
+            testing={testing || busy} err={mailErr} onTest={() => void testMail()} />}
+          {show.work && <section className="card">
             <h2>Arbeitszeit</h2>
             <div className="fl narrow"><label htmlFor="s-a">Sollzeit pro Woche (Stunden, Mo–Fr)</label><input id="s-a" inputMode="decimal" value={f.weekly_hours} onChange={set('weekly_hours')} /></div>
-          </section>
+          </section>}
           <ErrorBox msg={msg} />
-          <div><button className="btn pri" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Einstellungen speichern'}</button></div>
+          {anyForm && <div><button className="btn pri" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Einstellungen speichern'}</button></div>}
         </form>
       )}
     </AppShell>

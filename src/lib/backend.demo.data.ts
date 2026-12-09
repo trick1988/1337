@@ -191,15 +191,15 @@ export function demoData(ctx: Ctx): DataApi {
         return !!x.machine_id && has('maschinen', w) && machineSeen(x.machine_id);
       case 'channels':
         if (op === 'r') return has('nachrichten') && (member(x.id) || (x.kind !== 'direkt' && isAdmin()));
-        return x.kind !== 'direkt' && isAdmin();
+        return has('nachrichten') && x.kind !== 'direkt' && isAdmin();
       case 'channel_members':
         if (op === 'r') return has('nachrichten') && (member(x.channel_id) || isAdmin());
-        if (op === 'u') return x.profile_id === uid();
-        return chKind(x.channel_id) !== 'direkt' && isAdmin();
+        if (op === 'u') return has('nachrichten') && x.profile_id === uid();
+        return has('nachrichten') && chKind(x.channel_id) !== 'direkt' && isAdmin();
       case 'messages':
         if (op === 'r') return has('nachrichten') && member(x.channel_id);
         if (op === 'i') return has('nachrichten') && member(x.channel_id) && x.sender_id === uid();
-        return op === 'd' && x.sender_id === uid();
+        return op === 'd' && has('nachrichten') && x.sender_id === uid();
       case 'invoices': return op === 'd' ? hasDel('buchhaltung') : has('buchhaltung', w);
       case 'company_settings': return op === 'r' || isAdmin();
       case 'customer_documents':
@@ -222,17 +222,17 @@ export function demoData(ctx: Ctx): DataApi {
         if (!(isAdmin() || leadsPerson(x.profile_id) || (x.profile_id !== uid() && canPerson('personalplanung', x.profile_id, need)))) return false;
         return op === 'd' || (activeHere(x.profile_id) && (!x.type_id || rowsOf('shift_types').some((t) => t.id === x.type_id && t.company_id === myCo())));
       }
-      case 'planner_prefs': return x.profile_id === uid() && Array.isArray(x.people_order);
-      case 'pay_settings': case 'leave_entries': return canPayroll() || (op === 'r' && x.profile_id === uid());
+      case 'planner_prefs': return has('einsatzplanung') && x.profile_id === uid() && Array.isArray(x.people_order);
+      case 'pay_settings': case 'leave_entries': return canPayroll() || (op === 'r' && x.profile_id === uid() && has('mitarbeiterbereich'));
       case 'pay_company': return canPayroll();
-      case 'payslips': return canPayroll() || (op === 'r' && x.profile_id === uid() && x.status === 'freigegeben');
+      case 'payslips': return canPayroll() || (op === 'r' && x.profile_id === uid() && x.status === 'freigegeben' && has('mitarbeiterbereich'));
       case 'stock_aliases': return has('lager', w);
       case 'vehicle_receipts':
         if (op === 'r') return has('fahrzeuge') && (x.profile_id === uid() || canPerson('fahrzeuge', x.profile_id));
         if (op === 'i') return has('fahrzeuge') && x.profile_id === uid() && (!x.vehicle_id || vehicleSeen(x.vehicle_id));
         return has('fahrzeuge') && (x.profile_id === uid() || canPerson('fahrzeuge', x.profile_id, op === 'd' ? 'loeschen' : 'bearbeiten'))
           && (op === 'd' || !x.vehicle_id || vehicleSeen(x.vehicle_id));
-      case 'flat_rates': return op === 'r' ? isAdmin() || has('einsatzplanung') || has('buchhaltung') : isAdmin();
+      case 'flat_rates': return (has('einsatzplanung') || has('buchhaltung')) && (op === 'r' || isAdmin());
       // Versandprotokoll: lesen mit Buchhaltung, schreiben nur der Versand selbst (wie mail_log in 0011_mailversand.sql)
       case 'mail_log': return op === 'r' && has('buchhaltung');
       // Anfragen (wie die Policies in 0013_anfragen.sql)

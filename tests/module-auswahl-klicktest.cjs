@@ -1,6 +1,7 @@
 // Klicktest: Module pro Firma, alle oder einzeln (0024_module_auswahl.sql). Der Superadmin legt eine Firma mit
 // «Einzeln auswählen» (nur Zeiterfassung) und eigenem Preis an, schaltet im Firmenprofil alle frei, alle ab (mit Rückfrage)
-// und einzeln wieder ein. Die Firma mit nur Zeiterfassung sieht nur dieses Modul und vergibt nur dafür Rechte.
+// und einzeln wieder ein. Die Firma mit nur Zeiterfassung sieht nur dieses Modul, vergibt nur dafür Rechte und sieht in den
+// Einstellungen nur die passenden Bereiche.
 // Start: npm run build:demo && node tests/module-auswahl-klicktest.cjs   (Screenshots: SHOTS=<ordner>)
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -129,6 +130,15 @@ const ALL = 15;
   ok(/Zeiterfassung/.test(rights) && !/Einsatzplanung|Buchhaltung|Lagerverwaltung/.test(rights), 'Rechte-Tabelle zeigt nur die Zeiterfassung');
   ok(/von 1 Modulen|1 von 1/.test(rights), 'Rechte: «1 von 1 Modulen»');
   await p.screenshot({ path: S + 'm5-rechte.png' });
+
+  // Einstellungen: nur Bereiche, die zu den Modulen der Firma gehören (hier Arbeitszeit für die Zeiterfassung, dazu das Logo)
+  await p.goto(URL + '#/einstellungen'); await p.waitForSelector('.settings');
+  const heads = await p.locator('.settings h2').allInnerTexts();
+  ok(heads.includes('Firmenlogo') && heads.includes('Arbeitszeit'), 'Einstellungen der Zeit AG: Firmenlogo und Arbeitszeit (' + heads.join(', ') + ')');
+  ok(!heads.some((t) => /Rapport|Pauschal|Mehrwertsteuer|Rechnungen|E-Mail/.test(t)), 'Keine Einstellungen zu Einsatzplanung, Buchhaltung oder E-Mail-Versand');
+  await p.fill('#s-a', '40'); await p.getByRole('button', { name: 'Einstellungen speichern' }).click();
+  ok(await seen(p.getByText('Einstellungen gespeichert.'), 4000), 'Arbeitszeit lässt sich speichern');
+  await p.screenshot({ path: S + 'm7-einstellungen.png' });
 
   // ---------- Handy: Profil der Firma als Superadmin ----------
   const h = await ctx.newPage(); await h.setViewportSize({ width: 390, height: 844 });
