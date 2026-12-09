@@ -107,7 +107,7 @@ const MON = day(0), SAT = day(5), SUN = day(6);
   const mon = new Date(MON + 'T00:00:00');
   ok((await p.locator('.sp-range').innerText()) === `Montag, ${mon.getDate()}. ${MONTHS[mon.getMonth()]} ${mon.getFullYear()}`, 'Tagesansicht: Montag');
   ok(await count(p.locator('.sp-bar'), 3) === 3, 'Montag: 3 Schichten als Balken');
-  ok(await p.locator('.sp-brk').count() === 3, 'Pausen als Streifen im Balken');
+  ok(await count(p.locator('.sp-brk'), 3) === 3, 'Pausen als Streifen im Balken');
   await p.screenshot({ path: S + 'pp-2-tag.png' });
   for (let i = 0; i < 6; i++) await p.getByRole('button', { name: 'Nächster Tag' }).click();
   ok(await seen(p.locator('.sp-bar.prev[aria-label^="Daniel Steiner: seit Vortag, Nachtschicht"]')), 'Sonntag: Nachtschicht vom Samstag wird bis 06:00 angezeigt');
