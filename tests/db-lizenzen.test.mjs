@@ -147,5 +147,15 @@ ok(log.some((a) => a === 'Lizenzanfrage freigeschaltet: 4 weitere, jetzt 7') && 
 ok(log.some((a) => a === 'Lizenzanfrage abgelehnt (3 weitere): Zuerst offene Rechnung begleichen'), 'Protokoll: abgelehnt mit Grund');
 ok(log.some((a) => a === 'Lizenzanfrage zurückgezogen (1 weitere)'), 'Protokoll: zurückgezogen');
 
+// Lizenzpreis (0023_lizenzpreis.sql): neue Firmen Fr. 35.–, bestehende behalten ihren Preis
+const before = (await db.query(`select id, price_per_license::numeric p from companies order by id`)).rows;
+const m23 = read('0023_lizenzpreis.sql');
+await db.exec(m23); await db.exec(m23);
+ok(true, 'Migration 0023 läuft (auch zweimal)');
+const after = (await db.query(`select id, price_per_license::numeric p from companies order by id`)).rows;
+ok(JSON.stringify(before) === JSON.stringify(after), 'Bestehende Firmen behalten ihren Preis');
+const neu = (await db.query(`insert into companies(id, name) values (gen_random_uuid(), 'Neue Firma 35') returning price_per_license::text p`)).rows[0];
+ok(neu.p === '35.00', `Neue Firma: Fr. 35.– pro Lizenz (${neu.p})`);
+
 console.log(fails ? `\n${fails} FEHLER` : '\nAlle Prüfungen zu den Lizenzen bestanden.');
 process.exit(fails ? 1 : 0);

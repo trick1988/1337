@@ -1,6 +1,6 @@
 // Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
 // Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
-import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, Perm, PermMap, Profile } from './types';
+import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type Employee, type LicenseRequest, type ModuleKey, type Perm, type PermMap, type Profile } from './types';
 import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
@@ -32,7 +32,7 @@ function normPerm(k: ModuleKey, p: Perm, self?: string): Perm {
 
 function seed(): DemoDB {
   const co = (id: string, name: string, branch: string, lic: number, extra: number, until: string, status: Company['status'], mods = ALL): DemoCompany =>
-    ({ id, name, branch, address: null, status, license_count: lic, price_per_license: 40, subscription_until: until, created_at: '2026-01-10T09:00:00Z', modules: mods, extra_used: extra });
+    ({ id, name, branch, address: null, status, license_count: lic, price_per_license: LICENSE_PRICE, subscription_until: until, created_at: '2026-01-10T09:00:00Z', modules: mods, extra_used: extra });
   const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
     ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
   // Techniker/in: überall nur die eigenen Einträge, Monitoring bearbeiten, nichts löschen
@@ -277,7 +277,7 @@ export function demoBackend(): Backend {
       if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
       if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
       const id = 'c' + ++db.seq;
-      db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: 40, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
+      db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: LICENSE_PRICE, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
       (db.data.plan_articles ??= []).push(...defaultArticles(id));
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
       log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);

@@ -21,6 +21,7 @@ import Loehne, { canPayroll } from './Loehne';
 import { MAIL_ICON, MailDialog } from './MailDialog';
 import Mahnwesen from './Mahnwesen';
 import type { PdfDunning } from './pdf';
+import Treuhand from './Treuhand';
 import Zahlungen from './Zahlungen';
 import { OfferLayoutCard } from './OfferLayoutCard';
 import * as O from './offerLayout';
@@ -33,6 +34,7 @@ export default function Buchhaltung(p: ModProps) {
       <Route path="loehne/*" element={<Loehne />} />
       <Route path="mahnwesen" element={<Mahnwesen />} />
       <Route path="zahlungen" element={<Zahlungen />} />
+      <Route path="treuhand" element={<Treuhand />} />
       <Route path=":id" element={<EditorById {...p} />} />
     </Routes>
   );
@@ -137,8 +139,8 @@ function List({ edit }: ModProps) {
         </section>
       )}
       <section className="card bexio">
-        <div><h3>Export und bexio</h3><p className="muted small">CSV mit allen Belegen für die Treuhand oder den Import in bexio. Eine direkte bexio-Anbindung ist vorbereitet und folgt.</p></div>
-        <button className="btn" onClick={csv} disabled={!all.length}>CSV exportieren</button>
+        <div><h3>Treuhand-Export und bexio</h3><p className="muted small">Für einen Monat, ein Quartal oder ein Jahr: Buchungsjournal, Rechnungen, Zahlungen, offene Posten, Ausgaben, Spesen und Löhne mit allen Belegen als ZIP für die Treuhand. Dazu die CSV mit allen Belegen für den Import in bexio.</p></div>
+        <span className="row wrap"><button className="btn pri" onClick={() => nav('treuhand')}>Treuhand-Export</button><button className="btn" onClick={csv} disabled={!all.length}>CSV exportieren</button></span>
       </section>
     </AppShell>
   );

@@ -46,7 +46,7 @@ async function open(ctx, who, keep) {
   await p.goto(URL + '#/superadmin/firma/c1');
   const card = p.getByRole('region', { name: 'Rechnungen von Trick2' });
   ok(await seen(card), 'Firmenprofil: Karte «Rechnungen von Trick2»');
-  ok((await text(card)).includes('10 Lizenzen × Fr. 40.– = Fr. 400.– pro Monat'), 'Karte nennt Lizenzen × Preis');
+  ok((await text(card)).includes('10 Lizenzen × Fr. 35.– = Fr. 350.– pro Monat'), 'Karte nennt Lizenzen × Preis');
   ok(await seen(card.getByText('Noch keine Rechnungen')), 'Muster AG hat noch keine Rechnung');
   // Nummern fortlaufend pro Jahr (die Demo hat schon zwei Beispielrechnungen)
   const pre = (await db(p)).t2.invoices.filter((i) => i.number.startsWith(`T2-${year}-`)).length;
@@ -57,7 +57,7 @@ async function open(ctx, who, keep) {
   const dlg = p.getByRole('dialog', { name: 'Lizenzrechnung an Muster Schädlingsbekämpfung AG' });
   ok(await seen(dlg), 'Dialog «Lizenzrechnung an …»');
   await p.waitForFunction(() => document.querySelector('#t2-s')?.value);
-  ok(await p.inputValue('#t2-l') === '10' && await p.inputValue('#t2-p') === '40', 'Lizenzen 10 und Preis 40 aus dem Abo der Firma');
+  ok(await p.inputValue('#t2-l') === '10' && await p.inputValue('#t2-p') === '35', 'Lizenzen 10 und Preis 35 aus dem Abo der Firma');
   ok(await p.inputValue('#t2-n') === 'Muster Schädlingsbekämpfung AG', 'Firmenname vorausgefüllt');
   ok(await p.inputValue('#t2-s') === 'Tössfeldstrasse 30' && await p.inputValue('#t2-z') === '8406' && await p.inputValue('#t2-o') === 'Winterthur', 'Adresse aus dem Firmenprofil (Strasse, PLZ, Ort)');
   ok(await p.inputValue('#t2-c') === 'Reto Meier', 'z. H. der Firmen-Admin');
@@ -65,20 +65,20 @@ async function open(ctx, who, keep) {
   ok(await dlg.getByRole('button', { name: '+ reto.meier@muster-sb.ch' }).isVisible(), 'E-Mail des Firmen-Admins als Vorschlag');
   ok(await dlg.getByRole('radio', { name: '1 Jahr' }).getAttribute('aria-checked') === 'true', 'Zeitraum: 1 Jahr vorgewählt');
   let sum = await text(p.locator('.t2sum'));
-  ok(sum.includes('10 Lizenzen × 12 Monate × Fr. 40.– = Fr. 4’800.–') && sum.includes('MWST 8.1 %: Fr. 388.80') && sum.includes('Total Fr. 5’188.80'), 'Vorschau: 4800 + 8.1 % MWST = 5188.80');
+  ok(sum.includes('10 Lizenzen × 12 Monate × Fr. 35.– = Fr. 4’200.–') && sum.includes('MWST 8.1 %: Fr. 340.20') && sum.includes('Total Fr. 4’540.20'), 'Vorschau: 4200 + 8.1 % MWST = 4540.20');
   await dlg.getByRole('radio', { name: '3 Monate' }).click();
   sum = await text(p.locator('.t2sum'));
-  ok(sum.includes('= Fr. 1’200.–') && sum.includes('Total Fr. 1’297.20'), 'Vorschau 3 Monate: 1200 + 97.20 = 1297.20');
+  ok(sum.includes('= Fr. 1’050.–') && sum.includes('Total Fr. 1’135.05'), 'Vorschau 3 Monate: 1050 + 85.05 = 1135.05');
   ok(await dlg.getByText('Von: Trick2 <info@trick2.com>').isVisible(), 'Absender info@trick2.com');
   await p.fill('#t2-x', 'Danke für Ihr Vertrauen.');
   await p.screenshot({ path: S + 'r1-dialog.png' });
 
   // ---------- Ein Klick: erstellen und senden ----------
   await dlg.getByRole('button', { name: 'Rechnung senden' }).click();
-  ok(await seen(p.getByText(`Rechnung ${N3} über Fr. 1’297.20 an info@muster-sb.example gesendet`)), 'Meldung: Rechnung gesendet (Nummer fortlaufend)');
+  ok(await seen(p.getByText(`Rechnung ${N3} über Fr. 1’135.05 an info@muster-sb.example gesendet`)), 'Meldung: Rechnung gesendet (Nummer fortlaufend)');
   await dlg.waitFor({ state: 'detached' });
   let inv = (await db(p)).t2.invoices.find((i) => i.company_id === 'c1');
-  ok(inv && inv.status === 'versendet' && inv.total === 1297.2 && inv.licenses === 10 && inv.months === 3 && inv.sent_to === 'info@muster-sb.example', 'Gespeichert: versendet, 10 Lizenzen, 3 Monate, 1297.20');
+  ok(inv && inv.status === 'versendet' && inv.total === 1135.05 && inv.licenses === 10 && inv.months === 3 && inv.sent_to === 'info@muster-sb.example', 'Gespeichert: versendet, 10 Lizenzen, 3 Monate, 1135.05');
   ok(inv && /^\d{4}-\d{2}-01$/.test(inv.period_from), 'Zeitraum beginnt am Ersten des Monats');
   const row = card.locator('tbody tr').first();
   ok((await text(row)).includes(N3) && await row.locator('select.t2sel').inputValue() === 'versendet', 'Liste: neue Rechnung mit Status «Versendet»');
@@ -93,7 +93,7 @@ async function open(ctx, who, keep) {
   ok(t.includes('Trick2') && t.includes('Beispielweg 1, 8000 Zürich') && t.includes('info@trick2.com'), 'PDF: Absender Trick2 mit Adresse und info@trick2.com');
   ok(t.includes('Muster Schädlingsbekämpfung AG') && t.includes('z. H. Reto Meier') && t.includes('8406 Winterthur'), 'PDF: Empfänger mit z. H. und Adresse');
   ok(t.includes(N3) && t.includes('Trick2 Software-Abo: 10 Lizenzen × 3 Monate') && t.includes('Lizenzmonate'), 'PDF: Nummer und Position Lizenzen × Monate');
-  ok(t.includes('1’200.00') && t.includes('97.20') && t.includes('1’297.20'), 'PDF: Zwischentotal, MWST, Total');
+  ok(t.includes('1’050.00') && t.includes('85.05') && t.includes('1’135.05'), 'PDF: Zwischentotal, MWST, Total');
   ok(t.includes('Zahlteil') && t.includes('Empfangsschein') && t.includes('CH93 0076 2011 6238 5295 7'), 'PDF: QR-Zahlteil mit IBAN von Trick2');
   ok(t.includes('CHE-123.456.789 MWST'), 'PDF: MWST-Nummer');
   if (process.env.SHOTS) fs.copyFileSync(await dl.path(), S + 'r3-rechnung.pdf');

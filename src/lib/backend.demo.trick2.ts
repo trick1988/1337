@@ -1,5 +1,5 @@
 // Demo: Rechnungen von Trick2 an die Firmen, dieselben Regeln wie 0021_trick2_rechnungen.sql. Der Versand ist nur simuliert.
-import type { Backend, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
+import { LICENSE_PRICE, type Backend, type Trick2Billing, type Trick2Contact, type Trick2Invoice } from './types';
 import { localISO } from './format';
 import { validMail, validMailHost } from './data';
 
@@ -51,9 +51,9 @@ export function demoTrick2(ctx: Ctx): T2Api {
       type To = Pick<Trick2Invoice, 'to_name' | 'to_contact' | 'to_street' | 'to_zip' | 'to_city' | 'to_email'>;
       const mk = (cid: string, to: To, n: number, back: number, months: number, lic: number, status: Trick2Invoice['status']) => {
         const date = addDays(today, -back), p = period(date, months);
-        const net = r2(lic * 40 * months), vat = r2(net * 8.1 / 100);
+        const net = r2(lic * LICENSE_PRICE * months), vat = r2(net * 8.1 / 100);
         s.t2!.invoices.push({ id: 't2i' + n, number: `T2-${date.slice(0, 4)}-00${n}`, company_id: cid, ...to, date, due_date: addDays(date, 30),
-          period_from: p.from, period_to: p.to, months, licenses: lic, price: 40, vat_rate: 8.1, net, vat, total: r05(net + vat), status,
+          period_from: p.from, period_to: p.to, months, licenses: lic, price: LICENSE_PRICE, vat_rate: 8.1, net, vat, total: r05(net + vat), status,
           sent_at: date + 'T09:12:00Z', sent_to: to.to_email, paid_at: status === 'bezahlt' ? addDays(date, 12) : null, created_by_name: 'Trick2 Inhaber', created_at: date + 'T09:10:00Z' });
       };
       mk('c2', { to_name: 'Wachdienst Beispiel GmbH', to_contact: 'Petra Kunz', to_street: 'Bahnhofstrasse 5', to_zip: '8400', to_city: 'Winterthur', to_email: 'petra.kunz@wachdienst-beispiel.ch' }, 1, 40, 12, 42, 'bezahlt');

@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/format';
-import type { Company } from '../../lib/types';
+import { LICENSE_PRICE, type Company } from '../../lib/types';
 import { LicenseRequests } from './LicenseRequests';
 
 export const STATUS: Record<Company['status'], [string, string]> = { aktiv: ['Aktiv', 'blue'], test: ['Test', 'sky'], gesperrt: ['Gesperrt', 'red'] };
@@ -107,7 +107,7 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
           <div className="fl"><label htmlFor="c-ae">E-Mail (Login) *</label><input id="c-ae" type="email" required value={f.admin_email} onChange={set('admin_email')} /></div>
         </div>
         <div className="fl"><label htmlFor="c-ap">Startpasswort *</label><input id="c-ap" required minLength={8} value={f.admin_password} onChange={set('admin_password')} /></div>
-        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * 40)} pro Monat. Alle Module sind freigeschaltet; anpassen unter «Einsehen».</p>
+        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * LICENSE_PRICE)} pro Monat. Alle Module sind freigeschaltet; anpassen unter «Einsehen».</p>
         <ErrorBox msg={err} />
       </form>
     </Modal>

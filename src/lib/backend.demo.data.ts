@@ -53,7 +53,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true,
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, treuhand: {},
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: {}, exp_flats: [] },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -482,6 +482,22 @@ export function demoData(ctx: Ctx): DataApi {
     if (x.note && String(x.note).length > 300) fail('Die Bemerkung ist zu lang (höchstens 300 Zeichen).');
   }
   // wie die Prüfungen cs_mail_* in 0011_mailversand.sql
+  // wie treuhand_ok in 0022_treuhand.sql
+  function treuhandGuard(x: Row) {
+    const j = x.treuhand ?? {};
+    const bad = () => fail('Ungültige Angaben zur Treuhand.');
+    if (typeof j !== 'object' || Array.isArray(j) || j === null) return bad();
+    const o = j as Record<string, unknown>;
+    if (Object.keys(o).some((k) => !['name', 'email', 'accounts'].includes(k))) bad();
+    if (o.name != null && (typeof o.name !== 'string' || o.name.length > 80)) bad();
+    if (o.email != null && (typeof o.email !== 'string' || o.email.length > 120 || !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,63}$/.test(o.email))) bad();
+    if (o.accounts != null) {
+      if (typeof o.accounts !== 'object' || Array.isArray(o.accounts)) bad();
+      const a = Object.entries(o.accounts as Record<string, unknown>);
+      if (a.length > 60 || a.some(([k, v]) => k.length > 40 || !/^[a-z_]+$/.test(k) || typeof v !== 'string' || !/^[0-9A-Za-z.\-]{1,12}$/.test(v))) bad();
+    }
+    x.treuhand = o;
+  }
   function mailGuard(x: Row) {
     const txt = (v: unknown) => (v == null ? null : String(v));
     if (x.mail_mode != null && !['programm', 'smtp'].includes(String(x.mail_mode))) fail('Ungültiger E-Mail-Versand.');
@@ -552,7 +568,7 @@ export function demoData(ctx: Ctx): DataApi {
   const squash = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
   function flatGuard(t: Table, x: Row, old?: Row) {
     if (t === 'company_settings' && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
-    if (t === 'company_settings') mailGuard(x);
+    if (t === 'company_settings') { mailGuard(x); treuhandGuard(x); }
     if (t === 'jobs' && x.bill_mode != null && !['pauschal', 'stunden'].includes(String(x.bill_mode))) fail('Ungültige Abrechnung.');
     if (t !== 'flat_rates') return;
     if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }

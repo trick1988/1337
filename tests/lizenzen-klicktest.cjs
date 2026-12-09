@@ -62,7 +62,7 @@ async function anlegen(p, name, email) {
   ok(await a.getByRole('button', { name: 'Anfrage senden' }).isDisabled(), 'Ohne Zahl lässt sich nichts senden');
   await a.fill('#rq-n', '5');
   ok((await text(a.locator('.modal .lictotal'))).includes('Nach der Freischaltung durch Trick2: 15 Lizenzen'), 'Vorschau: nach der Freischaltung 15 Lizenzen');
-  ok((await text(a.locator('.modal .lictotal'))).includes('Fr. 600.–'), 'Vorschau: Fr. 600.– pro Monat');
+  ok((await text(a.locator('.modal .lictotal'))).includes('Fr. 525.–'), 'Vorschau: Fr. 525.– pro Monat (15 × Fr. 35.–)');
   await a.fill('#rq-t', 'Drei Lernende ab Januar, zwei Saisonniers.');
   await a.screenshot({ path: S + 'l2-anfordern.png' });
   await a.getByRole('button', { name: 'Anfrage senden' }).click();

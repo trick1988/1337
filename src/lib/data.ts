@@ -109,7 +109,11 @@ export interface CompanySettings extends Row { iban: string | null; email: strin
   /** Spesenreglement (0017_spesen.sql): Ansatz pro km, Beleg Pflicht über Betrag (0 = immer, leer = freiwillig), Höchstbeträge, Pauschalen */
   km_rate?: number; exp_receipt_min?: number | null; exp_limits?: Partial<Record<ClaimCategory, number>>; exp_flats?: FlatAllowance[];
   /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
-  mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean }
+  mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean;
+  /** Treuhand-Export (0022_treuhand.sql): Name und E-Mail der Treuhand, eigene Kontonummern */
+  treuhand?: TreuhandSettings | null }
+/** Treuhand und Kontenplan für den Export: nur abweichende Kontonummern (Schlüssel wie ACCOUNTS in treuhand.ts) */
+export interface TreuhandSettings { name?: string | null; email?: string | null; accounts?: Record<string, string> | null }
 
 /** Belege versenden: 'programm' = Trick2 öffnet das eigene Mail-Programm, 'smtp' = Trick2 sendet direkt über das Postfach der Firma */
 export type MailMode = 'programm' | 'smtp';

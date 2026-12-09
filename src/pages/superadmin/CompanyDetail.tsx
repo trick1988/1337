@@ -6,7 +6,7 @@ import { ErrorBox, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { MODULES } from '../../lib/modules';
 import { chf, dateCH } from '../../lib/format';
-import type { AuditEntry, Company } from '../../lib/types';
+import { LICENSE_PRICE, type AuditEntry, type Company } from '../../lib/types';
 import { AuditList, TeamManager } from '../admin/Team';
 import { statusOf } from './Overview';
 import { LicenseRequests } from './LicenseRequests';
@@ -17,7 +17,7 @@ export default function CompanyDetail() {
   const [c, setC] = useState<Company | null>(null);
   const [log, setLog] = useState<AuditEntry[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [form, setForm] = useState({ status: 'aktiv' as Company['status'], license_count: 1, subscription_until: '', price_per_license: 40 });
+  const [form, setForm] = useState({ status: 'aktiv' as Company['status'], license_count: 1, subscription_until: '', price_per_license: LICENSE_PRICE });
   const [k, setK] = useState(0); // lädt Mitarbeiterliste neu
 
   const load = async () => {

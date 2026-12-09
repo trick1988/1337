@@ -8,6 +8,9 @@ export type ModuleKey =
   | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'vertraege' | 'zeiterfassung' | 'personalplanung' | 'lager'
   | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung' | 'cockpit' | 'spesen';
 
+/** Preis pro Lizenz und Monat in Franken (Standard für neue Firmen, gleich wie in der Datenbank: 0023_lizenzpreis.sql) */
+export const LICENSE_PRICE = 35;
+
 export interface Company {
   id: string;
   name: string;

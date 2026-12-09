@@ -4,6 +4,7 @@ import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../lib/backend.demo';
 import { LogoMark } from '../components/Logo';
 import { Icon } from '../components/Icon';
 import { ErrorBox } from '../components/ui';
+import { LICENSE_PRICE } from '../lib/types';
 
 // Kurzes Vorstellungsvideo (alle Module in rund 2 Minuten, 2560x1440). Musik: «Coffee or Tea» von Mixkit,
 // Mixkit Stock Music Free License (gewerbliche Nutzung im Web erlaubt, ohne Kosten). Liegt in public/video/, lädt erst beim Anklicken.
@@ -85,7 +86,7 @@ export default function Login({ authError }: { authError: string | null }) {
         <ul className="lpoints">
           <li><Icon name="check" size={18} />Auf Handy und Computer</li>
           <li><Icon name="check" size={18} />Jede Person sieht nur ihre Module</li>
-          <li><Icon name="check" size={18} />Fr. 40.– pro Lizenz und Monat</li>
+          <li><Icon name="check" size={18} />Fr. {LICENSE_PRICE}.– pro Lizenz und Monat</li>
         </ul>
         <button type="button" className="lvideo" onClick={() => setVideo(true)}>
           <span className="lvthumb">

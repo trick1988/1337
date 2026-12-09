@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import { Modal, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH } from '../../lib/format';
-import type { Company, LicenseRequest } from '../../lib/types';
+import { LICENSE_PRICE, type Company, type LicenseRequest } from '../../lib/types';
 
 export const REQ_STATUS: Record<LicenseRequest['status'], [string, string]> = {
   offen: ['Offen', 'amber'], freigeschaltet: ['Freigeschaltet', 'blue'], abgelehnt: ['Abgelehnt', 'red'], zurueckgezogen: ['Zurückgezogen', 'sky']
@@ -24,7 +24,7 @@ export function LicenseRequests({ companyId, companies, onChanged }: { companyId
   const done = companyId ? rows.filter((r) => r.status !== 'offen').slice(0, 5) : [];
   if (!open.length && !done.length) return companyId ? <p className="muted small">Keine Anfragen für weitere Lizenzen.</p> : null;
   const co = (r: LicenseRequest) => companies?.find((c) => c.id === r.company_id);
-  const price = (r: LicenseRequest) => co(r)?.price_per_license ?? 40;
+  const price = (r: LicenseRequest) => co(r)?.price_per_license ?? LICENSE_PRICE;
   // Heute: aktuelle Zahl der Firma (kann sich seit der Anfrage geändert haben), sonst die Zahl beim Anfordern
   const now = (r: LicenseRequest) => co(r)?.license_count ?? r.licenses_before;
 
