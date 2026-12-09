@@ -151,6 +151,17 @@ export function demoData(ctx: Ctx): DataApi {
   const canPriceFree = () => has('einsatzplanung') && (isAdmin() || !!ctx.me()?.price_free);
 
   type Op = 'r' | 'i' | 'u' | 'd';
+  // Dateien: zu welchen Datensätzen sie gehören (wie file_visible und file_in_use in 0026_dateien_sperre.sql)
+  const FILE_REFS: [Table, (x: Row, p: string) => boolean][] = [
+    ['customer_documents', (x, p) => x.file_path === p], ['plans', (x, p) => x.file_path === p], ['plan_item_photos', (x, p) => x.file_path === p],
+    ['vehicles', (x, p) => x.doc_path === p], ['machines', (x, p) => x.doc_path === p], ['company_settings', (x, p) => x.logo_path === p],
+    ['documents', (x, p) => x.file_path === p], ['leads', (x, p) => ids(x.photos).includes(p)], ['invoices', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)],
+    ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p]
+  ];
+  const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
+  const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
+  /** in dieser Sitzung selbst hochgeladen (in der Datenbank: eigene Datei, jünger als ein Tag) */
+  const freshFiles = new Set<string>();
   function allowed(t: Table, op: Op, x: Row): boolean {
     if (!myCo() || x.company_id !== myCo()) return false;
     const w = op !== 'r';
@@ -1194,22 +1205,26 @@ export function demoData(ctx: Ctx): DataApi {
       if (personal && who !== uid() && !canPerson('mitarbeiterbereich', who, 'bearbeiten')) fail('Nicht erlaubt.');
       const path = `${co}/${personal ? 'personal/' + who : 'shared'}/${newId()}-${name.replace(/[^\w.-]+/g, '_')}`;
       S().files[path] = url;
+      freshFiles.add(path);
       await ctx.done();
       return path;
     },
     async fileUrl(path) {
       const parts = path.split('/'), m = ctx.me();
       if (!m || parts[0] !== myCo()) fail('Nicht erlaubt.');
-      // fremde persönliche Datei: Dokumente der sichtbaren Personen, ihre Tankbelege und Spesenbelege (wie files_read und *_file_ok in 0018)
-      if (parts[1] === 'personal' && parts[2] !== uid() && !canPerson('mitarbeiterbereich', parts[2])
-        && !rowsOf('vehicle_receipts').some((r) => r.file_path === path && r.company_id === myCo() && canPerson('fahrzeuge', r.profile_id))
-        && !(has('cockpit') && rowsOf('expenses').some((r) => r.file_path === path && r.company_id === myCo()))
-        && !rowsOf('expense_claims').some((r) => r.file_path === path && r.company_id === myCo() && ((has('spesen') && canPerson('spesen', r.profile_id)) || canPayroll()))) fail('Nicht erlaubt.');
+      // Wie files_read in 0026: Die Datei gehört zu einem sichtbaren Datensatz (die Regeln prüfen Modul und Rechte).
+      // Sonst nur die eigene frische Datei oder eine ohne Datensatz, beide nur im Ordner, den man sehen darf.
+      const folder = parts[1] === 'shared' || (parts[1] === 'personal' && (parts[2] === uid() || canPerson('mitarbeiterbereich', parts[2])));
+      if (!fileVisible(path) && !(folder && (freshFiles.has(path) || !fileInUse(path)))) fail('Nicht erlaubt.');
       return S().files[path] ?? fail('Datei nicht gefunden.');
     },
     async removeFile(path) {
       // wie claim_file_locked: der Beleg genehmigter oder ausbezahlter Spesen bleibt (die Ablage meldet dann keinen Fehler)
-      if (!rowsOf('expense_claims').some((c) => c.file_path === path && ['genehmigt', 'ausbezahlt'].includes(String(c.status)))) delete S().files[path];
+      const locked = rowsOf('expense_claims').some((c) => c.file_path === path && ['genehmigt', 'ausbezahlt'].includes(String(c.status)));
+      // wie files_delete in 0026: eine Datei mit Datensatz löscht man über diesen; Tankbelege und Ausgaben mit ihren eigenen Regeln
+      const own = rowsOf('vehicle_receipts').some((r) => r.file_path === path && allowed('vehicle_receipts', 'd', r))
+        || rowsOf('expenses').some((r) => r.file_path === path && allowed('expenses', 'u', r));
+      if (!locked && (freshFiles.has(path) || own || !fileInUse(path))) delete S().files[path];
       await ctx.done();
     },
     async geocode(p) {
