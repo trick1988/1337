@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
@@ -77,7 +77,7 @@ export function T2Table({ rows, billing, pwSet, showCompany, onChanged }: {
                 <tr key={i.id}>
                   <td data-l="Rechnung"><b className="t2no">{i.number}</b><br /><span className="muted small">{dateCH(i.date)}, zahlbar bis {dateCH(i.due_date)}</span></td>
                   {showCompany && <td data-l="Firma">{i.company_id ? <Link to={`/superadmin/firma/${i.company_id}`}>{i.to_name}</Link> : i.to_name}</td>}
-                  <td data-l="Zeitraum" className="t2per">{periodShort(i)}</td>
+                  <td data-l="Zeitraum" className="t2per">{periodShort(i).split(' – ').map((x, k, a) => <Fragment key={k}>{k ? ' ' : ''}<span className="nowrap">{x}{k < a.length - 1 ? ' –' : ''}</span></Fragment>)}</td>
                   <td data-l="Lizenzen" className="num">{i.licenses} × {plural(i.months, 'Monat', 'Monate')}</td>
                   <td data-l="Total" className="num"><b>{chf(i.total)}</b></td>
                   <td data-l="Status"><span className="t2st">

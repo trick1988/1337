@@ -1066,6 +1066,11 @@ fieldset.vtform { border: 0; padding: 0; margin: 0; min-width: 0; }
 .t2new h3 { margin: 6px 0 0; font-size: 15px; }
 .t2sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding: 12px 14px; background: var(--sky); border-radius: 10px; color: var(--muted-2); font-size: 14px; }
 .t2sum b { margin-left: auto; font-size: 17px; color: var(--navy); }
+/* Laptop-Breite: Zeitraum zweizeilig, Knöpfe untereinander, damit nichts abgeschnitten wird */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .t2tbl .t2per { white-space: normal; }
+  .t2tbl .acts .btn, .t2tbl .acts .btn + .btn { display: flex; width: 100%; justify-content: center; margin: 4px 0; }
+}
 @media (max-width: 760px) {
   .t2tbl .acts { flex-wrap: wrap; gap: 6px; }
   .t2tbl .acts .btn { margin: 0; }
