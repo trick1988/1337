@@ -54,10 +54,14 @@ async function anlegen(p, name, email) {
 
   // Anfrage über 5 weitere Lizenzen
   await a.waitForSelector('#rq-n');
-  ok(await a.getByRole('dialog', { name: 'Weitere Lizenzen anfordern' }).isVisible(), 'Dialog «Weitere Lizenzen anfordern»');
-  for (let i = 0; i < 4; i++) await a.getByRole('button', { name: 'Eine Lizenz mehr' }).click();
-  ok(await a.inputValue('#rq-n') === '5', 'Stepper auf 5');
-  ok((await text(a.locator('.modal .lictotal'))).includes('neu 15 Lizenzen'), 'Vorschau: neu 15 Lizenzen');
+  const dlg = a.getByRole('dialog', { name: 'Weitere Lizenzen bei Trick2 anfordern' });
+  ok(await dlg.isVisible(), 'Dialog «Weitere Lizenzen bei Trick2 anfordern»');
+  ok(await dlg.getByRole('button', { name: /Eine Lizenz (mehr|weniger)/ }).count() === 0 && await dlg.locator('svg').count() <= 1, 'Kein Plus und kein Minus im Dialog der Firma');
+  ok((await text(dlg)).includes('Weitere Lizenzen schaltet nur Trick2 frei') && (await text(dlg)).includes('Mit der Anfrage ändert sich noch nichts'), 'Dialog sagt klar: nur Trick2 schaltet frei');
+  await a.fill('#rq-n', '');
+  ok(await a.getByRole('button', { name: 'Anfrage senden' }).isDisabled(), 'Ohne Zahl lässt sich nichts senden');
+  await a.fill('#rq-n', '5');
+  ok((await text(a.locator('.modal .lictotal'))).includes('Nach der Freischaltung durch Trick2: 15 Lizenzen'), 'Vorschau: nach der Freischaltung 15 Lizenzen');
   ok((await text(a.locator('.modal .lictotal'))).includes('Fr. 600.–'), 'Vorschau: Fr. 600.– pro Monat');
   await a.fill('#rq-t', 'Drei Lernende ab Januar, zwei Saisonniers.');
   await a.screenshot({ path: S + 'l2-anfordern.png' });
@@ -75,7 +79,7 @@ async function anlegen(p, name, email) {
   await a.locator('.licreq.wait').getByRole('button', { name: 'Ändern' }).click();
   await a.waitForSelector('#rq-n');
   ok(await a.inputValue('#rq-n') === '5' && await a.inputValue('#rq-t') === 'Drei Lernende ab Januar, zwei Saisonniers.', 'Ändern: Zahl und Bemerkung vorausgefüllt');
-  await a.getByRole('button', { name: 'Eine Lizenz mehr' }).click(); await a.getByRole('button', { name: 'Eine Lizenz mehr' }).click();
+  await a.fill('#rq-n', '7');
   await a.getByRole('button', { name: 'Anfrage ändern' }).click();
   await a.waitForTimeout(400);
   ok((await text(a.locator('.licreq.wait'))).includes('7 weitere Lizenzen'), 'Banner: jetzt 7 weitere Lizenzen');

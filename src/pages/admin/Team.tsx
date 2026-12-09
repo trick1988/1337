@@ -366,27 +366,27 @@ function LicenseDialog({ company, onClose, onSave }: { company: Company; onClose
   );
 }
 
-/** Firmen-Admin: weitere Lizenzen bei Trick2 anfordern (oder die offene Anfrage ändern) */
+/** Firmen-Admin: weitere Lizenzen bei Trick2 anfordern (oder die offene Anfrage ändern). Bewusst ohne Plus/Minus:
+ *  Die Firma fügt keine Lizenzen hinzu, sie nennt nur die gewünschte Anzahl; freischalten kann allein Trick2. */
 function RequestDialog({ company, open, onClose, onSave }: { company: Company; open: LicenseRequest | null; onClose: () => void; onSave: (n: number, note: string) => Promise<void> }) {
   const max = Math.max(1, Math.min(200, 500 - company.license_count));
-  const [n, setN] = useState(Math.min(max, open?.additional ?? 1));
+  const [v, setV] = useState(String(Math.min(max, open?.additional ?? 1)));
   const [note, setNote] = useState(open?.note ?? '');
   const [busy, setBusy] = useState(false);
+  const n = /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  const valid = Number.isInteger(n) && n >= 1 && n <= max;
   const p = company.price_per_license;
   return (
-    <Modal title="Weitere Lizenzen anfordern" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
-      <button className="btn pri" disabled={busy} onClick={async () => { setBusy(true); await onSave(n, note); setBusy(false); }}>{open ? 'Anfrage ändern' : 'Anfrage senden'}</button></>}>
-      <p className="muted small">Heute {company.license_count} Lizenzen, davon {company.used} genutzt. Wie viele weitere brauchen Sie?</p>
-      <div className="licedit">
-        <button className="btn" onClick={() => setN(Math.max(1, n - 1))} aria-label="Eine Lizenz weniger" disabled={n <= 1}><Icon name="minus" /></button>
-        <label htmlFor="rq-n" className="sr">Weitere Lizenzen</label>
-        <input id="rq-n" type="number" min={1} max={max} value={n} onChange={(e) => setN(Math.max(1, Math.min(max, Number(e.target.value) || 1)))} />
-        <button className="btn" onClick={() => setN(Math.min(max, n + 1))} aria-label="Eine Lizenz mehr" disabled={n >= max}><Icon name="plus" /></button>
-      </div>
-      <p className="lictotal">neu <b>{company.license_count + n} Lizenzen</b> · <b>{chf((company.license_count + n) * p)}</b> pro Monat <span className="muted">(+ {chf(n * p)})</span></p>
+    <Modal title="Weitere Lizenzen bei Trick2 anfordern" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn pri" disabled={busy || !valid} onClick={async () => { setBusy(true); await onSave(n, note); setBusy(false); }}>{open ? 'Anfrage ändern' : 'Anfrage senden'}</button></>}>
+      <p>Sie haben heute <b>{company.license_count} {company.license_count === 1 ? 'Lizenz' : 'Lizenzen'}</b> ({company.used} genutzt). Weitere Lizenzen schaltet nur Trick2 frei, nach der Bezahlung.</p>
+      <div className="fl rqn"><label htmlFor="rq-n">Wie viele weitere Lizenzen möchten Sie anfordern?</label>
+        <input id="rq-n" inputMode="numeric" autoComplete="off" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d]/g, '').slice(0, 3))} aria-invalid={!valid} />
+        {!valid && <span className="muted small">Bitte eine Zahl von 1 bis {max} eingeben.</span>}</div>
+      {valid && <p className="lictotal small">Nach der Freischaltung durch Trick2: <b>{company.license_count + n} Lizenzen</b> · {chf((company.license_count + n) * p)} pro Monat <span className="muted">(+ {chf(n * p)})</span></p>}
       <div className="fl"><label htmlFor="rq-t">Bemerkung an Trick2 (freiwillig)</label>
         <textarea id="rq-t" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. ab wann Sie die Lizenzen brauchen" /></div>
-      <p className="note">Trick2 stellt Ihnen die zusätzlichen Lizenzen in Rechnung und schaltet sie nach der Bezahlung frei. Den Stand sehen Sie hier unter «Mitarbeiter &amp; Rechte».</p>
+      <p className="note">Mit der Anfrage ändert sich noch nichts: Sie behalten {company.license_count} {company.license_count === 1 ? 'Lizenz' : 'Lizenzen'}, bis Trick2 die weiteren freischaltet. Den Stand sehen Sie hier unter «Mitarbeiter &amp; Rechte».</p>
     </Modal>
   );
 }
