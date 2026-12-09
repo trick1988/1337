@@ -15,7 +15,11 @@ const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() =>
 const store = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)).data, KEY);
 const todayOf = (p) => p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
 const crew = (j) => [j.assignee_id, ...(j.team_ids || [])].filter(Boolean);
+// Die Beispieldaten hängen vom Wochentag ab (am Mittwoch hat Daniel um 13:30 einen eigenen Auftrag, dann fehlt der Auftrag zu zweit
+// mit Lea). Der Test läuft deshalb immer an einem Dienstag um 10:00 (der Dienstag dieser Woche), die Uhr läuft normal weiter.
+const TUESDAY = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 5) % 7)); d.setHours(10, 0, 0, 0); return d; })();
 async function prepare(ctx) {
+  await ctx.clock.install({ time: TUESDAY }); await ctx.clock.resume();
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
 }
