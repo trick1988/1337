@@ -26,9 +26,9 @@ const texts = (buf) => {
 /** Unterkante des Logos in mm von oben (aus «w 0 0 h x y cm /I.. Do») */
 const logoBottom = (buf) => { for (const m of buf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)endstream/g)) { let t; try { t = zlib.inflateSync(Buffer.from(m[1], 'latin1'), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('latin1'); } catch { continue; } const c = t.match(/[\d.]+ 0 0 [\d.]+ [\d.-]+ ([\d.-]+) cm\s*\/I\d+ Do/); if (c) return (841.89 - c[1]) * 25.4 / 72; } return null; };
 const hasImage = (buf) => !!buf && buf.toString('latin1').includes('/Subtype /Image');
-const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v18')));
+const db = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('trick2-demo-v19')));
 /** Demo-Daten in ein anderes Gerät übernehmen, ohne die Anmeldung */
-const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v18')); d.session = null; return JSON.stringify({ 'trick2-demo-v18': JSON.stringify(d) }); });
+const copyStore = (p) => p.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v19')); d.session = null; return JSON.stringify({ 'trick2-demo-v19': JSON.stringify(d) }); });
 async function login(p, label, reset = true) {
   await p.goto(URL); if (reset) { await p.evaluate(() => localStorage.clear()); await p.reload(); }
   await p.getByRole('button', { name: new RegExp('^' + label) }).click(); await p.waitForSelector('.tiles');

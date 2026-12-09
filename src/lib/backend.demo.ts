@@ -1,6 +1,6 @@
 // Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
 // Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
-import type { AuditEntry, Backend, Company, Employee, ModuleKey, Perm, PermMap, Profile } from './types';
+import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, Perm, PermMap, Profile } from './types';
 import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
@@ -9,10 +9,10 @@ import { demoData } from './backend.demo.data';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v18';  // v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
+const KEY = 'trick2-demo-v19';  // v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -68,6 +68,9 @@ function seed(): DemoDB {
       u('a5', 'c5', 'admin', 'Mirjam Arnold', 'mirjam.arnold@facility-demo.ch', 'Leiterin Betrieb'),
       u('a6', 'c6', 'admin', 'Luca Moser', 'luca.moser@kammerjaeger-test.ch', 'Inhaber')
     ],
+    // Der Werkhof hat weitere Lizenzen angefordert (der Superadmin sieht die Anfrage in der Übersicht)
+    licreq: [{ id: 'lr1', company_id: 'c4', company_name: null, requested_by_name: 'Hans Vogel', additional: 5, note: 'Zwei Saisonniers für den Winterdienst und drei Lernende ab Januar.',
+      licenses_before: 25, status: 'offen', granted: null, answer: '', created_at: new Date(Date.now() - 2 * 864e5).toISOString(), handled_at: null, handled_by_name: null }],
     audit: [
       { id: 'x3', company_id: 'c1', actor_name: 'Reto Meier', action: 'Rechte Beat Hug: Buchhaltung sehen, bearbeiten, löschen', created_at: new Date(Date.now() - 864e5).toISOString() },
       { id: 'x2', company_id: 'c6', actor_name: 'Trick2 Inhaber', action: 'Firma angelegt: Kammerjäger Test (8 Lizenzen)', created_at: new Date(Date.now() - 14 * 864e5).toISOString() },
@@ -192,12 +195,62 @@ export function demoBackend(): Backend {
       await done();
     },
     async setLicenseCount(cid, n) {
-      if (!isSuper() && !isAdminOf(cid)) fail('Nicht erlaubt.');
+      if (!isSuper()) fail('Nicht erlaubt: Lizenzen schaltet nur Trick2 frei. Bitte weitere Lizenzen anfordern.');
       const c = companyOf(cid);
       if (n < 1 || n > 500) fail('Bitte 1 bis 500 Lizenzen wählen.');
       if (n < used(cid)) fail(`Es sind ${used(cid)} Benutzer aktiv. Bitte zuerst Benutzer deaktivieren.`);
       log(cid, `${c.name}: Lizenzen ${c.license_count} → ${n}`);
       c.license_count = n; await done();
+    },
+    // Wie 0019: anfordern nur der Firmen-Admin (eine offene Anfrage pro Firma), freischalten oder ablehnen nur der Superadmin
+    async listLicenseRequests(cid) {
+      await wait();
+      if (!isSuper() && !(cid && isAdminOf(cid))) fail('Nicht erlaubt.');
+      return (db.licreq ?? []).filter((r) => !cid || r.company_id === cid)
+        .map((r) => ({ ...r, company_name: db.companies.find((c) => c.id === r.company_id)?.name ?? null }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async requestLicenses(add, note) {
+      const cid = me()?.company_id ?? null;
+      if (!cid || !isAdminOf(cid)) fail('Nicht erlaubt: Weitere Lizenzen fordert die Administration der Firma an.');
+      if (!Number.isInteger(add) || add < 1 || add > 200) fail('Bitte 1 bis 200 weitere Lizenzen wählen.');
+      const c = companyOf(cid!);
+      if (c.license_count + add > 500) fail('Höchstens 500 Lizenzen pro Firma.');
+      const n = note.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 500);
+      db.licreq ??= [];
+      const open = db.licreq.find((r) => r.company_id === cid && r.status === 'offen');
+      const fields = { additional: add, note: n, requested_by_name: me()!.full_name, licenses_before: c.license_count, created_at: nowISO() };
+      if (open) Object.assign(open, fields);
+      else db.licreq.push({ id: 'lr' + ++db.seq, company_id: cid!, company_name: null, status: 'offen', granted: null, answer: '', handled_at: null, handled_by_name: null, ...fields });
+      log(cid, `Lizenzen angefordert: ${add} weitere (bisher ${c.license_count})`);
+      await done();
+    },
+    async withdrawLicenseRequest(rid) {
+      const r = (db.licreq ?? []).find((x) => x.id === rid) ?? fail('Nicht erlaubt.');
+      if (!isAdminOf(r.company_id)) fail('Nicht erlaubt.');
+      if (r.status !== 'offen') fail('Diese Anfrage ist nicht mehr offen.');
+      Object.assign(r, { status: 'zurueckgezogen', handled_at: nowISO(), handled_by_name: me()!.full_name });
+      log(r.company_id, `Lizenzanfrage zurückgezogen (${r.additional} weitere)`);
+      await done();
+    },
+    async handleLicenseRequest(rid, approve, granted, answer = '') {
+      if (!isSuper()) fail('Nicht erlaubt.');
+      const r = (db.licreq ?? []).find((x) => x.id === rid) ?? fail('Anfrage nicht gefunden.');
+      if (r.status !== 'offen') fail('Diese Anfrage ist nicht mehr offen.');
+      const c = companyOf(r.company_id), a = answer.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 500);
+      if (approve) {
+        const g = granted ?? r.additional;
+        if (!Number.isInteger(g) || g < 1 || g > 200) fail('Bitte 1 bis 200 Lizenzen freischalten.');
+        if (c.license_count + g > 500) fail('Höchstens 500 Lizenzen pro Firma.');
+        log(c.id, `${c.name}: Lizenzen ${c.license_count} → ${c.license_count + g}`);
+        c.license_count += g;
+        Object.assign(r, { status: 'freigeschaltet', granted: g, answer: a, handled_at: nowISO(), handled_by_name: me()!.full_name });
+        log(c.id, `Lizenzanfrage freigeschaltet: ${g} weitere, jetzt ${c.license_count}`);
+      } else {
+        Object.assign(r, { status: 'abgelehnt', answer: a, handled_at: nowISO(), handled_by_name: me()!.full_name });
+        log(c.id, `Lizenzanfrage abgelehnt (${r.additional} weitere)${a ? ': ' + a : ''}`);
+      }
+      await done();
     },
     async listCompanies() { await wait(); if (!isSuper()) fail('Nur Superadmin.'); return db.companies.map(view).sort((a, b) => a.name.localeCompare(b.name)); },
     async getCompany(id) { await wait(); if (!isSuper() && me()?.company_id !== id) fail('Nicht erlaubt.'); return view(companyOf(id)); },

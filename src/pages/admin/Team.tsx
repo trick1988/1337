@@ -5,9 +5,9 @@ import { Icon } from '../../components/Icon';
 import { Avatar, Check, ErrorBox, LicenseMeter, Modal, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { MODULES, SCOPE_LABEL, isPersonModule, newPerm } from '../../lib/modules';
-import { chf, dateTimeCH, firstName, randomPassword } from '../../lib/format';
+import { chf, dateCH, dateTimeCH, firstName, randomPassword } from '../../lib/format';
 import type { Machine, Vehicle } from '../../lib/data';
-import type { AuditEntry, Company, Employee, ModuleKey, Perm, Scope } from '../../lib/types';
+import type { AuditEntry, Company, Employee, LicenseRequest, ModuleKey, Perm, Scope } from '../../lib/types';
 
 // «Personalplanung: Zugriff» = sieht den eigenen Schichtplan; «bearbeiten» = plant Schichten (eigene Gruppen oder freigegebene Personen)
 // Ohne Angabe sieht die Person in den persönlichen Modulen nur die eigenen Einträge («all» = Einträge aller).
@@ -34,18 +34,22 @@ export function TeamManager({ companyId }: { companyId: string }) {
   const [company, setCompany] = useState<Company | null>(null);
   const [emps, setEmps] = useState<Employee[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
-  const [dlg, setDlg] = useState<null | 'new' | 'lic' | 'pw' | 'log'>(null);
+  const [dlg, setDlg] = useState<null | 'new' | 'lic' | 'req' | 'pw' | 'log'>(null);
+  const [reqs, setReqs] = useState<LicenseRequest[]>([]);
+  // Lizenzen ändert nur der Superadmin; der Firmen-Admin fordert weitere bei Trick2 an
+  const superView = me.profile.role === 'superadmin';
   const [pick, setPick] = useState<null | { mod: ModuleKey } | { asset: 'fahrzeuge' | 'maschinen' }>(null);
   const [fleet, setFleet] = useState<{ vehicles: Vehicle[]; machines: Machine[] }>({ vehicles: [], machines: [] });
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [c, e] = await Promise.all([backend.getCompany(companyId), backend.listEmployees(companyId)]);
-      setCompany(c); setEmps(e); setErr(null);
+      const [c, e, r] = await Promise.all([backend.getCompany(companyId), backend.listEmployees(companyId),
+        superView ? Promise.resolve([]) : backend.listLicenseRequests(companyId).catch(() => [])]);
+      setCompany(c); setEmps(e); setReqs(r); setErr(null);
       setSel((s) => s && e.some((x) => x.id === s) ? s : (e.find((x) => x.role !== 'admin') ?? e[0])?.id ?? null);
     } catch (x) { setErr((x as Error).message); }
-  }, [companyId]);
+  }, [companyId, superView]);
   useEffect(() => { void load(); }, [load]);
 
   const cur = emps?.find((e) => e.id === sel) ?? null;
@@ -85,6 +89,9 @@ export function TeamManager({ companyId }: { companyId: string }) {
   if (err) return <ErrorBox msg={err} />;
   if (!company || !emps) return <Spinner />;
   const free = company.license_count - company.used;
+  const openReq = reqs.find((r) => r.status === 'offen') ?? null;
+  // Entscheid von Trick2 noch 14 Tage anzeigen
+  const lastReq = !openReq && reqs[0] && reqs[0].status !== 'zurueckgezogen' && reqs[0].handled_at && Date.now() - Date.parse(reqs[0].handled_at) < 14 * 864e5 ? reqs[0] : null;
   const tiles = cur ? (cur.role === 'admin' ? booked : booked.filter((m) => cur.perms[m.key])) : [];
 
   return (
@@ -93,9 +100,26 @@ export function TeamManager({ companyId }: { companyId: string }) {
         <LicenseMeter used={company.used} total={company.license_count} />
         <span className="sp" />
         <button className="btn" onClick={() => setDlg('log')}><Icon name="list" size={18} />Protokoll</button>
-        <button className="btn" onClick={() => setDlg('lic')}>Lizenzen anpassen</button>
+        {superView
+          ? <button className="btn" onClick={() => setDlg('lic')}>Lizenzen anpassen</button>
+          : <button className="btn" onClick={() => setDlg('req')}>Lizenzen anfordern</button>}
         <button className="btn pri" onClick={() => setDlg('new')}><Icon name="plus" size={18} />Mitarbeiter anlegen</button>
       </div>
+      {openReq && (
+        <div className="note licreq wait">
+          <span>Ihre Anfrage über <b>{openReq.additional} weitere {openReq.additional === 1 ? 'Lizenz' : 'Lizenzen'}</b> vom {dateCH(openReq.created_at)} ist bei Trick2 in Bearbeitung. Nach der Bezahlung schaltet Trick2 die Lizenzen frei.</span>
+          <button className="btn sm" onClick={() => setDlg('req')}>Ändern</button>
+          <button className="btn sm" onClick={() => void run(() => backend.withdrawLicenseRequest(openReq.id), 'Anfrage zurückgezogen.')}>Zurückziehen</button>
+        </div>
+      )}
+      {lastReq && (
+        <div className={'note licreq' + (lastReq.status === 'abgelehnt' ? ' no' : '')}>
+          <span>{lastReq.status === 'freigeschaltet'
+            ? <>Trick2 hat am {dateCH(lastReq.handled_at)} <b>{lastReq.granted} weitere {lastReq.granted === 1 ? 'Lizenz' : 'Lizenzen'}</b> freigeschaltet.</>
+            : <>Ihre Anfrage vom {dateCH(lastReq.created_at)} über {lastReq.additional} weitere Lizenzen hat Trick2 abgelehnt.</>}
+            {lastReq.answer && <> «{lastReq.answer}»</>}</span>
+        </div>
+      )}
 
       <div className="team">
         <div className="card elist" role="listbox" aria-label="Mitarbeitende">
@@ -197,10 +221,12 @@ export function TeamManager({ companyId }: { companyId: string }) {
         )}
       </div>
 
-      {dlg === 'new' && <NewEmployeeDialog company={company} free={free} onClose={() => setDlg(null)} onLicense={() => setDlg('lic')}
+      {dlg === 'new' && <NewEmployeeDialog company={company} free={free} superView={superView} pending={openReq?.additional ?? 0} onClose={() => setDlg(null)} onLicense={() => setDlg(superView ? 'lic' : 'req')}
         onSave={(input) => run(async () => { await backend.createEmployee(input); setDlg(null); }, `${input.full_name} ist angelegt.`)} />}
       {dlg === 'lic' && <LicenseDialog company={company} onClose={() => setDlg(null)}
         onSave={(n) => run(async () => { await backend.setLicenseCount(company.id, n); setDlg(null); }, `Jetzt ${n} Lizenzen.`)} />}
+      {dlg === 'req' && <RequestDialog company={company} open={openReq} onClose={() => setDlg(null)}
+        onSave={(n, note) => run(async () => { await backend.requestLicenses(n, note); setDlg(null); }, `Anfrage über ${n} weitere ${n === 1 ? 'Lizenz' : 'Lizenzen'} an Trick2 gesendet.`)} />}
       {dlg === 'pw' && cur && <PasswordDialog name={cur.full_name} onClose={() => setDlg(null)}
         onSave={(pw) => run(async () => { await backend.setEmployeePassword(cur.id, pw); setDlg(null); }, 'Neues Passwort gespeichert.')} />}
       {dlg === 'log' && <AuditDialog companyId={company.id} onClose={() => setDlg(null)} />}
@@ -217,8 +243,8 @@ export function TeamManager({ companyId }: { companyId: string }) {
   );
 }
 
-function NewEmployeeDialog({ company, free, onClose, onSave, onLicense }: {
-  company: Company; free: number; onClose: () => void; onLicense: () => void;
+function NewEmployeeDialog({ company, free, superView, pending, onClose, onSave, onLicense }: {
+  company: Company; free: number; superView: boolean; pending: number; onClose: () => void; onLicense: () => void;
   onSave: (i: Parameters<typeof backend.createEmployee>[0]) => Promise<void>;
 }) {
   const [f, setF] = useState({ full_name: '', job_title: '', email: '', password: randomPassword(), role: 'mitarbeiter' as 'admin' | 'mitarbeiter', preset: 'tech' });
@@ -226,8 +252,10 @@ function NewEmployeeDialog({ company, free, onClose, onSave, onLicense }: {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   if (free <= 0) {
     return (
-      <Modal title="Alle Lizenzen vergeben" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" onClick={onLicense}>Lizenzen anpassen</button></>}>
-        <p>Sie nutzen {company.used} von {company.license_count} Lizenzen. Für eine weitere Person braucht es eine zusätzliche Lizenz ({chf(company.price_per_license)} pro Monat). Deaktivierte Zugänge belegen keine Lizenz.</p>
+      <Modal title="Alle Lizenzen vergeben" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
+        <button className="btn pri" onClick={onLicense}>{superView ? 'Lizenzen anpassen' : pending ? 'Anfrage ändern' : 'Lizenzen anfordern'}</button></>}>
+        <p>{superView ? 'Die Firma nutzt' : 'Sie nutzen'} {company.used} von {company.license_count} Lizenzen. Für eine weitere Person braucht es eine zusätzliche Lizenz ({chf(company.price_per_license)} pro Monat). Deaktivierte Zugänge belegen keine Lizenz.</p>
+        {!superView && <p className="muted small">{pending ? `Ihre Anfrage über ${pending} weitere ${pending === 1 ? 'Lizenz' : 'Lizenzen'} ist bei Trick2 in Bearbeitung.` : 'Weitere Lizenzen fordern Sie bei Trick2 an. Nach der Bezahlung schaltet Trick2 sie frei.'}</p>}
       </Modal>
     );
   }
@@ -333,7 +361,32 @@ function LicenseDialog({ company, onClose, onSave }: { company: Company; onClose
         <button className="btn" onClick={() => setN(Math.min(500, n + 1))} aria-label="Eine Lizenz mehr"><Icon name="plus" /></button>
       </div>
       <p className="lictotal"><b>{chf(n * company.price_per_license)}</b> pro Monat <span className="muted">({n} × {chf(company.price_per_license)})</span></p>
-      <p className="muted small">Aktuell {company.used} aktive Benutzer. Weniger Lizenzen als aktive Benutzer sind nicht möglich. Die Abrechnung der Änderung folgt mit dem Modul Abo &amp; Rechnungen.</p>
+      <p className="muted small">Aktuell {company.used} aktive Benutzer. Weniger Lizenzen als aktive Benutzer sind nicht möglich.</p>
+    </Modal>
+  );
+}
+
+/** Firmen-Admin: weitere Lizenzen bei Trick2 anfordern (oder die offene Anfrage ändern) */
+function RequestDialog({ company, open, onClose, onSave }: { company: Company; open: LicenseRequest | null; onClose: () => void; onSave: (n: number, note: string) => Promise<void> }) {
+  const max = Math.max(1, Math.min(200, 500 - company.license_count));
+  const [n, setN] = useState(Math.min(max, open?.additional ?? 1));
+  const [note, setNote] = useState(open?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const p = company.price_per_license;
+  return (
+    <Modal title="Weitere Lizenzen anfordern" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn pri" disabled={busy} onClick={async () => { setBusy(true); await onSave(n, note); setBusy(false); }}>{open ? 'Anfrage ändern' : 'Anfrage senden'}</button></>}>
+      <p className="muted small">Heute {company.license_count} Lizenzen, davon {company.used} genutzt. Wie viele weitere brauchen Sie?</p>
+      <div className="licedit">
+        <button className="btn" onClick={() => setN(Math.max(1, n - 1))} aria-label="Eine Lizenz weniger" disabled={n <= 1}><Icon name="minus" /></button>
+        <label htmlFor="rq-n" className="sr">Weitere Lizenzen</label>
+        <input id="rq-n" type="number" min={1} max={max} value={n} onChange={(e) => setN(Math.max(1, Math.min(max, Number(e.target.value) || 1)))} />
+        <button className="btn" onClick={() => setN(Math.min(max, n + 1))} aria-label="Eine Lizenz mehr" disabled={n >= max}><Icon name="plus" /></button>
+      </div>
+      <p className="lictotal">neu <b>{company.license_count + n} Lizenzen</b> · <b>{chf((company.license_count + n) * p)}</b> pro Monat <span className="muted">(+ {chf(n * p)})</span></p>
+      <div className="fl"><label htmlFor="rq-t">Bemerkung an Trick2 (freiwillig)</label>
+        <textarea id="rq-t" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. ab wann Sie die Lizenzen brauchen" /></div>
+      <p className="note">Trick2 stellt Ihnen die zusätzlichen Lizenzen in Rechnung und schaltet sie nach der Bezahlung frei. Den Stand sehen Sie hier unter «Mitarbeiter &amp; Rechte».</p>
     </Modal>
   );
 }

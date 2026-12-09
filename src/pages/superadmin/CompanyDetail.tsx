@@ -9,6 +9,7 @@ import { chf, dateCH } from '../../lib/format';
 import type { AuditEntry, Company } from '../../lib/types';
 import { AuditList, TeamManager } from '../admin/Team';
 import { statusOf } from './Overview';
+import { LicenseRequests } from './LicenseRequests';
 
 export default function CompanyDetail() {
   const { id = '' } = useParams();
@@ -63,6 +64,8 @@ export default function CompanyDetail() {
                 <p className="muted small">Monatsbetrag: <b>{chf(form.license_count * form.price_per_license)}</b> · pro Jahr {chf(form.license_count * form.price_per_license * 12)}. Gesperrte Firmen können sich nicht anmelden; ihre Daten bleiben erhalten.</p>
                 <div><button className="btn pri" onClick={() => void save()}>Speichern</button></div>
               </div>
+              <h3 className="lreqh">Anfragen für weitere Lizenzen</h3>
+              <LicenseRequests companyId={c.id} companies={[c]} onChanged={() => { void load(); setK((x) => x + 1); }} />
             </section>
             <section className="card">
               <h2>Module &amp; Funktionen</h2>

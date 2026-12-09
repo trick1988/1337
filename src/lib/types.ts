@@ -50,6 +50,23 @@ export interface Employee extends Profile { perms: PermMap }
 
 export interface Me { profile: Profile; company: Company | null; perms: PermMap }
 
+/** Anfrage einer Firma für weitere Lizenzen; freischalten oder ablehnen kann nur der Superadmin (0019) */
+export interface LicenseRequest {
+  id: string;
+  company_id: string;
+  company_name: string | null;
+  requested_by_name: string;
+  additional: number;
+  note: string;
+  licenses_before: number;
+  status: 'offen' | 'freigeschaltet' | 'abgelehnt' | 'zurueckgezogen';
+  granted: number | null;
+  answer: string;
+  created_at: string;
+  handled_at: string | null;
+  handled_by_name: string | null;
+}
+
 export interface AuditEntry { id: string; company_id: string | null; actor_name: string | null; action: string; created_at: string }
 
 export interface NewEmployee {
@@ -98,7 +115,16 @@ export interface Backend {
   /** Recht setzen (null = kein Zugriff) */
   setPermission(profileId: string, module: ModuleKey, perm: Perm | null): Promise<void>;
   setEmployeePassword(profileId: string, password: string): Promise<void>;
+  /** Nur Superadmin: Anzahl Lizenzen einer Firma setzen */
   setLicenseCount(companyId: string, count: number): Promise<void>;
+  /** Anfragen für weitere Lizenzen, neueste zuerst: Superadmin alle oder die einer Firma, Firmen-Admin die der eigenen Firma */
+  listLicenseRequests(companyId?: string): Promise<LicenseRequest[]>;
+  /** Firmen-Admin: weitere Lizenzen bei Trick2 anfordern (ersetzt eine noch offene Anfrage) */
+  requestLicenses(additional: number, note: string): Promise<void>;
+  /** Firmen-Admin: offene Anfrage zurückziehen */
+  withdrawLicenseRequest(id: string): Promise<void>;
+  /** Nur Superadmin: Anfrage freischalten (granted = Anzahl, sonst wie angefragt) oder ablehnen; answer sieht die Firma */
+  handleLicenseRequest(id: string, approve: boolean, granted?: number, answer?: string): Promise<void>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
   createCompany(input: NewCompany): Promise<void>;

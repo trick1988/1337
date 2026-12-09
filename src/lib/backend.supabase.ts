@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, Company, Employee, ModuleKey, PermMap, Profile, Scope } from './types';
+import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -112,6 +112,16 @@ export function supabaseBackend(url: string, key: string): Backend {
     },
     async setEmployeePassword(profileId, password) { await invoke({ action: 'set_password', profile_id: profileId, password }); },
     async setLicenseCount(companyId, count) { check(await sb.rpc('set_license_count', { p_company: companyId, p_count: count })); },
+    async listLicenseRequests(companyId) {
+      let q = sb.from('license_requests').select('*, companies(name)').order('created_at', { ascending: false }).limit(200);
+      if (companyId) q = q.eq('company_id', companyId);
+      return (check(await q) as Row[]).map(({ companies, ...r }) => ({ ...(r as unknown as LicenseRequest), company_name: (companies as { name: string } | null)?.name ?? null }));
+    },
+    async requestLicenses(additional, note) { check(await sb.rpc('request_licenses', { p_additional: additional, p_note: note })); },
+    async withdrawLicenseRequest(id) { check(await sb.rpc('withdraw_license_request', { p_id: id })); },
+    async handleLicenseRequest(id, approve, granted, answer) {
+      check(await sb.rpc('handle_license_request', { p_id: id, p_approve: approve, p_granted: granted ?? null, p_answer: answer ?? '' }));
+    },
     async listCompanies() {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
     },

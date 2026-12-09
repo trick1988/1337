@@ -6,6 +6,7 @@ import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/format';
 import type { Company } from '../../lib/types';
+import { LicenseRequests } from './LicenseRequests';
 
 export const STATUS: Record<Company['status'], [string, string]> = { aktiv: ['Aktiv', 'blue'], test: ['Test', 'sky'], gesperrt: ['Gesperrt', 'red'] };
 export const statusOf = (c: Company): [string, string] =>
@@ -45,6 +46,7 @@ export default function Overview() {
             <div className="kpi"><span>Lizenzumsatz pro Monat ({lic} Lizenzen)</span><b>{chf(revenue)}</b></div>
             <div className="kpi"><span>Abos zur Verlängerung (30 Tage)</span><b className={renew ? 'amber' : ''}>{renew}</b></div>
           </div>
+          <LicenseRequests companies={list} onChanged={() => void load()} />
           <div className="search"><Icon name="search" size={18} /><label htmlFor="sa-q" className="sr">Suche</label><input id="sa-q" placeholder="Firma, Branche oder Admin suchen" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="tw">
             <table className="t stack">
