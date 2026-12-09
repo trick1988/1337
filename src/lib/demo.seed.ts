@@ -676,15 +676,58 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     if (k % 3 !== 0) ad_costs.push(r({ month: `${mAgo(k)}-01`, source: 'facebook', amount: 60 + ((k * 17) % 70) }));
   }
 
+  // Biozid-Nachweis (0027_biozid.sql): Mittel mit Sicherheitsdatenblatt, Einsätze und Fachbewilligungen (Beispielnummern, frei erfunden)
+  const sds = (name: string) => `${C}/shared/demo-sdb-${name}.pdf`;
+  const bio = (name: string, approval_no: string | null, active_substance: string, product_type: string, unit: string, stock_item_id: string | null, sdsKey: string | null, active = true) =>
+    r({ name, approval_no, active_substance, product_type, unit, stock_item_id, sds_path: sdsKey && sds(sdsKey), sds_name: sdsKey && `Sicherheitsdatenblatt ${name}.pdf`, sds_date: sdsKey && `${today.slice(0, 4)}-01-15`, notes: null, active }, ts(day(-90)));
+  const biocides = [
+    bio('Köderblock Difenacoum 25 ppm', 'CHZB9001', 'Difenacoum 0.0025 %', 'PT14 Rodentizide', 'g', null, 'koederblock'),
+    bio('Schabengel Imidacloprid', 'CHZB9002', 'Imidacloprid 2.15 %', 'PT18 Insektizide, Akarizide', 'g', null, 'schabengel'),
+    bio('Wespenschaum 500 ml', 'CHZN9003', 'Permethrin 0.25 %', 'PT18 Insektizide, Akarizide', 'Dose', stock_items[8].id, 'wespenschaum'),
+    bio('Pyrethrum-Spray', 'CHZB9004', 'Pyrethrine 0.2 %', 'PT18 Insektizide, Akarizide', 'ml', null, null, false)
+  ];
+  const PEOPLE: Record<string, string> = { e1: 'Sandra Meier', e2: 'Marco Keller', e3: 'Lea Brunner', e4: 'Daniel Steiner', e5: 'Ana Gashi' };
+  const placeOf = (cid: string, sid: string | null) => {
+    const c = customers.find((x) => x.id === cid)!, st = sid ? site(sid) : null;
+    const sn = st ? [st.name !== st.street ? st.name : null, st.street, `${String(st.zip)} ${String(st.city)}`].filter(Boolean).join(', ') : '';
+    return [c.name, sn || null].filter(Boolean).join(', ');
+  };
+  const use = (d: number, b: Row, q: number, cid: string, sid: string | null, who: string, location: string, pest: string, method: string, o: Record<string, unknown> = {}) =>
+    r({ date: day(d), biocide_id: b.id, product: b.name, approval_no: b.approval_no, active_substance: b.active_substance, qty: q, unit: b.unit, job_id: null, customer_id: cid, site_id: sid,
+      place: placeOf(cid, sid), location, pest, method, profile_id: who, applicator: PEOPLE[who], note: null, stock_move_id: null, created_by: who, ...o }, ts(day(d), '16:00'));
+  const [bK, bS, bW] = biocides;
+  const biocide_uses = [
+    use(0, bK, 150, cB, sB, 'e2', 'Lager hinten, Köderstationen K1–K6', 'Hausmaus', 'Köderstation', { job_id: jobs[0].id, note: 'Fressspuren bei K3, Köder ersetzt' }),
+    use(-3, bW, 2, cW, sW, 'e3', 'Dachrand Ostseite', 'Wespen', 'Schaum', { stock_move_id: stock_moves[1].id }),
+    use(-10, bS, 12, cH, sH, 'e2', 'Gastroküche, unter den Geräten', 'Deutsche Schabe', 'Gelköder'),
+    use(-17, bS, 8, cR, sR, 'e5', 'Küche und Kühlraum', 'Deutsche Schabe', 'Gelköder', { created_by: 'e1' }),
+    use(-24, bK, 400, cL, sL, 'e2', 'Aussenbereich, Köderstationen A1–A10', 'Wanderratte', 'Köderstation'),
+    use(-31, bK, 120, cB, sB, 'e2', 'Lager hinten, Köderstationen K1–K6', 'Hausmaus', 'Köderstation'),
+    use(-38, bK, 80, cS, sS, 'e3', 'Keller, Heizungsraum', 'Hausmaus', 'Köderbox'),
+    use(-45, bS, 6, cH, sP, 'e4', 'Personalküche', 'Deutsche Schabe', 'Gelköder', { created_by: 'e1', note: 'Nachkontrolle in 3 Wochen' })
+  ];
+  const qual = (profile_id: string, kind: string, title: string, number: string | null, issued_on: string | null, valid_until: string | null) =>
+    r({ profile_id, kind, title, number, issued_on, valid_until, file_path: null, file_name: null, note: null }, ts(day(-60)));
+  const plusDaysISO = (k: number) => { const d = new Date(now); d.setDate(d.getDate() + k); return localISO(d); };
+  const qualifications = [
+    qual('e2', 'fachbewilligung', 'Fachbewilligung Schädlingsbekämpfung', 'SB-2019-0412', '2019-05-14', null),
+    qual('e2', 'schulung', 'Weiterbildung Rodentizide', null, plusDaysISO(-1055), plusDaysISO(40)),
+    qual('e3', 'fachbewilligung', 'Fachbewilligung Schädlingsbekämpfung', 'SB-2021-0877', '2021-09-30', null),
+    qual('e3', 'schulung', 'Erste Hilfe', null, plusDaysISO(-750), plusDaysISO(-20)),
+    qual('e5', 'fachbewilligung', 'Fachbewilligung Schädlingsbekämpfung', 'SB-2022-0153', '2022-03-01', null),
+    qual('e1', 'ausweis', 'Staplerausweis', 'ST-55871', '2023-04-20', plusDaysISO(400))
+  ];
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
-      [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug')
+      [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug'),
+      ...Object.fromEntries(biocides.filter((b) => b.sds_path).map((b) => [b.sds_path as string, miniPdf(['Muster Schädlingsbekämpfung AG', '', `Sicherheitsdatenblatt (Beispiel)`, String(b.name), `Wirkstoff: ${String(b.active_substance)}`, `Zulassung: ${String(b.approval_no)}`, 'Demo-Dokument, keine echten Angaben.'])]))
     }
   };
 }

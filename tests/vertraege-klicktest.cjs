@@ -15,7 +15,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4981);
 const URL = 'http://localhost:4981/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v20';
+const KEY = 'trick2-demo-v21';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
@@ -256,9 +256,11 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
   // ---------- Disponentin: darf alles im Modul ----------
   await login(p, 'Disponentin');
   ok(await p.locator('.tiles .tile', { hasText: /Service.?verträge/ }).count() === 1, 'Disponentin sieht die Kachel');
-  ok(await seen(p.locator('section.remind li', { hasText: 'Kündigungsfrist Hotel Seeblick AG: Taubenabwehr Kontrolle' })), 'Fällig: Kündigungsfrist Hotel Seeblick');
+  // Die Disponentin sieht auch fällige Bewilligungen (Biozid-Nachweis): Einträge können unter «weitere anzeigen» stehen
+  await p.locator('section.remind li').first().waitFor({ timeout: 5000 }).catch(() => undefined);
   const more = p.locator('section.remind button', { hasText: /weitere anzeigen/ });
   if (await more.count()) await more.click();
+  ok(await seen(p.locator('section.remind li', { hasText: 'Kündigungsfrist Hotel Seeblick AG: Taubenabwehr Kontrolle' })), 'Fällig: Kündigungsfrist Hotel Seeblick (auch unter «weitere anzeigen»)');
   ok(await seen(p.locator('section.remind li', { hasText: /Abo-Rechnung(en)? erstellen/ })), 'Fällig: Abo-Rechnung erstellen (auch unter «weitere anzeigen»)');
   ok(await more.count() === 0, '«weitere anzeigen» zeigt alle Einträge');
   await go(p, '/m/vertraege?ansicht=einsaetze');

@@ -215,7 +215,9 @@ ps = (await db.query(`select month::text m, lines from payslips where id='${PS2}
 ok(ps.m < month1 && ps.lines.length === 0 && !(await claim(C_3)).payslip_id, 'Monat lässt sich nicht verschieben, spätere Spesen kommen auch so nicht hinein');
 await as(P, `update payslips set status = 'freigegeben' where id='${PS}'`);
 c = await claim(C_1);
-ok(c.status === 'ausbezahlt' && c.paid_at === today && (await claim(C_2)).status === 'ausbezahlt', 'Lohn freigegeben: Spesen ausbezahlt');
+// Freigabe zählt nach Schweizer Zeit (zwischen 23 und 24 Uhr UTC ist das schon der nächste Tag)
+const todayCh = (await db.query(`select (now() at time zone 'Europe/Zurich')::date::text d`)).rows[0].d;
+ok(c.status === 'ausbezahlt' && c.paid_at === todayCh && (await claim(C_2)).status === 'ausbezahlt', 'Lohn freigegeben: Spesen ausbezahlt');
 await denied(E, `update expense_claims set text = 'x' where id='${C_1}'`, 'Ausbezahlte Spesen ändert niemand mehr', /nicht mehr ändern/);
 await as(P, `update payslips set status = 'entwurf' where id='${PS}'`);
 c = await claim(C_1);

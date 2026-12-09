@@ -10,6 +10,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'anfragen', label: 'Anfragen', short: 'Anfragen', icon: ICON_INBOX, desc: 'Neue Kunden aus Website und Google, Verkaufschancen' },
   { key: 'einsatzplanung', label: 'Einsatzplanung', short: 'Einsatz­planung', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', desc: 'Routenplaner, Termine und neue Aufträge' },
   { key: 'monitoring', label: 'Monitoringpläne & Karten', short: 'Monitoring', icon: 'M3 6h11v14H3zM3 12.5h6V20M18 3.2a2.6 2.6 0 0 1 2.6 2.6c0 2.1-2.6 4.6-2.6 4.6s-2.6-2.5-2.6-4.6A2.6 2.6 0 0 1 18 3.2z', desc: 'Gebäudepläne mit Fallen, Karten mit Kontrollflächen' },
+  { key: 'biozid', label: 'Biozid-Nachweis', short: 'Biozid-Nachweis', icon: 'M9 3h6M10 3v6.5L4.6 18.2A2 2 0 0 0 6.3 21h11.4a2 2 0 0 0 1.7-2.8L14 9.5V3M7 15h10', desc: 'Eingesetzte Mittel pro Kunde, Sicherheitsdatenblätter, Fachbewilligungen' },
   { key: 'kunden', label: 'Kunden', short: 'Kunden', icon: 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', desc: 'Rechnungsnehmer, Einsatzorte, Kontakte' },
   { key: 'vertraege', label: 'Serviceverträge', short: 'Service­verträge', icon: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M9 15a3 3 0 1 0 .9-2.1M9.5 11l.4 1.9 1.9-.4', desc: 'Wiederkehrende Einsätze, Laufzeit, Abo-Rechnungen' },
   { key: 'zeiterfassung', label: 'Zeiterfassung', short: 'Zeit­erfassung', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', desc: 'Stempeln und Wochenübersicht' },

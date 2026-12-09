@@ -137,6 +137,12 @@ function Detail({ edit }: ModProps) {
           {plans.rows.map((p) => <Link key={p.id} to={`/m/monitoring/${p.id}`} className="jrow"><span className="lmain"><b>{p.name}</b><span className="muted small">{p.kind === 'karte' ? 'Karte' : 'Gebäudeplan'}</span></span><Icon name="chev" size={18} /></Link>)}
         </section>
       )}
+      {canUse(me, 'biozid') && (
+        <section className="card">
+          <h2>Biozid-Nachweis</h2>
+          <Link to={`/m/biozid?kunde=${c.id}`} className="jrow"><span className="lmain"><b>Eingesetzte Mittel bei diesem Kunden</b><span className="muted small">Liste, PDF für Kontrollen und CSV</span></span><Icon name="chev" size={18} /></Link>
+        </section>
+      )}
 
       <CustomerDocs customer={c} sites={sites.rows ?? []} edit={edit} />
 

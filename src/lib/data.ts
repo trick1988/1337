@@ -6,7 +6,8 @@ export type Table =
   | 'shift_groups' | 'shift_group_members' | 'shift_types' | 'shifts' | 'planner_prefs'
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
-  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims';
+  | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
+  | 'biocides' | 'biocide_uses' | 'qualifications';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -252,4 +253,25 @@ export interface Contract extends Row {
   visit_every: number; visit_unit: VisitUnit; next_visit: string | null; visit_time: string; visit_minutes: number; assignee_id: string | null;
   bill_every: BillEvery; price: number; bill_text: string | null; next_bill: string | null;
   notes: string | null; created_by: string | null; updated_at: string;
+}
+
+// ---------- Biozid-Nachweis und Fachbewilligungen (0027_biozid.sql) ----------
+/** Biozidprodukt; mit Lagerartikel bucht jeder Einsatz die Menge automatisch aus dem Lager */
+export interface Biocide extends Row {
+  name: string; approval_no: string | null; active_substance: string | null; product_type: string | null; unit: string; stock_item_id: string | null;
+  sds_path: string | null; sds_name: string | null; sds_date: string | null; notes: string | null; active: boolean;
+}
+/** Einsatz eines Mittels. product, approval_no, active_substance, unit, place und applicator hält die Datenbank beim Erfassen fest. */
+export interface BiocideUse extends Row {
+  date: string; biocide_id: string | null; product: string; approval_no: string | null; active_substance: string | null; qty: number; unit: string;
+  job_id: string | null; customer_id: string | null; site_id: string | null; place: string | null; location: string | null; pest: string | null; method: string | null;
+  profile_id: string | null; applicator: string | null; note: string | null; stock_move_id: string | null; created_by: string | null;
+}
+export type QualKind = 'fachbewilligung' | 'schulung' | 'ausweis' | 'andere';
+export const QUAL_KINDS: { key: QualKind; label: string }[] = [
+  { key: 'fachbewilligung', label: 'Fachbewilligung' }, { key: 'schulung', label: 'Schulung / Weiterbildung' }, { key: 'ausweis', label: 'Ausweis' }, { key: 'andere', label: 'Andere' }
+];
+export interface Qualification extends Row {
+  profile_id: string; kind: QualKind; title: string; number: string | null; issued_on: string | null; valid_until: string | null;
+  file_path: string | null; file_name: string | null; note: string | null;
 }

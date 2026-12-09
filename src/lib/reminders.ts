@@ -1,12 +1,13 @@
-// Erinnerungen für die Startseite: MFK, Service, Wartung, Ablauf eigener Dokumente, überfällige Rechnungen.
+// Erinnerungen für die Startseite: MFK, Service, Wartung, Ablauf eigener Dokumente, Fachbewilligungen, überfällige Rechnungen.
 // Fehlende Dokumente erscheinen nicht: Hochladen ist freiwillig.
 // Jede Person sieht nur, was zu ihren freigegebenen Modulen gehört.
 import { useEffect, useState } from 'react';
 import { backend } from './backend';
-import { DOC_KINDS, type CompanySettings, type Contract, type Customer, type Doc, type ExpenseClaim, type Invoice, type Machine, type Vehicle } from './data';
+import { DOC_KINDS, type CompanySettings, type Contract, type Customer, type Doc, type ExpenseClaim, type Invoice, type Machine, type Qualification, type Vehicle } from './data';
 import { dateCH, daysUntil, localISO } from './format';
 import { addDays, deadlineSoon, dueBills, dueVisits, term } from '../modules/vertraege/contract';
 import { dunSettings, nextStep } from '../modules/buchhaltung/dunning';
+import { current, qualState } from '../modules/biozid/biozid';
 import { canUse } from './modules';
 import type { Me } from './types';
 
@@ -38,6 +39,18 @@ export async function loadReminders(me: Me): Promise<Reminder[]> {
     for (const k of DOC_KINDS.filter((x) => x.card)) {
       const d = docs.filter((x) => x.kind === k.key).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
       if (d?.valid_until) add('doc' + k.key, `${k.label} läuft ab`, d.valid_until, '/m/mitarbeiterbereich');
+    }
+  }
+  // Fachbewilligungen und Schulungen (0027_biozid.sql): 60 Tage vor dem Ablauf; die eigenen, mit Bearbeitungsrecht die aller (aktiven)
+  if (canUse(me, 'biozid')) {
+    const day = localISO(new Date());
+    const due = current(await safe(backend.list<Qualification>('qualifications'))).filter((q) => qualState(q, day).level >= 2);
+    const others = due.some((q) => q.profile_id !== me.profile.id) && me.company ? await backend.listEmployees(me.company.id).catch(() => []) : [];
+    for (const q of due) {
+      const p = others.find((x) => x.id === q.profile_id);
+      if (q.profile_id !== me.profile.id && (!p || !p.active)) continue;
+      const lv = qualState(q, day).level === 3 ? 3 : 2;
+      out.push({ key: 'q' + q.id, text: `${q.title}${p ? ` (${p.full_name})` : ''} ${lv === 3 ? 'abgelaufen' : 'läuft ab'}`, when: when(q.valid_until!), to: '/m/biozid?ansicht=bewilligungen', level: lv });
     }
   }
   // Spesen (0017_spesen.sql): offene zur Freigabe (wer freigibt), abgelehnte eigene zum Korrigieren

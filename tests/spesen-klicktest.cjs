@@ -18,7 +18,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4983);
 const URL = 'http://localhost:4983/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v20';
+const KEY = 'trick2-demo-v21';
 const FOTO = path.join(__dirname, 'fixtures', 'bestellliste-foto.jpg');
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
@@ -38,6 +38,8 @@ const go = async (p, hash, sel) => { await p.goto(URL + '#' + hash); if (sel) aw
 const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = iso(new Date());
+// Freigabe des Lohns zählt nach Schweizer Zeit (zwischen 23 und 24 Uhr UTC schon der nächste Tag)
+const todayCh = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
 const ch = (s) => s.split('-').reverse().join('.');
 const chf = (n) => { const [i, f] = Math.abs(n).toFixed(2).split('.'); return `${n < 0 ? '−' : ''}Fr. ${i.replace(/\B(?=(\d{3})+(?!\d))/g, '’')}${f === '00' ? '.–' : '.' + f}`; };
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -308,7 +310,7 @@ const dlg = (p, name) => p.getByRole('dialog', { name });
   d = await db(p);
   slip = d.data.payslips.find((s) => s.profile_id === 'e2' && s.month === CUR + '-01');
   const all2 = claimsOf(d, 'e2').filter((c) => c.payslip_id === slip.id);
-  ok(all2.length === appr2.length + 1 && all2.every((c) => c.status === 'ausbezahlt' && c.paid_at === today && c.payout === 'lohn'), `Mit der Freigabe: ${all2.length} Spesen ausbezahlt`);
+  ok(all2.length === appr2.length + 1 && all2.every((c) => c.status === 'ausbezahlt' && c.paid_at === todayCh && c.payout === 'lohn'), `Mit der Freigabe: ${all2.length} Spesen ausbezahlt`);
   // Beleg ausbezahlter Spesen bleibt
   const kept = all2.find((c) => c.file_path);
   ok(kept && !!d.files[kept.file_path], 'Beleg der ausbezahlten Spesen bleibt gespeichert');

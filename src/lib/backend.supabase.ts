@@ -15,6 +15,7 @@ const de = (m: string) =>
   : /Auth session missing|session.*expired/i.test(m) ? 'Der Link ist abgelaufen. Bitte «Passwort vergessen?» noch einmal wählen.'
   : /jobs_contract_date_uq/.test(m) ? 'Für diesen Vertrag ist an diesem Tag schon ein Einsatz geplant.'
   : /invoices_contract_period_uq/.test(m) ? 'Diese Periode des Vertrags ist schon verrechnet.'
+  : /biocides_name_uq/.test(m) ? 'Dieses Mittel gibt es bereits.'
   : m;
 
 function check<T>(r: { data: T; error: { message: string } | null }): T {

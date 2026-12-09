@@ -1,6 +1,6 @@
 // Demo-Modus: Daten der Module im Browser, mit denselben Regeln wie supabase/migrations/0002_module.sql.
 import type { Backend, ModuleKey, Profile, PermMap } from './types';
-import { flatLabel, validMail, validMailHost, type MailKind, type Query, type Row, type ShiftBreak, type Table } from './data';
+import { QUAL_KINDS, flatLabel, validMail, validMailHost, type MailKind, type Query, type Row, type ShiftBreak, type Table } from './data';
 import { checkShift, clash } from './shifts';
 import { cachedGeocode, geocodeSwiss, placeKey, type GeoPoint } from './geo';
 import { isPersonModule } from './modules';
@@ -79,17 +79,23 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   dunnings: { fee: 0, sent: 'pdf', created_by: null },
   payments: { invoice_id: null, currency: 'CHF', reference: null, debtor: null, message: null, source: 'hand', bank_key: null, created_by: null },
   expense_claims: { text: null, vat_rate: 0, km: null, km_rate: null, job_id: null, customer_id: null, file_path: null, file_name: null, status: 'offen', reason: null,
-    decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null }
+    decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null },
+  biocides: { approval_no: null, active_substance: null, product_type: null, unit: 'g', stock_item_id: null, sds_path: null, sds_name: null, sds_date: null, notes: null, active: true },
+  biocide_uses: { biocide_id: null, approval_no: null, active_substance: null, job_id: null, customer_id: null, site_id: null, place: null, location: null, pest: null, method: null,
+    profile_id: null, applicator: null, note: null, stock_move_id: null, created_by: null },
+  qualifications: { kind: 'fachbewilligung', number: null, issued_on: null, valid_until: null, file_path: null, file_name: null, note: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
-  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null']],
-  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null']],
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null']],
+  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
-  stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del']],
+  stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
+  stock_moves: [['biocide_uses', 'stock_move_id', 'null']],
+  biocides: [['biocide_uses', 'biocide_id', 'null']],
   vehicles: [['service_logs', 'vehicle_id', 'del'], ['vehicle_receipts', 'vehicle_id', 'null']],
   machines: [['service_logs', 'machine_id', 'del']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
@@ -151,12 +157,13 @@ export function demoData(ctx: Ctx): DataApi {
   const canPriceFree = () => has('einsatzplanung') && (isAdmin() || !!ctx.me()?.price_free);
 
   type Op = 'r' | 'i' | 'u' | 'd';
-  // Dateien: zu welchen Datensätzen sie gehören (wie file_visible und file_in_use in 0026_dateien_sperre.sql)
+  // Dateien: zu welchen Datensätzen sie gehören (wie file_visible und file_in_use in 0026_dateien_sperre.sql, ergänzt in 0027_biozid.sql)
   const FILE_REFS: [Table, (x: Row, p: string) => boolean][] = [
     ['customer_documents', (x, p) => x.file_path === p], ['plans', (x, p) => x.file_path === p], ['plan_item_photos', (x, p) => x.file_path === p],
     ['vehicles', (x, p) => x.doc_path === p], ['machines', (x, p) => x.doc_path === p], ['company_settings', (x, p) => x.logo_path === p],
     ['documents', (x, p) => x.file_path === p], ['leads', (x, p) => ids(x.photos).includes(p)], ['invoices', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)],
-    ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p]
+    ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
+    ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -167,7 +174,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -263,6 +270,17 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'u') return has('spesen') && (x.profile_id === uid() || canPerson('spesen', x.profile_id, 'bearbeiten'));
         return has('spesen') && ((x.profile_id === uid() && ['offen', 'abgelehnt'].includes(String(x.status)))
           || (!x.payslip_id && (isAdmin() || canPerson('spesen', x.profile_id, 'loeschen'))));
+      // Biozid-Nachweis (wie die Policies in 0027_biozid.sql): Mittel und Einsätze für die ganze Firma; eigene Einsätze erfassen
+      // und am ersten Tag löschen; Bewilligungen: eigene, mit «bearbeiten» die aller
+      case 'biocides': return op === 'd' ? hasDel('biozid') : has('biozid', w);
+      case 'biocide_uses':
+        if (op === 'r') return has('biozid');
+        if (op === 'i') return has('biozid') && (x.profile_id === uid() || has('biozid', true));
+        if (op === 'u') return has('biozid', true);
+        return hasDel('biozid') || (has('biozid') && x.created_by === uid() && Date.now() - Date.parse(String(x.created_at)) < 864e5);
+      case 'qualifications':
+        if (op === 'd') return has('biozid') && (x.profile_id === uid() || hasDel('biozid'));
+        return has('biozid') && (x.profile_id === uid() || has('biozid', true));
     }
     return false;
   }
@@ -685,6 +703,112 @@ export function demoData(ctx: Ctx): DataApi {
       if (c !== x.company_id || kind !== 'personal' || (uid() && who !== uid())) fail('Ungültiger Beleg.');
     }
   }
+  // Biozid-Nachweis (wie biocides_guard, biocide_uses_guard, biocide_book, biocide_unbook und qualifications_guard in 0027_biozid.sql)
+  const QUAL_KEYS: string[] = QUAL_KINDS.map((k) => k.key);
+  const inCompany = (c: unknown, p: unknown) => p == null || (String(p).startsWith(`${String(c)}/`) && !String(p).includes('..'));
+  const trimOrNull = (v: unknown) => (v == null ? null : String(v).trim() || null);
+  const todayPlus1 = () => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function bioBook(co: unknown, biocide: unknown, q: number, job: unknown, note: string, profile: unknown): string | null {
+    const b = rowsOf('biocides').find((y) => y.id === biocide && y.company_id === co);
+    const item = b?.stock_item_id ? rowsOf('stock_items').find((y) => y.id === b.stock_item_id) : undefined;
+    if (!item || !ctx.company(String(co)).modules.includes('lager')) return null;
+    const m = { ...DEFAULTS.stock_moves, id: newId(), company_id: co, item_id: item.id, qty: -q, job_id: job ?? null, note: note.slice(0, 300), profile_id: profile, created_at: new Date().toISOString() } as Row;
+    rowsOf('stock_moves').push(m);
+    item.qty = Number(item.qty) - q;
+    return m.id;
+  }
+  function bioUnbook(move: unknown, note: string) {
+    const m = move ? rowsOf('stock_moves').find((y) => y.id === move) : undefined;
+    const item = m && rowsOf('stock_items').find((y) => y.id === m.item_id);
+    if (!m || !item) return;
+    rowsOf('stock_moves').push({ ...DEFAULTS.stock_moves, id: newId(), company_id: m.company_id, item_id: m.item_id, qty: -Number(m.qty), job_id: m.job_id ?? null, note, profile_id: uid() || m.profile_id, created_at: new Date().toISOString() } as Row);
+    item.qty = Number(item.qty) - Number(m.qty);
+  }
+  function bioGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'biocides') {
+      if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
+      x.name = String(x.name ?? '').trim(); x.unit = String(x.unit ?? '').trim();
+      if (!x.name || String(x.name).length > 120) fail('Bitte den Namen des Mittels eingeben.');
+      if (rowsOf('biocides').some((y) => y.id !== x.id && y.company_id === x.company_id && String(y.name).trim().toLowerCase() === String(x.name).toLowerCase())) fail('Dieses Mittel gibt es bereits.');
+      x.approval_no = trimOrNull(x.approval_no)?.toUpperCase() ?? null;
+      x.active_substance = trimOrNull(x.active_substance); x.product_type = trimOrNull(x.product_type); x.notes = trimOrNull(x.notes);
+      if (x.stock_item_id) {
+        const it = rowsOf('stock_items').find((y) => y.id === x.stock_item_id && y.company_id === x.company_id) ?? fail('Lagerartikel nicht gefunden.');
+        x.unit = it.unit;
+      }
+      if (!x.unit) x.unit = 'g';
+      if (!inCompany(x.company_id, x.sds_path)) fail('Ungültige Datei.');
+      if (!x.sds_path) { x.sds_name = null; x.sds_date = null; }
+      if (x.sds_date && (String(x.sds_date) < '1990-01-01' || String(x.sds_date) > todayPlus1())) fail('Bitte das Datum des Sicherheitsdatenblatts prüfen.');
+      return;
+    }
+    if (t === 'qualifications') {
+      if (old) { x.company_id = old.company_id; x.profile_id = old.profile_id; x.created_at = old.created_at; }
+      else { x.profile_id ??= uid(); if (!personIn(x.company_id, x.profile_id)) fail('Diese Person gehört nicht zur Firma.'); }
+      if (!QUAL_KEYS.includes(String(x.kind))) fail('Bitte die Art wählen.');
+      x.title = String(x.title ?? '').trim();
+      if (!x.title || String(x.title).length > 150) fail('Bitte die Bezeichnung eingeben.');
+      x.number = trimOrNull(x.number); x.note = trimOrNull(x.note);
+      if (!inCompany(x.company_id, x.file_path)) fail('Ungültige Datei.');
+      if (!x.file_path) x.file_name = null;
+      if (x.issued_on && (String(x.issued_on) < '1950-01-01' || String(x.issued_on) > todayPlus1())) fail('Bitte das Ausstellungsdatum prüfen.');
+      if (x.valid_until && String(x.valid_until) < '1950-01-01') fail('Bitte das Ablaufdatum prüfen.');
+      if (x.issued_on && x.valid_until && String(x.valid_until) < String(x.issued_on)) fail('Das Ablaufdatum liegt vor dem Ausstellungsdatum.');
+      return;
+    }
+    if (t !== 'biocide_uses') return;
+    const ch = (k: string) => !old || (x[k] ?? null) !== (old[k] ?? null);
+    if (old) {
+      x.company_id = old.company_id; x.created_at = old.created_at; x.created_by = old.created_by; x.stock_move_id = old.stock_move_id;
+    } else {
+      if (uid()) x.created_by = uid();
+      x.profile_id ??= uid(); x.stock_move_id = null;
+      if (!x.biocide_id) fail('Bitte ein Mittel wählen.');
+    }
+    const q = Number(x.qty);
+    if (!Number.isFinite(q) || q <= 0 || q > 1e6) fail('Bitte die Menge prüfen.');
+    x.qty = q;
+    // Mittel festhalten
+    if (x.biocide_id && ch('biocide_id')) {
+      const b = rowsOf('biocides').find((y) => y.id === x.biocide_id && y.company_id === x.company_id) ?? fail('Mittel nicht gefunden.');
+      Object.assign(x, { product: b.name, approval_no: b.approval_no ?? null, active_substance: b.active_substance ?? null, unit: b.unit });
+    } else if (old) Object.assign(x, { product: old.product, approval_no: old.approval_no, active_substance: old.active_substance, unit: old.unit });
+    // Auftrag: Kunde und Einsatzort übernehmen
+    if (x.job_id && ch('job_id')) {
+      const j = rowsOf('jobs').find((y) => y.id === x.job_id && y.company_id === x.company_id) ?? fail('Auftrag nicht gefunden.');
+      x.customer_id ??= j.customer_id ?? null; x.site_id ??= j.site_id ?? null;
+    }
+    if (x.site_id && ch('site_id')) {
+      const st = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id) ?? fail('Einsatzort nicht gefunden.');
+      if (!x.customer_id) x.customer_id = st.customer_id;
+      else if (x.customer_id !== st.customer_id) fail('Der Einsatzort gehört nicht zu diesem Kunden.');
+    } else if (x.site_id && x.customer_id && ch('customer_id') && rowsOf('sites').some((y) => y.id === x.site_id && y.customer_id !== x.customer_id)) fail('Der Einsatzort gehört nicht zu diesem Kunden.');
+    if (x.customer_id && ch('customer_id') && !rowsOf('customers').some((y) => y.id === x.customer_id && y.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    // Ort festhalten
+    if (x.customer_id && (ch('customer_id') || ch('site_id'))) {
+      const c = rowsOf('customers').find((y) => y.id === x.customer_id), st = x.site_id ? rowsOf('sites').find((y) => y.id === x.site_id) : undefined;
+      const sn = st ? [st.name !== st.street ? st.name : null, st.street, [st.zip, st.city].filter(Boolean).join(' ').trim() || null].filter(Boolean).join(', ') : '';
+      x.place = [c?.name, sn || null].filter(Boolean).join(', ').slice(0, 300);
+    } else if (old) x.place = old.place;
+    // Anwender/in
+    if (x.profile_id && ch('profile_id')) {
+      if (!personIn(x.company_id, x.profile_id)) fail('Diese Person gehört nicht zur Firma.');
+      x.applicator = ctx.people().find((p) => p.id === x.profile_id)?.full_name ?? null;
+    } else if (old) x.applicator = old.applicator;
+    x.location = trimOrNull(x.location); x.pest = trimOrNull(x.pest); x.method = trimOrNull(x.method); x.note = trimOrNull(x.note);
+    if (!old && !x.customer_id && !x.location) fail('Bitte einen Kunden oder die Einsatzstelle angeben.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date ?? '')) || String(x.date) < '2000-01-01' || String(x.date) > todayPlus1()) fail('Bitte das Datum prüfen.');
+    // Lager: Menge aus- bzw. umbuchen
+    const note = 'Biozid-Nachweis' + (x.location ? `: ${String(x.location)}` : '');
+    if (!old) x.stock_move_id = bioBook(x.company_id, x.biocide_id, q, x.job_id, note, uid() || x.profile_id);
+    else if (q !== Number(old.qty) || (x.biocide_id && x.biocide_id !== old.biocide_id)) {
+      bioUnbook(old.stock_move_id, 'Korrektur Biozid-Nachweis');
+      x.stock_move_id = bioBook(x.company_id, x.biocide_id, q, x.job_id, note, uid() || x.profile_id);
+    } else if (x.job_id !== old.job_id && old.stock_move_id) {
+      const m = rowsOf('stock_moves').find((y) => y.id === old.stock_move_id);
+      if (m) m.job_id = x.job_id ?? null;
+    }
+  }
   // wie invoices_dunning_guard, dunnings_guard, payments_guard und cs_dunning in 0016_mahnwesen.sql
   const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const addDaysISO = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -1056,9 +1180,10 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'service_logs' && [x.vehicle_id, x.machine_id].filter(Boolean).length !== 1) fail('Fahrzeug oder Maschine angeben.');
       if (t === 'channel_members') x.last_read ??= new Date().toISOString();
       if (t === 'vehicle_receipts' || t === 'expense_claims') x.profile_id = uid();
+      if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -1076,7 +1201,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       Object.assign(x!, next);
@@ -1092,6 +1217,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (!x || !allowed(t, 'd', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       if (t === 'payslips') claimFree(id);
+      if (t === 'biocide_uses') bioUnbook(x!.stock_move_id, 'Storno Biozid-Nachweis');
       removeRow(t, id);
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
       if (t === 'payments') paySync(x!.invoice_id, true);

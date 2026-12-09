@@ -14,6 +14,7 @@ import type { ModProps } from '../../pages/ModulePage';
 import { JOB_STATUS, WD, addDays, dayLabel, isoWeek, mondayOf, today, weekday } from '../shared';
 import { JobDialog, type JobDraft } from './JobDialog';
 import { JobMaterial } from '../lager/dialogs';
+import { JobBiocides } from '../biozid/dialogs';
 import { CompleteDialog } from './Rapport';
 import { openFile } from '../../lib/files';
 import { DayRoute, CUP_ICON, TEAM_ICON, type RoutePerson } from './DayRoute';
@@ -372,6 +373,7 @@ function JobDetail({ edit }: ModProps) {
         </section>
       </div>
       {canUse(me, 'lager') && <JobMaterial job={j} />}
+      {canUse(me, 'biozid') && <JobBiocides job={j} />}
 
       {edit && canDelete(me, 'einsatzplanung') && <div><button className="btn danger" onClick={() => void del()}>Auftrag löschen</button></div>}
       {editing && customers.rows && sites.rows && (

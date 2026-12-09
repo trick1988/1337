@@ -176,7 +176,7 @@ async function customer(p, name) {
   await mp.waitForSelector('.modal', { state: 'detached' });
   await logout(mp);
   const store2 = await mp.evaluate(() => JSON.stringify(localStorage));
-  const d2 = JSON.parse(JSON.parse(store2)['trick2-demo-v20']).data;
+  const d2 = JSON.parse(JSON.parse(store2)['trick2-demo-v21']).data;
   const i1 = d2.invoices.find((x) => x.number === inv);
   ok(i1 && i1.lines.length === 1 && i1.lines[0].text === 'Wespennest' && i1.lines[0].price === 350 && i1.lines[0].unit === 'Pauschal', 'Rechnungsentwurf: eine Zeile «Wespennest» Fr. 350.– (ohne «gross»)');
   const i2 = d2.invoices.find((x) => x.number !== inv && String(x.title).startsWith('Mäuse in der Garage'));

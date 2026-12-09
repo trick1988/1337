@@ -4,18 +4,20 @@ import { Icon } from '../../components/Icon';
 import { addr, FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend, isDemo } from '../../lib/backend';
-import { articleFallback, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove } from '../../lib/data';
+import { articleFallback, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove, type BiocideUse } from '../../lib/data';
 import { imageForPdf, reportPhoto } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { companyLogo, type Logo } from '../../lib/logo';
 import { ADDRESS_LINE, ADDRESS_Y, letterhead } from '../../lib/pdfHead';
 import { usePeople } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
+import { qty as bioQty } from '../biozid/biozid';
+import { UseDialog } from '../biozid/dialogs';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
 import { hours, toMin } from '../shared';
 import { billError, billPayload, BillPicker, billSummary, startBill, type BillState } from './BillPicker';
 
-interface Ctx { customer?: Customer; site?: Site; rates: FlatRate[]; st: CompanySettings | null; moves: { name: string; unit: string; qty: number }[]; checks?: { total: number; bad: { code: string; label: string; status: string; note: string | null }[] } }
+interface Ctx { customer?: Customer; site?: Site; rates: FlatRate[]; st: CompanySettings | null; moves: { name: string; unit: string; qty: number }[]; biocides?: BiocideUse[]; checks?: { total: number; bad: { code: string; label: string; status: string; note: string | null }[] } }
 
 /** Daten für den Rapport sammeln (was die Person sehen darf) */
 async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
@@ -35,6 +37,8 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
     mv.forEach((m) => sum.set(m.item_id, (sum.get(m.item_id) ?? 0) - Number(m.qty)));
     moves = [...sum].filter(([, q]) => q > 0).map(([id, qty]) => { const it = items.find((i) => i.id === id); return { name: it?.name ?? 'Artikel', unit: it?.unit ?? '', qty }; });
   }
+  // Eingesetzte Mittel aus dem Biozid-Nachweis (0027_biozid.sql)
+  const biocides = canUse(me, 'biozid') ? await safe(backend.list<BiocideUse>('biocide_uses', { eq: { job_id: job.id }, order: ['created_at', 'asc'] })) : undefined;
   let checks: Ctx['checks'];
   if (job.site_id && canUse(me, 'monitoring')) {
     const plans = await safe(backend.list<Plan>('plans', { eq: { site_id: job.site_id } }));
@@ -49,7 +53,7 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
       };
     }
   }
-  return { customer: cs[0], site: ss[0], rates: sortRates(rates), st: sts[0] ?? null, moves, checks };
+  return { customer: cs[0], site: ss[0], rates: sortRates(rates), st: sts[0] ?? null, moves, biocides, checks };
 }
 
 /** Unterschrift klein und als JPEG (weisser Grund), damit der Rapport nur wenige KB gross wird */
@@ -160,6 +164,17 @@ async function buildPdf(job: Job, ctx: Ctx, r: Rep, company: { name: string; add
     head('Material');
     ctx.moves.forEach((m) => { need(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(navy[0], navy[1], navy[2]); doc.text(m.name, L, y); doc.text(`${qtyFmt(m.qty)} ${m.unit}`, L + W, y, { align: 'right' }); y += 5.5; });
   }
+  if (ctx.biocides?.length) {
+    head('Eingesetzte Mittel (Biozide)');
+    ctx.biocides.forEach((u) => {
+      need(11); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(navy[0], navy[1], navy[2]);
+      doc.text(doc.splitTextToSize(`${u.product}${u.approval_no ? ` · Zulassung ${u.approval_no}` : ''}`, W - 30)[0] as string, L, y);
+      doc.text(`${bioQty(u.qty)} ${u.unit}`, L + W, y, { align: 'right' }); y += 4.6;
+      const d = [u.active_substance, u.location, u.pest, u.method, u.applicator].filter(Boolean).join(' · ');
+      if (d) text(d, 8.5, false, [90, 105, 125]);
+      y += 1.2;
+    });
+  }
   head('Abrechnung');
   text(job.billing === 'rechnung' ? billText : 'Ohne Rechnung (z. B. im Abonnement oder Garantie enthalten).');
 
@@ -203,6 +218,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [adding, setAdding] = useState<string | null>(null);
   const [book, setBook] = useState(false);
+  const [bio, setBio] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [err, setErr] = useState<string | null>(null);
@@ -322,6 +338,12 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
               <button type="button" className="btn sm" onClick={() => setBook(true)}>Material buchen</button>
             </div>
           )}
+          {canUse(me, 'biozid') && (
+            <div className="fl"><span className="flab">Eingesetzte Mittel (Biozide)</span>
+              {ctx.biocides?.length ? <ul className="plain">{ctx.biocides.map((u) => <li key={u.id}>{bioQty(u.qty)} {u.unit} {u.product}{u.location ? `, ${u.location}` : ''}</li>)}</ul> : <span className="muted small">Noch kein Mittel erfasst.</span>}
+              <button type="button" className="btn sm" onClick={() => setBio(true)}>Mittel erfassen</button>
+            </div>
+          )}
           <div className="fl"><span className="flab">Unterschrift Kunde (optional)</span><SignaturePad onChange={(sig) => setR((o) => ({ ...o, sig }))} /></div>
           <div className="fl"><label htmlFor="rp-n">Name der unterschreibenden Person</label><input id="rp-n" value={r.signer} onChange={set('signer')} /></div>
           {showBill && bill && (
@@ -334,6 +356,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
         </div>
       )}
       {book && <BookDialog dir={-1} job={job} onClose={() => setBook(false)} onDone={() => { setBook(false); reload(); }} />}
+      {bio && <UseDialog job={job} onClose={() => setBio(false)} onDone={(u) => { setBio(false); toast(`Erfasst: ${bioQty(u.qty)} ${u.unit} ${u.product}.`); reload(); }} />}
       {confirmDialog}
     </Modal>
   );
