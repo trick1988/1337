@@ -1102,3 +1102,6 @@ section.card > details > summary, .th-acc > summary { cursor: pointer; min-heigh
 .th-accrow .muted { grid-column: 2; text-align: right; }
 @media (max-width: 960px) { .th-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .th-grid, .th-accs { grid-template-columns: 1fr; } }
+/* Vorlagen für Offerten und Rechnungen (0028_vorlagen.sql) */
+.tpls .lmain { text-decoration: none; color: inherit; }
+.tpls .amt { font-weight: 600; white-space: nowrap; }

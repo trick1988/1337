@@ -80,6 +80,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   payments: { invoice_id: null, currency: 'CHF', reference: null, debtor: null, message: null, source: 'hand', bank_key: null, created_by: null },
   expense_claims: { text: null, vat_rate: 0, km: null, km_rate: null, job_id: null, customer_id: null, file_path: null, file_name: null, status: 'offen', reason: null,
     decided_by: null, decided_at: null, payout: null, payslip_id: null, paid_at: null },
+  doc_templates: { title: null, lines: [], vat_rate: null, due_days: null, notes: null, layout: null, created_by: null },
   biocides: { approval_no: null, active_substance: null, product_type: null, unit: 'g', stock_item_id: null, sds_path: null, sds_name: null, sds_date: null, notes: null, active: true },
   biocide_uses: { biocide_id: null, approval_no: null, active_substance: null, job_id: null, customer_id: null, site_id: null, place: null, location: null, pest: null, method: null,
     profile_id: null, applicator: null, note: null, stock_move_id: null, created_by: null },
@@ -163,7 +164,8 @@ export function demoData(ctx: Ctx): DataApi {
     ['vehicles', (x, p) => x.doc_path === p], ['machines', (x, p) => x.doc_path === p], ['company_settings', (x, p) => x.logo_path === p],
     ['documents', (x, p) => x.file_path === p], ['leads', (x, p) => ids(x.photos).includes(p)], ['invoices', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)],
     ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
-    ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p]
+    ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
+    ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -219,6 +221,8 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'i') return has('nachrichten') && member(x.channel_id) && x.sender_id === uid();
         return op === 'd' && has('nachrichten') && x.sender_id === uid();
       case 'invoices': return op === 'd' ? hasDel('buchhaltung') : has('buchhaltung', w);
+      // Vorlagen (0028_vorlagen.sql): eigene löscht, wer bearbeiten darf; fremde nur mit «löschen»
+      case 'doc_templates': return op === 'd' ? hasDel('buchhaltung') || (has('buchhaltung', true) && x.created_by === uid()) : has('buchhaltung', w);
       case 'company_settings': return op === 'r' || isAdmin();
       case 'customer_documents':
         if (op === 'r') return has('kunden') || has('einsatzplanung', true) || has('buchhaltung');
@@ -554,9 +558,32 @@ export function demoData(ctx: Ctx): DataApi {
   function mailLog(co: string, invoice_id: string | null, kind: MailKind | 'test', to: string[], subject: string) {
     rowsOf('mail_log').push({ id: newId(), company_id: co, created_at: new Date().toISOString(), invoice_id, kind, recipients: to.join(', '), subject, sent_by: uid() });
   }
+  // wie doc_template_guard in 0028_vorlagen.sql
+  function tplGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'doc_templates') return;
+    if (old) { x.kind = old.kind; x.created_by = old.created_by; x.created_at = old.created_at; }
+    else { x.created_by = uid() || null; }
+    x.updated_at = new Date().toISOString();
+    x.name = String(x.name ?? '').trim();
+    x.title = String(x.title ?? '').trim() || null;
+    x.notes = String(x.notes ?? '').trim() || null;
+    if (!['offerte', 'rechnung'].includes(String(x.kind))) fail('Ungültige Art der Vorlage.');
+    if (!x.name) fail('Bitte einen Namen für die Vorlage eingeben.');
+    if (String(x.name).length > 80) fail('Der Name der Vorlage ist zu lang (höchstens 80 Zeichen).');
+    if (String(x.title ?? '').length > 200) fail('Der Titel ist zu lang (höchstens 200 Zeichen).');
+    if (String(x.notes ?? '').length > 2000) fail('Die Bemerkung ist zu lang (höchstens 2000 Zeichen).');
+    if (x.vat_rate != null && (Number(x.vat_rate) < 0 || Number(x.vat_rate) > 30 || !Number.isFinite(Number(x.vat_rate)))) fail('Bitte den MWST-Satz prüfen.');
+    if (x.due_days != null && (!Number.isInteger(Number(x.due_days)) || Number(x.due_days) < 0 || Number(x.due_days) > 365)) fail('Bitte die Frist prüfen (0 bis 365 Tage).');
+    if (!Array.isArray(x.lines)) fail('Ungültige Positionen.');
+    const lines = x.lines as unknown as Record<string, unknown>[];
+    if (lines.length > 200) fail('Höchstens 200 Positionen pro Vorlage.');
+    if (lines.some((l) => !l || typeof l !== 'object' || typeof l.text !== 'string' || l.text.length > 1000 || typeof l.qty !== 'number' || typeof l.price !== 'number')) fail('Ungültige Position in der Vorlage.');
+    if (rowsOf('doc_templates').some((y) => y.id !== x.id && y.company_id === x.company_id && y.kind === x.kind && String(y.name).trim().toLowerCase() === String(x.name).toLowerCase())) fail('Eine Vorlage mit diesem Namen gibt es bereits.');
+    if (!old && rowsOf('doc_templates').filter((y) => y.company_id === x.company_id).length >= 200) fail('Höchstens 200 Vorlagen pro Firma.');
+  }
   // wie invoice_layout_guard in 0012_offerte_gestalten.sql
   function layoutGuard(t: Table, x: Row, old?: Row) {
-    if (t !== 'invoices' || x.layout == null) return;
+    if ((t !== 'invoices' && t !== 'doc_templates') || x.layout == null) return;
     if (old && JSON.stringify(x.layout) === JSON.stringify(old.layout) && x.kind === old.kind) return;
     if (x.kind !== 'offerte') fail('Nur Offerten lassen sich frei gestalten.');
     const l = x.layout as { pages?: unknown };
@@ -1183,7 +1210,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       if (t === 'vehicle_receipts') receiptKm(x);
@@ -1201,7 +1228,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       Object.assign(x!, next);

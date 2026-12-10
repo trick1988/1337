@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { flatLabel, sortRates, type CompanySettings, type Customer, type Dunning, type FlatRate, type Invoice, type InvoiceLine, type Job, type Lead, type MailKind, type MailLog, type Payment, type Site, type StockItem } from '../../lib/data';
+import { flatLabel, sortRates, type CompanySettings, type Customer, type DocTemplate, type Dunning, type FlatRate, type Invoice, type InvoiceLine, type Job, type Lead, type MailKind, type MailLog, type OfferLayout, type Payment, type Site, type StockItem } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { chf, dateCH, daysUntil } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
@@ -25,6 +25,7 @@ import Treuhand from './Treuhand';
 import Zahlungen from './Zahlungen';
 import { OfferLayoutCard } from './OfferLayoutCard';
 import * as O from './offerLayout';
+import * as V from './vorlagen';
 
 export default function Buchhaltung(p: ModProps) {
   return (
@@ -35,6 +36,9 @@ export default function Buchhaltung(p: ModProps) {
       <Route path="mahnwesen" element={<Mahnwesen />} />
       <Route path="zahlungen" element={<Zahlungen />} />
       <Route path="treuhand" element={<Treuhand />} />
+      <Route path="vorlagen" element={<Templates {...p} />} />
+      <Route path="vorlagen/neu/:kind" element={<Editor {...p} tpl />} />
+      <Route path="vorlagen/:tid" element={<TemplateById {...p} />} />
       <Route path=":id" element={<EditorById {...p} />} />
     </Routes>
   );
@@ -128,6 +132,12 @@ function List({ edit }: ModProps) {
           {!shown.length && <p className="muted">Keine Belege für diese Auswahl.</p>}
         </div>
       )}
+      {edit && (
+        <section className="card bexio">
+          <div><h3>Vorlagen</h3><p className="muted small">Offerten und Rechnungen, die Sie oft brauchen, als Vorlage speichern: Titel, Positionen mit Preisen, Bemerkung und bei Offerten die Gestaltung. Beim Erstellen mit einem Klick übernehmen.</p></div>
+          <button className="btn" onClick={() => nav('vorlagen')}>Vorlagen öffnen</button>
+        </section>
+      )}
       <section className="card bexio">
         <div><h3>Mahnwesen und Zahlungseingang</h3><p className="muted small">{toDun > 0 ? `${toDun === 1 ? '1 Rechnung braucht' : `${toDun} Rechnungen brauchen`} eine Erinnerung oder Mahnung. ` : ''}Zahlungserinnerung, 1. und 2. Mahnung mit Fristen und Gebühren. Zahlungen aus der Bankdatei (camt.054) automatisch zuordnen, auch Teilzahlungen.</p></div>
         <span className="row wrap"><button className={'btn' + (toDun > 0 ? ' pri' : '')} onClick={() => nav('mahnwesen')}>Mahnwesen{toDun > 0 ? ` (${toDun})` : ''}</button><button className="btn" onClick={() => nav('zahlungen')}>Zahlungseingang</button></span>
@@ -154,18 +164,34 @@ function EditorById(p: ModProps) {
   const { id } = useParams();
   return <Editor key={id} {...p} />;
 }
+/** Vorlage bearbeiten (0028_vorlagen.sql): derselbe Editor ohne Kunde, Datum und Status */
+function TemplateById(p: ModProps) {
+  const { tid } = useParams();
+  return <Editor key={tid} {...p} tpl />;
+}
 
-function Editor({ edit, del: mayDel }: ModProps) {
-  const { id, kind: newKind } = useParams();
+function Editor({ edit, del: mayDel, tpl = false }: ModProps & { tpl?: boolean }) {
+  const { id, kind: newKind, tid } = useParams();
   const nav = useNavigate();
   const me = useMe();
-  const isNew = !id;
+  // tpl: Vorlage statt Beleg (Vorlagen für Offerten und Rechnungen, 0028_vorlagen.sql)
+  const isNew = tpl ? !tid : !id;
   // Offerte aus einer Anfrage (Modul «Anfragen»): Kunde und Titel übernehmen, nach dem Speichern verknüpfen
   const [sp] = useSearchParams();
-  const leadId = isNew && newKind === 'offerte' && canUse(me, 'anfragen', true) ? sp.get('anfrage') : null;
+  const leadId = isNew && !tpl && newKind === 'offerte' && canUse(me, 'anfragen', true) ? sp.get('anfrage') : null;
   const leadQ = useRows<Lead>('leads', { eq: { id: leadId ?? '' } }, !!leadId);
   const lead = leadQ.rows?.[0] ?? null;
-  const one = useRows<Invoice>('invoices', { eq: { id: id ?? '' } }, !isNew);
+  const one = useRows<Invoice>('invoices', { eq: { id: id ?? '' } }, !!id);
+  // Vorlagen: die bearbeitete (tpl) und alle zum Verwenden und für eindeutige Namen
+  const tq = useRows<DocTemplate>('doc_templates', { eq: { id: tid ?? '' } }, !!tid);
+  const tplsQ = useRows<DocTemplate>('doc_templates', { order: ['name', 'asc'] }, edit);
+  const [tn, setTn] = useState('');
+  const [tdays, setTdays] = useState('');
+  const [tvat, setTvat] = useState('');
+  const [saveTpl, setSaveTpl] = useState(false);
+  // Aus der Liste der Vorlagen («Verwenden»): die Vorlage gleich übernehmen
+  const preTpl = isNew && !tpl && edit ? sp.get('vorlage') : null;
+  const preDone = useRef(false);
   const customers = useRows<Customer>('customers', { order: ['name', 'asc'] });
   const settingsQ = useRows<CompanySettings>('company_settings');
   const stock = useRows<StockItem>('stock_items', { order: ['name', 'asc'] }, canUse(me, 'lager'));
@@ -181,10 +207,10 @@ function Editor({ edit, del: mayDel }: ModProps) {
   const [job, setJob] = useState<Job | null>(null);
   const [site, setSite] = useState<Site | null>(null);
   const [mail, setMail] = useState<{ kind: MailKind; doc: Invoice; dunning?: PendingDunning } | null>(null);
-  const mailQ = useRows<MailLog>('mail_log', { eq: { invoice_id: id ?? '' }, order: ['created_at', 'desc'] }, !isNew);
+  const mailQ = useRows<MailLog>('mail_log', { eq: { invoice_id: id ?? '' }, order: ['created_at', 'desc'] }, !!id);
   // Zahlungen (auch Teilzahlungen) und Mahnungen dieser Rechnung (0016_mahnwesen.sql)
-  const dunQ = useRows<Dunning>('dunnings', { eq: { invoice_id: id ?? '' }, order: ['level', 'asc'] }, !isNew);
-  const payQ = useRows<Payment>('payments', { eq: { invoice_id: id ?? '' }, order: ['date', 'asc'] }, !isNew);
+  const dunQ = useRows<Dunning>('dunnings', { eq: { invoice_id: id ?? '' }, order: ['level', 'asc'] }, !!id);
+  const payQ = useRows<Payment>('payments', { eq: { invoice_id: id ?? '' }, order: ['date', 'asc'] }, !!id);
   const lastMail = mailQ.rows?.find((m) => m.kind !== 'test') ?? null;
   const { confirm, dialog } = useConfirm();
   // Offerte gestalten: Gestaltung, solange noch keine gespeichert ist (eine Seite mit den Positionen)
@@ -196,17 +222,31 @@ function Editor({ edit, del: mayDel }: ModProps) {
   const dropped = useRef<Set<string>>(new Set());
 
   // Formular füllen: bestehender Beleg oder neuer Entwurf
+  const blankDoc = (k: Kind): Invoice => ({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null });
   useEffect(() => {
-    if (isNew) {
+    if (tpl) { // Vorlage: wie ein Entwurf ohne Kunde; Name, Frist und MWST (leer = Standard) separat
       if (!settingsQ.rows || f) return;
-      const k = (newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind;
-      setF({ id: '', company_id: '', created_at: '', kind: k, number: '', title: '', customer_id: null, job_id: null, date: today(), due_date: addDays(today(), k === 'rechnung' ? st?.payment_days ?? 30 : 30), status: 'entwurf', lines: [blankLine()], vat_rate: st?.vat_rate ?? 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null });
+      if (!tid) { setF(blankDoc(newKind === 'offerte' ? 'offerte' : 'rechnung')); return; }
+      const r = tq.rows?.[0]; if (!r) return;
+      savedImgs.current = new Set(O.layoutImages(r.layout));
+      setF({ ...blankDoc(r.kind), title: r.title, lines: r.lines?.length ? r.lines : [blankLine()], notes: r.notes, vat_rate: r.vat_rate ?? V.defaultVat(st), layout: r.kind === 'offerte' && r.layout ? O.normLayout(r.layout) : null });
+      setTn(r.name); setTdays(r.due_days == null ? '' : String(r.due_days)); setTvat(r.vat_rate == null ? '' : String(r.vat_rate));
+    } else if (isNew) {
+      if (!settingsQ.rows || f) return;
+      setF(blankDoc((newKind === 'offerte' ? 'offerte' : 'rechnung') as Kind));
     } else if (one.rows?.[0] && !dirty) { // Nachladen (z. B. Einstellungen) überschreibt keine ungespeicherten Änderungen
       const row = one.rows[0];
       savedImgs.current = new Set(O.layoutImages(row.layout));
       setF(row.kind === 'offerte' && row.layout ? { ...row, layout: O.normLayout(row.layout) } : row);
     }
-  }, [one.rows, settingsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [one.rows, settingsQ.rows, tq.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // «Verwenden» in der Liste der Vorlagen: übernehmen, sobald der Entwurf und die Vorlagen da sind
+  useEffect(() => {
+    if (!preTpl || preDone.current || !f || !tplsQ.rows) return;
+    preDone.current = true;
+    const t = tplsQ.rows.find((x) => x.id === preTpl && x.kind === f.kind);
+    if (t) void takeTemplate(t, true);
+  }, [f?.kind, tplsQ.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Anfrage geladen: Kunde und Titel in den neuen Entwurf übernehmen (nur solange nichts geändert wurde)
   useEffect(() => {
     if (!lead || !f || dirty || f.customer_id) return;
@@ -221,10 +261,11 @@ function Editor({ edit, del: mayDel }: ModProps) {
     }).catch(() => undefined);
   }, [f?.job_id]);
 
-  if (!isNew && one.rows && !one.rows[0]) return <AppShell title="Beleg" back="/m/buchhaltung"><Empty>Beleg nicht gefunden.</Empty></AppShell>;
-  if (!f) return <AppShell title="Beleg" back="/m/buchhaltung"><ErrorBox msg={one.err ?? settingsQ.err} />{!one.err && <Spinner />}</AppShell>;
+  if (tpl && tid && tq.rows && !tq.rows[0]) return <AppShell title="Vorlage" back="/m/buchhaltung/vorlagen"><Empty>Vorlage nicht gefunden.</Empty></AppShell>;
+  if (!tpl && !isNew && one.rows && !one.rows[0]) return <AppShell title="Beleg" back="/m/buchhaltung"><Empty>Beleg nicht gefunden.</Empty></AppShell>;
+  if (!f) return <AppShell title={tpl ? 'Vorlage' : 'Beleg'} back={tpl ? '/m/buchhaltung/vorlagen' : '/m/buchhaltung'}><ErrorBox msg={(tpl ? tq.err : one.err) ?? settingsQ.err} />{!(tpl ? tq.err : one.err) && <Spinner />}</AppShell>;
   const inv = f;
-  const ro = !edit || inv.status !== 'entwurf';
+  const ro = !edit || (!tpl && inv.status !== 'entwurf');
   const t = totals(inv);
   const cust = customers.rows?.find((c) => c.id === inv.customer_id) ?? null;
   const set = <K extends keyof Invoice>(k: K, v: Invoice[K]) => { setF((o) => ({ ...o!, [k]: v })); setDirty(true); };
@@ -244,6 +285,8 @@ function Editor({ edit, del: mayDel }: ModProps) {
   const free = inv.lines.map((l, n) => ({ l, n })).filter(({ l }) => !ofSec(l));
   const secLines = inv.lines.filter(ofSec);
   const kept = () => inv.lines.filter((l) => l.text.trim() || ofSec(l));
+  const kindTpls = (tplsQ.rows ?? []).filter((x) => x.kind === inv.kind);
+  const badNums = () => inv.lines.some((l) => l.text.trim() && (String(l.qty) === '' || !Number.isFinite(Number(l.qty)) || !Number.isFinite(Number(l.price))));
   /** Bild nicht mehr gebraucht: noch nie gespeichert = gleich löschen, sonst nach dem Speichern */
   function dropFiles(paths: string[]) {
     for (const p of paths) {
@@ -255,11 +298,39 @@ function Editor({ edit, del: mayDel }: ModProps) {
   function check() {
     if (!inv.customer_id) return 'Bitte einen Kunden wählen.';
     if (!inv.lines.length || inv.lines.every((l) => !l.text.trim())) return 'Bitte mindestens eine Position erfassen.';
-    if (inv.lines.some((l) => l.text.trim() && (String(l.qty) === '' || !Number.isFinite(Number(l.qty)) || !Number.isFinite(Number(l.price))))) return 'Bitte Mengen und Preise prüfen.';
+    if (badNums()) return 'Bitte Mengen und Preise prüfen.';
     if (!Number.isFinite(Number(inv.vat_rate)) || Number(inv.vat_rate) < 0 || Number(inv.vat_rate) > 30) return 'Bitte den MWST-Satz prüfen.';
     if (inv.due_date && inv.due_date < inv.date) return 'Das Fälligkeitsdatum liegt vor dem Belegdatum.';
     if (layout) return O.layoutProblem(layout, inv.lines);
     return null;
+  }
+  /** Vorlage: Name (nur im Vorlagen-Editor), Positionen, Frist, MWST und Gestaltung */
+  function tplProblem() {
+    if (tpl && !tn.trim()) return 'Bitte einen Namen für die Vorlage eingeben.';
+    if (!inv.lines.length || inv.lines.every((l) => !l.text.trim())) return 'Bitte mindestens eine Position erfassen.';
+    if (badNums()) return 'Bitte Mengen und Preise prüfen.';
+    const v = Number(numText(tvat));
+    if (tpl && tvat.trim() && (!Number.isFinite(v) || v < 0 || v > 30)) return 'Bitte den MWST-Satz prüfen.';
+    if (tpl && tdays.trim() && (!/^\d{1,3}$/.test(tdays.trim()) || Number(tdays) > 365)) return 'Bitte die Frist prüfen (0 bis 365 Tage).';
+    if (layout) return O.layoutProblem(layout, inv.lines);
+    return null;
+  }
+  /** Nach dem Speichern: Bilder, die nicht mehr vorkommen, löschen (bis dahin brauchte sie der gespeicherte Stand noch) */
+  function settleImages(l: OfferLayout | null | undefined) {
+    const now = new Set(O.layoutImages(l));
+    for (const p of dropped.current) if (!now.has(p)) void backend.removeFile(p).catch(() => undefined);
+    dropped.current.clear(); savedImgs.current = now;
+  }
+  /** Bilder als eigene Kopien hochladen (Offerte kopieren, Vorlage speichern oder verwenden); made: neue Dateien zum Aufräumen bei Fehlern */
+  async function copyImages(paths: string[], made: string[]): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    for (const p of paths) {
+      if (map.has(p)) continue;
+      const blob = await (await fetch(await backend.fileUrl(p))).blob();
+      const np = await backend.upload(blob.type ? blob : new Blob([blob], { type: 'image/jpeg' }), 'offerte-bild.jpg');
+      made.push(np); map.set(p, np);
+    }
+    return map;
   }
   async function save(extra: Partial<Invoice> = {}, msg?: string) {
     const e = check(); if (e) { setErr(e); return null; }
@@ -286,9 +357,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
         toast(msg ?? 'Gespeichert.');
       }
       // Weggefallene Bilder erst jetzt löschen (bis zum Speichern braucht sie die gespeicherte Offerte noch)
-      const now = new Set(O.layoutImages(saved.layout));
-      for (const p of dropped.current) if (!now.has(p)) void backend.removeFile(p).catch(() => undefined);
-      dropped.current.clear(); savedImgs.current = now;
+      settleImages(saved.layout);
       setF(saved.layout ? { ...saved, layout: O.normLayout(saved.layout) } : saved); setDirty(false);
       return saved;
     } catch (x) { setErr((x as Error).message); return null; } finally { setBusy(false); }
@@ -332,13 +401,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
     setBusy(true);
     const made: string[] = [];
     try {
-      const map = new Map<string, string>();
-      for (const p of O.layoutImages(src.layout)) {
-        if (map.has(p)) continue;
-        const blob = await (await fetch(await backend.fileUrl(p))).blob();
-        const np = await backend.upload(blob.type ? blob : new Blob([blob], { type: 'image/jpeg' }), 'offerte-bild.jpg');
-        made.push(np); map.set(p, np);
-      }
+      const map = await copyImages(O.layoutImages(src.layout), made);
       const number = await backend.rpc<string>('next_invoice_number', { k: 'offerte' });
       const r = await backend.insert<Invoice>('invoices', { kind: 'offerte', number, title: src.title, customer_id: src.customer_id, job_id: null, seller_id: src.seller_id ?? null, date: today(), due_date: addDays(today(), 30), status: 'entwurf', lines: src.lines, vat_rate: src.vat_rate, notes: src.notes, layout: src.layout ? O.remapImages(src.layout, map) : null });
       toast(`Offerte ${number} als Kopie von ${src.number} erstellt.`);
@@ -347,6 +410,83 @@ function Editor({ edit, del: mayDel }: ModProps) {
       for (const p of made) void backend.removeFile(p).catch(() => undefined);
       toast((x as Error).message, true);
     } finally { setBusy(false); }
+  }
+  /** Vorlage übernehmen: Titel, Positionen, Bemerkung, MWST, Frist und Gestaltung (Bilder als eigene Kopien). Kunde und Datum bleiben. */
+  async function takeTemplate(t: DocTemplate, quiet = false) {
+    const cur = fRef.current; if (!cur) return;
+    const filled = cur.lines.some((l) => l.text.trim()) || !O.isPlain(cur.layout) || !!cur.notes?.trim();
+    if (filled && !quiet && !(await confirm(`Positionen${cur.kind === 'offerte' ? ', Gestaltung' : ''} und Bemerkung durch die Vorlage «${t.name}» ersetzen?`, 'Vorlage übernehmen'))) return;
+    setBusy(true);
+    const made: string[] = [];
+    try {
+      const lay = cur.kind === 'offerte' && t.layout && !O.isPlain(t.layout) ? O.normLayout(O.remapImages(t.layout, await copyImages(O.layoutImages(t.layout), made))) : null;
+      dropFiles(O.layoutImages(cur.layout));
+      const patch = V.applyTemplate(cur, t, st, lay);
+      setF((o) => ({ ...o!, ...patch, lines: patch.lines?.length ? patch.lines : [blankLine()] }));
+      setDirty(true); setErr(null);
+      toast(`Vorlage «${t.name}» übernommen.`);
+    } catch (x) {
+      for (const p of made) void backend.removeFile(p).catch(() => undefined);
+      toast((x as Error).message, true);
+    } finally { setBusy(false); }
+  }
+  /** «Als Vorlage speichern»: der Stand im Formular (auch ungespeichert), Bilder als eigene Kopien; gleicher Name = Vorlage ersetzen */
+  async function storeTemplate(name: string, replace: DocTemplate | null) {
+    setSaveTpl(false); setBusy(true);
+    const made: string[] = [];
+    try {
+      const lay = isOffer ? O.storedLayout(layout) : null;
+      const data = V.fromDoc(inv, st, secIds, lay ? O.remapImages(lay, await copyImages(O.layoutImages(lay), made)) : null);
+      if (replace) {
+        await backend.update('doc_templates', replace.id, { ...data, name });
+        for (const p of O.layoutImages(replace.layout)) void backend.removeFile(p).catch(() => undefined);
+      } else await backend.insert<DocTemplate>('doc_templates', { ...data, name });
+      void tplsQ.reload();
+      toast(`Vorlage «${name}» ${replace ? 'ersetzt' : 'gespeichert'}. Sie steht beim Erstellen einer ${label} zur Wahl.`);
+    } catch (x) {
+      for (const p of made) void backend.removeFile(p).catch(() => undefined);
+      toast((x as Error).message, true);
+    } finally { setBusy(false); }
+  }
+  function askTemplate() {
+    const e = tplProblem();
+    if (e) { setErr(e); toast(e, true); return; }
+    setErr(null); setSaveTpl(true);
+  }
+  /** Vorlagen-Editor: speichern (neu oder geändert) */
+  async function saveTemplate(): Promise<boolean> {
+    const e = tplProblem() ?? (V.findByName(tplsQ.rows ?? [], inv.kind, tn, tid) ? 'Eine Vorlage mit diesem Namen gibt es bereits.' : null);
+    if (e) { setErr(e); return false; }
+    setErr(null); setBusy(true);
+    try {
+      const row = { name: tn.trim(), title: inv.title?.trim() || null, lines: V.cleanLines(inv.lines, secIds), notes: inv.notes?.trim() || null,
+        vat_rate: tvat.trim() ? Number(numText(tvat)) : null, due_days: tdays.trim() ? Number(tdays) : null, layout: isOffer ? O.storedLayout(layout) : null };
+      if (isNew) {
+        const saved = await backend.insert<DocTemplate>('doc_templates', { kind: inv.kind, ...row });
+        settleImages(row.layout); setDirty(false);
+        toast(`Vorlage «${row.name}» gespeichert.`);
+        nav(`/m/buchhaltung/vorlagen/${saved.id}`, { replace: true });
+        return true;
+      }
+      await backend.update('doc_templates', tid!, row);
+      settleImages(row.layout); setDirty(false);
+      void tq.reload(); void tplsQ.reload();
+      toast('Gespeichert.');
+      return true;
+    } catch (x) { setErr((x as Error).message); return false; } finally { setBusy(false); }
+  }
+  async function delTemplate() {
+    if (!(await confirm(`Vorlage «${tn}» löschen? Bestehende Belege bleiben, wie sie sind.`))) return;
+    try {
+      await backend.remove('doc_templates', tid!);
+      for (const p of new Set([...savedImgs.current, ...O.layoutImages(inv.layout)])) void backend.removeFile(p).catch(() => undefined);
+      toast('Vorlage gelöscht.'); nav('/m/buchhaltung/vorlagen');
+    } catch (x) { toast((x as Error).message, true); }
+  }
+  /** Aus der Vorlage einen neuen Beleg erstellen (ungespeicherte Änderungen zuerst speichern) */
+  async function docFromTemplate() {
+    if (dirty && !(await saveTemplate())) return;
+    nav(`/m/buchhaltung/neu/${inv.kind}?vorlage=${tid}`);
   }
   /** PDF des Belegs (oder der Erinnerung bzw. Mahnung) erstellen */
   async function buildPdf(doc: Invoice, reminder: boolean, dunning?: PdfDunning): Promise<Blob> {
@@ -451,8 +591,35 @@ function Editor({ edit, del: mayDel }: ModProps) {
 
   const [sl, sc] = statusOf(inv);
   return (
-    <AppShell title={isNew ? `Neue ${label}` : `${label} ${inv.number}`} back="/m/buchhaltung"
-      actions={<button className="btn" onClick={() => void pdf()} disabled={busy}>PDF</button>}>
+    <AppShell title={tpl ? (isNew ? `Neue Vorlage (${label})` : `Vorlage «${tq.rows?.[0]?.name ?? tn}»`) : isNew ? `Neue ${label}` : `${label} ${inv.number}`}
+      back={tpl ? `/m/buchhaltung/vorlagen${inv.kind === 'offerte' ? '?art=offerte' : ''}` : '/m/buchhaltung'}
+      actions={!tpl && <button className="btn" onClick={() => void pdf()} disabled={busy}>PDF</button>}>
+      {!tpl && isNew && edit && kindTpls.length > 0 && (
+        <section className="card tplpick">
+          <div className="sechead"><h2>Vorlage verwenden</h2><Link to={`/m/buchhaltung/vorlagen${isOffer ? '?art=offerte' : ''}`} className="small">Vorlagen verwalten</Link></div>
+          {kindTpls.length <= 8
+            ? <div className="row wrap">{kindTpls.map((x) => <button key={x.id} className="btn sm" onClick={() => void takeTemplate(x)} disabled={busy}>{x.name}</button>)}</div>
+            : <select aria-label="Vorlage wählen" value="" disabled={busy} onChange={(e) => { const x = kindTpls.find((y) => y.id === e.target.value); if (x) void takeTemplate(x); }}>
+                <option value="">– Vorlage wählen ({kindTpls.length}) –</option>{kindTpls.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>}
+          <p className="muted small mt">Übernimmt Titel, Positionen mit Preisen und Bemerkung{isOffer ? ' samt Gestaltung' : ''}. Kunde und Datum wählen Sie wie gewohnt.</p>
+        </section>
+      )}
+      {tpl ? (
+        <section className="card">
+          <div className="form">
+            <div className="row2">
+              <div className="fl"><label htmlFor="tp-n">Name der Vorlage *</label><input id="tp-n" value={tn} maxLength={80} disabled={ro} onChange={(e) => { setTn(e.target.value); setDirty(true); }} placeholder={isOffer ? 'z. B. Taubenabwehr Netz' : 'z. B. Monatliche Kontrolle'} /></div>
+              <div className="fl"><label htmlFor="iv-t">Titel auf dem Beleg</label><input id="iv-t" value={inv.title ?? ''} disabled={ro} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Schädlingsmonitoring" /></div>
+            </div>
+            <div className="row2">
+              <div className="fl"><label htmlFor="tp-d">{isOffer ? 'Gültig während (Tage)' : 'Zahlbar innert (Tage)'}</label><input id="tp-d" inputMode="numeric" value={tdays} disabled={ro} onChange={(e) => { setTdays(e.target.value.replace(/[^\d]/g, '').slice(0, 3)); setDirty(true); }} placeholder={`Standard: ${V.defaultDays(inv.kind, st)} Tage`} /></div>
+              <div className="fl"><label htmlFor="iv-v">MWST (%)</label><input id="iv-v" inputMode="decimal" value={tvat} disabled={ro} onChange={(e) => { setTvat(e.target.value); set('vat_rate', e.target.value.trim() ? numText(e.target.value) : V.defaultVat(st)); }} placeholder={`Standard: ${V.defaultVat(st).toLocaleString('de-CH')} %`} /></div>
+            </div>
+            <p className="muted small">Kunde und Datum wählen Sie beim Erstellen der {label}. Leere Felder für Frist und MWST nehmen den Standard aus den Einstellungen.</p>
+          </div>
+        </section>
+      ) : (
       <section className="card">
         <div className="sechead">
           <span className="row wrap"><span className={'pill ' + sc}>{sl}</span>
@@ -491,6 +658,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
           )}
         </div>
       </section>
+      )}
 
       {layout && (!ro || !O.isPlain(layout)) && (
         <OfferLayoutCard inv={inv} layout={layout} ro={ro} update={update} current={() => fRef.current} rates={rates} numText={numText}
@@ -520,6 +688,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
             <button className="btn sm" onClick={() => set('lines', [...kept(), { text: 'Arbeitszeit', qty: 1, unit: 'Std.', price: Number(st?.hourly_rate ?? 120) }])}>+ Arbeitszeit</button>
             {Number(st?.travel_fee) > 0 && <button className="btn sm" onClick={() => set('lines', [...kept(), { text: 'Anfahrtspauschale', qty: 1, unit: 'Pauschal', price: Number(st!.travel_fee) }])}>+ Anfahrt</button>}
             {rates.length > 0 && <select aria-label="Pauschale einfügen" value="" onChange={(e) => addFlat(e.target.value)} className="sm"><option value="">+ Pauschale</option>{rates.map((r) => <option key={r.id} value={r.id}>{r.name}{r.price != null ? ` (${chf(Number(r.price))})` : ' (Preis eintragen)'}</option>)}</select>}
+            {!tpl && !isNew && kindTpls.length > 0 && <select aria-label="Vorlage übernehmen" value="" onChange={(e) => { const x = kindTpls.find((y) => y.id === e.target.value); if (x) void takeTemplate(x); }} className="sm"><option value="">Vorlage übernehmen …</option>{kindTpls.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             {stock.rows && stock.rows.length > 0 && <select aria-label="Material aus dem Lager" value="" onChange={(e) => addMaterial(e.target.value)} className="sm"><option value="">+ Material aus dem Lager</option>{stock.rows.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sale_price != null ? ` (${chf(Number(s.sale_price))})` : ''}</option>)}</select>}
           </div>
         )}
@@ -530,7 +699,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
           <span className="tt">Total</span><b className="tt">{chf(t.total)}</b>
         </div>
         <div className="fl mt"><label htmlFor="iv-n">Bemerkung auf dem Beleg</label><textarea id="iv-n" rows={2} value={inv.notes ?? ''} disabled={ro} onChange={(e) => set('notes', e.target.value)} placeholder={inv.kind === 'offerte' ? 'z. B. Preise gültig für 12 Kontrollen pro Jahr' : 'z. B. Leistung gemäss Rapport vom …'} /></div>
-        {inv.kind === 'rechnung' && !validIban(st?.iban) && <p className="warn small">Ohne gültige IBAN in den Einstellungen fehlt der QR-Zahlteil.{me.profile.role === 'admin' && <> <Link to="/einstellungen">Jetzt hinterlegen</Link></>}</p>}
+        {!tpl && inv.kind === 'rechnung' && !validIban(st?.iban) && <p className="warn small">Ohne gültige IBAN in den Einstellungen fehlt der QR-Zahlteil.{me.profile.role === 'admin' && <> <Link to="/einstellungen">Jetzt hinterlegen</Link></>}</p>}
         <ErrorBox msg={err} />
       </section>
 
@@ -541,7 +710,14 @@ function Editor({ edit, del: mayDel }: ModProps) {
       {inv.kind === 'rechnung' && inv.status === 'versendet' && lvl === 3 && inv.dunning_due && inv.dunning_due < today() && (
         <p className="warn small">Die Frist der 2. Mahnung ist abgelaufen: Betreibung prüfen. <Link to="/m/buchhaltung/mahnwesen">Zum Mahnwesen</Link></p>
       )}
-      {edit && (
+      {edit && tpl && (
+        <div className="actions row wrap">
+          <button className="btn pri" onClick={() => void saveTemplate()} disabled={busy || (!dirty && !isNew)}>{isNew ? 'Vorlage speichern' : 'Speichern'}</button>
+          {!isNew && <button className="btn" onClick={() => void docFromTemplate()} disabled={busy}>{isOffer ? 'Neue Offerte' : 'Neue Rechnung'} aus Vorlage</button>}
+          {!isNew && (mayDel || tq.rows?.[0]?.created_by === me.profile.id) && <button className="btn danger" onClick={() => void delTemplate()} disabled={busy}>Vorlage löschen</button>}
+        </div>
+      )}
+      {edit && !tpl && (
         <div className="actions row wrap">
           {inv.status === 'entwurf' && <button className="btn" onClick={() => void save()} disabled={busy || (!dirty && !isNew)}>{isNew ? 'Entwurf speichern' : 'Speichern'}</button>}
           {inv.status === 'entwurf' && <button className="btn pri" onClick={() => void status('versendet', { sent_at: today() }, `${label} als versendet markiert.`)} disabled={busy}>Als versendet markieren</button>}
@@ -553,6 +729,7 @@ function Editor({ edit, del: mayDel }: ModProps) {
           {inv.kind === 'offerte' && inv.status === 'versendet' && <><button className="btn pri" onClick={() => void status('angenommen', {}, 'Offerte angenommen.')} disabled={busy}>Angenommen</button><button className="btn" onClick={() => void status('abgelehnt', {}, 'Offerte abgelehnt.')} disabled={busy}>Abgelehnt</button></>}
           {inv.kind === 'offerte' && (inv.status === 'angenommen' || inv.status === 'versendet') && <button className="btn" onClick={() => void toInvoice()} disabled={busy}>In Rechnung umwandeln</button>}
           {inv.kind === 'offerte' && !isNew && <button className="btn" onClick={() => void copyOffer()} disabled={busy}>Als neue Offerte kopieren</button>}
+          <button className="btn" onClick={askTemplate} disabled={busy || !tplsQ.rows}>Als Vorlage speichern</button>
           {inv.status !== 'entwurf' && inv.status !== 'bezahlt' && dunQ.rows && payQ.rows && !pays.length && !dns.length && !inv.dunning_level && <button className="btn" onClick={() => void status('entwurf', { sent_at: null }, 'Zurück auf Entwurf.')} disabled={busy}>Wieder bearbeiten</button>}
           {inv.status === 'entwurf' && !isNew && mayDel && <button className="btn danger" onClick={() => void del()} disabled={busy}>Entwurf löschen</button>}
         </div>
@@ -564,6 +741,8 @@ function Editor({ edit, del: mayDel }: ModProps) {
           ? buildPdf({ ...mail.doc, dunning_level: mail.dunning.level, dunning_due: mail.dunning.due }, false, { level: mail.dunning.level, date: mail.dunning.date, due: mail.dunning.due, fees: fees + mail.dunning.fee, paid })
           : buildPdf(mail.doc, mail.kind === 'erinnerung'))} onClose={() => setMail(null)} onSent={(m) => void mailSent(m)} />}
       {pay && <PayDialog inv={inv} open={openAmt} paid={paid} onClose={() => setPay(false)} onDone={(d, a) => void savePayment(d, a)} />}
+      {saveTpl && <SaveTemplateDialog kind={inv.kind} initial={V.suggestName(tplsQ.rows ?? [], inv.kind, inv.title)} list={tplsQ.rows ?? []}
+        onClose={() => setSaveTpl(false)} onSave={(n, r) => void storeTemplate(n, r)} />}
       {dialog}
     </AppShell>
   );
@@ -596,5 +775,84 @@ function PayDialog({ inv, open, paid, onClose, onDone }: { inv: Invoice; open: n
         <ErrorBox msg={err} />
       </form>
     </Modal>
+  );
+}
+
+/** «Als Vorlage speichern»: Name wählen; gibt es ihn schon, wird die Vorlage ersetzt */
+function SaveTemplateDialog({ kind, initial, list, onClose, onSave }: { kind: Kind; initial: string; list: DocTemplate[]; onClose: () => void; onSave: (name: string, replace: DocTemplate | null) => void }) {
+  const [name, setName] = useState(initial);
+  const [err, setErr] = useState<string | null>(null);
+  const hit = name.trim() ? V.findByName(list, kind, name) ?? null : null;
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) { setErr('Bitte einen Namen für die Vorlage eingeben.'); return; }
+    onSave(name.trim(), hit);
+  }
+  return (
+    <Modal title="Als Vorlage speichern" onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="tplsave">{hit ? 'Vorlage ersetzen' : 'Vorlage speichern'}</button></>}>
+      <form id="tplsave" className="form" onSubmit={submit}>
+        <div className="fl"><label htmlFor="ts-n">Name der Vorlage *</label><input id="ts-n" value={name} maxLength={80} autoFocus onChange={(e) => { setName(e.target.value); setErr(null); }} /></div>
+        <p className="muted small">Gespeichert werden Titel, Positionen mit Preisen und Bemerkung{kind === 'offerte' ? ', dazu die Gestaltung mit Seiten und Bildern' : ''}. Frist und MWST-Satz nur, wenn sie vom Standard abweichen. Kunde und Datum wählen Sie bei jeder {KIND_LABEL[kind]} neu.</p>
+        {hit && <p className="warn small">Es gibt schon eine Vorlage «{hit.name}». Sie wird durch diesen Stand ersetzt.</p>}
+        <ErrorBox msg={err} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Vorlagen für Offerten und Rechnungen (0028_vorlagen.sql): ansehen, verwenden, bearbeiten, löschen */
+function Templates({ edit, del: mayDel }: ModProps) {
+  const nav = useNavigate();
+  const me = useMe();
+  const [sp, setSp] = useSearchParams();
+  const kind: Kind = sp.get('art') === 'offerte' ? 'offerte' : 'rechnung';
+  const q = useRows<DocTemplate>('doc_templates', { order: ['name', 'asc'] });
+  const settingsQ = useRows<CompanySettings>('company_settings');
+  const st = settingsQ.rows?.[0] ?? null;
+  const { confirm, dialog } = useConfirm();
+  const [s, setS] = useState('');
+  const all = q.rows ?? [];
+  const count = (k: Kind) => all.filter((t) => t.kind === k).length;
+  const list = all.filter((t) => t.kind === kind && (!s || `${t.name} ${t.title ?? ''}`.toLowerCase().includes(s.toLowerCase())));
+  const plural = kind === 'rechnung' ? 'Rechnungen' : 'Offerten';
+  const total = (t: DocTemplate) => totals({ lines: t.lines ?? [], vat_rate: t.vat_rate ?? V.defaultVat(st) } as unknown as Invoice).total;
+  async function remove(t: DocTemplate) {
+    if (!(await confirm(`Vorlage «${t.name}» löschen? Bestehende Belege bleiben, wie sie sind.`))) return;
+    try {
+      await backend.remove('doc_templates', t.id);
+      for (const p of O.layoutImages(t.layout)) void backend.removeFile(p).catch(() => undefined);
+      toast('Vorlage gelöscht.'); void q.reload();
+    } catch (x) { toast((x as Error).message, true); }
+  }
+  return (
+    <AppShell title="Vorlagen" back="/m/buchhaltung"
+      actions={edit && <button className="btn pri" onClick={() => nav(`neu/${kind}`)}><Icon name="plus" size={18} /><span className="hide-s">Neue Vorlage</span></button>}>
+      <p className="muted">Vorlagen halten fest, was bei vielen {plural} gleich ist: Titel, Positionen mit Preisen und Bemerkung{kind === 'offerte' ? ', auch die Gestaltung mit Seiten und Bildern' : ''}. Beim Erstellen einer {KIND_LABEL[kind]} wählen Sie die Vorlage mit einem Klick, Kunde und Datum kommen dazu.</p>
+      <div className="toolbar">
+        <Tabs label="Art" value={kind} onChange={(k) => setSp(k === 'offerte' ? { art: 'offerte' } : {}, { replace: true })} items={[['rechnung', 'Rechnungen', count('rechnung')], ['offerte', 'Offerten', count('offerte')]]} />
+        <SearchBox id="tp-q" value={s} onChange={setS} placeholder="Name oder Titel" />
+      </div>
+      <ErrorBox msg={q.err} />
+      {!q.rows && !q.err && <Spinner />}
+      {q.rows && !count(kind) && <Empty icon={moduleByKey('buchhaltung')!.icon}>Noch keine Vorlagen für {plural}. In jeder {KIND_LABEL[kind]} finden Sie unten «Als Vorlage speichern».{edit && ' Oder erstellen Sie hier eine neue Vorlage.'}</Empty>}
+      {count(kind) > 0 && (
+        <section className="card tpls">
+          <div className="moves">
+            {list.map((t) => (
+              <div key={t.id} className="move">
+                <Link to={t.id} className="lmain"><b>{t.name}</b><span className="muted small">{[t.title, V.summary(t)].filter(Boolean).join(' · ')}</span></Link>
+                <span className="amt hide-s">{chf(total(t))}</span>
+                {edit && <button className="btn sm pri" onClick={() => nav(`/m/buchhaltung/neu/${t.kind}?vorlage=${t.id}`)}>Verwenden</button>}
+                {edit && <button className="iconbtn" aria-label={`Vorlage ${t.name} bearbeiten`} title="Bearbeiten" onClick={() => nav(t.id)}><Icon d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" size={16} /></button>}
+                {(mayDel || (edit && t.created_by === me.profile.id)) && <button className="iconbtn" aria-label={`Vorlage ${t.name} löschen`} title="Löschen" onClick={() => void remove(t)}><Icon name="trash" size={16} /></button>}
+              </div>
+            ))}
+            {!list.length && <p className="muted">Keine Vorlage für diese Suche.</p>}
+          </div>
+        </section>
+      )}
+      {dialog}
+    </AppShell>
   );
 }

@@ -26,7 +26,10 @@ const num = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
 
 (async () => {
   const b = await chromium.launch();
-  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
+  // Die Demo stempelt Marco nur ein, wenn der Beginn (vor gut zwei Stunden) noch heute war.
+  // Kurz nach Mitternacht läuft der Browser deshalb in einer Zeitzone, in der es Abend ist.
+  const early = new Date().getHours() < 3;
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, ...(early ? { timezoneId: 'America/New_York' } : {}) });
   const p = await ctx.newPage(); watch(p);
 
   // ---------- Zeiterfassung: Techniker (nur eigene Zeit) ----------

@@ -343,6 +343,29 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
         ] }
       ] } })
   ];
+  // Vorlagen für Offerten und Rechnungen (0028_vorlagen.sql): MWST und Frist leer = Standard aus den Einstellungen
+  const tp = (o: Record<string, unknown>) => r({ title: null, vat_rate: null, due_days: null, notes: null, layout: null, updated_at: ts(day(-7)), ...o });
+  const doc_templates = [
+    tp({ kind: 'rechnung', name: 'Monitoring monatlich', title: 'Schädlingsmonitoring', created_by: 'e7',
+      lines: [L('Monitoring-Kontrolle gemäss Plan', 1, 'Pauschal', 290), L('Köderblock Nachfüllung', 1, 'kg', 28)], notes: 'Leistung gemäss Rapport. Vielen Dank für Ihr Vertrauen.' }),
+    tp({ kind: 'rechnung', name: 'Wespennest Pauschal', title: 'Wespenbekämpfung', created_by: 'e1', due_days: 10,
+      lines: [L('Wespennest entfernen inkl. Anfahrt', 1, 'Pauschal', 290)] }),
+    tp({ kind: 'offerte', name: 'Monitoring Jahresvertrag', title: 'Schädlingsmonitoring Jahresvertrag', created_by: 'e7', due_days: 60,
+      lines: [L('Erstinstallation Köderboxen gross', 12, 'Stk.', 58), L('Monitoring-Kontrolle', 12, 'Besuch', 240), L('Dokumentation und Plan', 1, 'Pauschal', 180)], notes: 'Preise gültig für 12 Kontrollen pro Jahr.' }),
+    tp({ kind: 'offerte', name: 'Wespen und Hornissen (gestaltet)', title: 'Wespen- und Hornissennester', created_by: 'e1',
+      lines: [{ ...L('Wespennest entfernen', 1, 'Pauschal', 290), sec: 'vmassnahmen' }, { ...L('Hornissennest umsiedeln', 1, 'Pauschal', 350), sec: 'vmassnahmen' }, L('Anfahrtspauschale', 1, 'Pauschal', 45)],
+      notes: 'Arbeiten bei trockenem Wetter, Termin nach Absprache.',
+      layout: { pages: [
+        { id: 'vseite1', sections: [
+          { id: 'vausgang', kind: 'text', title: 'Ausgangslage', text: 'Bei der Besichtigung haben wir Nester von Wespen und Hornissen festgestellt. Sie liegen nahe an Fenstern und Eingängen.', images: [{ path: `${C}/shared/demo-vorlage-dach.svg`, w: 800, h: 600 }, { path: `${C}/shared/demo-vorlage-storen.svg`, w: 800, h: 600 }], cols: 2 },
+          { id: 'vmassnahmen', kind: 'text', title: 'Massnahmen und Preise', text: 'Wespennester entfernen wir mit Schutzausrüstung und behandeln die Stelle nach. Hornissen sind geschützt: Wir siedeln das Nest fachgerecht um.' },
+          { id: 'vtotal', kind: 'total' }
+        ] },
+        { id: 'vseite2', sections: [
+          { id: 'vgarantie', kind: 'text', title: 'Hinweise und Garantie', text: 'Bitte halten Sie Fenster in der Nähe der Nester am Einsatztag geschlossen.\n\nFliegen innert 14 Tagen erneut Tiere ein, kommen wir kostenlos nochmals vorbei.' }
+        ] }
+      ] } })
+  ];
   const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal',
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: { verpflegung: 30, uebernachtung: 180 }, exp_flats: [{ label: 'Mittagessen auswärts', amount: 20 }, { label: 'Pikett-Nachtessen', amount: 25 }] })];
   // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
@@ -719,11 +742,12 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   ];
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles,
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
+      [`${C}/shared/demo-vorlage-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-vorlage-storen.svg`]: offerSvg('storen'),
       [fp]: floorPlan(), [mp]: areaMap(),
       [`${C}/shared/demo-fahrzeugausweis.svg`]: docSvg('Fahrzeugausweis ZH 555 101'),
       [dk]: docSvg('Führerausweis'), [ds]: docSvg('Strafregisterauszug'), [ds3]: docSvg('Strafregisterauszug'),

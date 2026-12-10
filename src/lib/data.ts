@@ -7,7 +7,7 @@ export type Table =
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
-  | 'biocides' | 'biocide_uses' | 'qualifications';
+  | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -90,6 +90,14 @@ export interface Invoice extends Row { kind: 'offerte' | 'rechnung'; number: str
   contract_id?: string | null; contract_period?: string | null;
   /** Mahnstufe (0016_mahnwesen.sql): 0 keine, 1 Zahlungserinnerung, 2 1. Mahnung, 3 2. Mahnung; setzt nur die Datenbank */
   dunning_level?: number; dunning_due?: string | null }
+/** Vorlage für Offerten oder Rechnungen (0028_vorlagen.sql): was bei vielen Belegen gleich ist; Kunde und Datum kommen beim Verwenden dazu */
+export interface DocTemplate extends Row { kind: 'offerte' | 'rechnung'; name: string; title: string | null; lines: InvoiceLine[];
+  /** leer = MWST-Satz aus den Einstellungen */
+  vat_rate: number | null;
+  /** Zahlungsfrist bzw. Gültigkeit in Tagen; leer = aus den Einstellungen bzw. 30 Tage */
+  due_days: number | null; notes: string | null;
+  /** nur Offerten: Seiten und Abschnitte wie bei der Offerte */
+  layout: OfferLayout | null; created_by: string | null; updated_at: string }
 /** Erinnerung oder Mahnung einer Rechnung (0016_mahnwesen.sql) */
 export interface Dunning extends Row { invoice_id: string; level: 1 | 2 | 3; date: string; due_date: string; fee: number; sent: 'pdf' | 'mail'; created_by: string | null }
 /** Zahlung aus der camt-Datei der Bank oder von Hand (0016_mahnwesen.sql), auch Teilzahlungen */
