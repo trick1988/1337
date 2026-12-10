@@ -5,9 +5,10 @@ import { Icon } from '../../components/Icon';
 import { SearchBox, useConfirm } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend, isDemo } from '../../lib/backend';
-import { backupStatus, companyOfPath, fileLabel, fmtBytes, runState, type BackupStatus, type RunState } from '../../lib/backup';
+import { backupStatus, buildBundle, companyOfPath, fileLabel, fmtBytes, runState, type BackupStatus, type RunState } from '../../lib/backup';
 import { dateCH, dateTimeCH, intCH } from '../../lib/format';
 import type { BackupFile, BackupRun, Company } from '../../lib/types';
+import { zip } from '../../modules/buchhaltung/zip';
 
 const STATE: Record<RunState, [string, string]> = {
   ok: ['Erfolgreich', 'blue'], fehler: ['Fehler', 'red'], laeuft: ['Läuft …', 'sky'], abgebrochen: ['Abgebrochen', 'amber']
@@ -18,6 +19,8 @@ const plural = (n: number, one: string, many: string) => `${intCH(n)} ${n === 1 
 const scope = (r: BackupRun) => [r.tables != null ? plural(r.tables, 'Tabelle', 'Tabellen') : '', r.rows != null ? plural(r.rows, 'Eintrag', 'Einträge') : '',
   r.files_total != null ? `${plural(r.files_total, 'Datei', 'Dateien')} (${fmtBytes(r.files_bytes)})` : ''].filter(Boolean).join(' · ');
 const who = (r: BackupRun) => (r.kind === 'auto' ? 'automatisch' : `manuell${r.by_name ? ' von ' + r.by_name : ''}`);
+/** Inhalt eines kurz gültigen Links laden */
+const fetchBytes = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return new Uint8Array(await r.arrayBuffer()); };
 
 /** Superadmin: nächtliche Sicherung von Datenbank und Dateien (0029_sicherung.sql, Edge Function trick2-sicherung) */
 export default function Backup() {
@@ -28,6 +31,8 @@ export default function Backup() {
   const [busy, setBusy] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [q, setQ] = useState('');
+  /** «Alles herunterladen» läuft: geladen / gesamt */
+  const [pack, setPack] = useState<[number, number] | null>(null);
   const { confirm, dialog } = useConfirm();
 
   const load = useCallback(async () => {
@@ -61,6 +66,24 @@ export default function Backup() {
       document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { toast((e as Error).message, true); }
     finally { setBusy(null); }
+  }
+  /** Letzter Datenbank-Stand und alle gesicherten Dateien als eine ZIP-Datei (im Browser gepackt) */
+  async function downloadAll() {
+    setPack([0, 1]);
+    try {
+      const b = await backend.backupBundle();
+      setPack([0, b.files.length + 1]);
+      const cos = companies.length ? companies : await backend.listCompanies().catch(() => [] as Company[]);
+      const r = await buildBundle(b, { get: fetchBytes, zip, companies: cos.map((c) => ({ id: c.id, name: c.name })), onProgress: (d, t) => setPack([d, t]) });
+      const url = URL.createObjectURL(r.blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = r.name; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      if (r.missing.length) toast(`ZIP-Datei erstellt, aber ${plural(r.missing.length, 'Datei liess', 'Dateien liessen')} sich nicht laden (Liste in LIESMICH.txt). Bitte später nochmals herunterladen.`, true);
+      else toast(`ZIP-Datei mit Datenbank-Stand und ${plural(r.files, 'Datei', 'Dateien')} (${fmtBytes(r.bytes)}) heruntergeladen.`);
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setPack(null); }
   }
   async function restore(f: BackupFile) {
     const name = fileLabel(f.path);
@@ -96,6 +119,21 @@ export default function Backup() {
             <div className="kpi"><span>Gelöschte Dateien ({KEEP_FILE_DAYS} Tage)</span><b>{gone.length}</b></div>
             <div className="kpi"><span>Letzter Datenbank-Stand</span><b>{st.lastOk?.db_bytes ? fmtBytes(st.lastOk.db_bytes) : '–'}</b></div>
           </div>
+
+          <section className="card bkall" id="bk-alles">
+            <div className="sechead"><h2>Kopie auf Ihrem Computer</h2></div>
+            <p>Eine ZIP-Datei mit dem letzten Datenbank-Stand und allen gesicherten Dateien. Legen Sie sie z. B. einmal pro Woche auf Ihrem Computer
+              und einer externen Festplatte ab: So haben Sie eine Kopie ausserhalb von Supabase, auch wenn das ganze Projekt verloren ginge.</p>
+            <p className="muted small">{st.lastOk
+              ? <>Stand der letzten Sicherung: {dateTimeCH(st.lastOk.finished_at!)} · {plural(st.lastOk.files_total ?? 0, 'Datei', 'Dateien')} ({fmtBytes(st.lastOk.files_bytes)}) und Datenbank-Stand.
+                Für den neuesten Stand vorher «Jetzt sichern». Die ZIP-Datei enthält vertrauliche Daten Ihrer Kunden: nicht per E-Mail versenden.</>
+              : 'Möglich nach der ersten erfolgreichen Sicherung.'}</p>
+            <div className="row">
+              <button className="btn pri" onClick={() => void downloadAll()} disabled={!st.lastOk || running || !!pack} aria-live="polite">
+                <Icon d="M12 4v11M7 10l5 5 5-5M5 20h14" size={18} /><span>{pack ? `Wird gepackt … ${intCH(pack[0])} von ${intCH(pack[1])}` : 'Alles herunterladen'}</span>
+              </button>
+            </div>
+          </section>
 
           <section className="card">
             <div className="sechead"><h2>Verlauf</h2></div>

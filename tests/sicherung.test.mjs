@@ -82,5 +82,85 @@ eq(B.fileLabel('c1/shared/n42abcd-foto.jpg'), 'foto.jpg', 'Dateiname ohne ID der
 eq(B.fileLabel('c1/logo.png'), 'logo.png', 'Dateiname ohne ID bleibt');
 eq(B.companyOfPath('c1/shared/a.jpg'), 'c1', 'Firma aus dem Pfad');
 
+// ---------- «Alles herunterladen»: ZIP mit Datenbank-Stand und allen Dateien ----------
+const Z = await import(url(js(src('../src/modules/buchhaltung/zip.ts'))));
+/** ZIP lesen (gespeichert, ohne Kompression): Name → Bytes, dazu Prüfsummen und Reihenfolge */
+function readZip(buf) {
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), dec = new TextDecoder();
+  const out = new Map(), order = [];
+  let o = 0, crcOk = true;
+  while (o + 30 <= buf.length && v.getUint32(o, true) === 0x04034b50) {
+    const crc = v.getUint32(o + 14, true), size = v.getUint32(o + 18, true), n = v.getUint16(o + 26, true), x = v.getUint16(o + 28, true);
+    const name = dec.decode(buf.subarray(o + 30, o + 30 + n)), data = buf.subarray(o + 30 + n + x, o + 30 + n + x + size);
+    if (Z.crc32(data) !== crc) crcOk = false;
+    out.set(name, data); order.push(name);
+    o += 30 + n + x + size;
+  }
+  return { out, order, crcOk };
+}
+eq(B.bundleName('trick2-sicherung-2026-12-10_0220.json.gz'), 'trick2-alles-2026-12-10_0220.zip', 'Name der ZIP aus dem Datenbank-Stand');
+eq(B.bundleName('stand.json.gz'), 'trick2-alles-stand.zip', 'Name der ZIP ohne Datum');
+eq(B.bundlePath('c1/shared/plan.jpg'), 'dateien/c1/shared/plan.jpg', 'Datei behält ihren Ordner unter «dateien/»');
+eq(B.bundlePath('/c1/../../etc/./x\\y.jpg'), 'dateien/c1/etc/x_y.jpg', 'Kein «..», kein führender Schrägstrich, kein Backslash');
+
+const enc = new TextEncoder();
+const bytesOf = (t) => enc.encode(t);
+const content = { 'u-db': bytesOf('GZ-DATENBANK'), 'u-a': bytesOf('PLAN-A'), 'u-b': bytesOf('FOTO-B'), 'u-c': bytesOf('LOGO-C') };
+const bundle = {
+  at: '2026-12-10T01:20:44Z',
+  db: { name: 'trick2-sicherung-2026-12-10_0220.json.gz', url: 'u-db', size: 12 },
+  files: [
+    { path: 'c2/logo.png', url: 'u-c', size: 6, mime: 'image/png' },
+    { path: 'c1/shared/plan.jpg', url: 'u-a', size: 6, mime: 'image/jpeg' },
+    { path: 'c1/shared/foto.jpg', url: 'u-b', size: 6, mime: 'image/jpeg' }
+  ]
+};
+const companies = [{ id: 'c1', name: 'Muster Schädlingsbekämpfung AG' }, { id: 'c2', name: 'Alpha Wachdienst GmbH' }];
+let calls = {}, progress = [];
+const flaky = new Set(['u-b']); // erster Versuch scheitert, der zweite klappt
+const get = async (u) => { calls[u] = (calls[u] ?? 0) + 1; if (flaky.has(u) && calls[u] === 1) throw new Error('503'); if (!content[u]) throw new Error('404'); return content[u]; };
+let res = await B.buildBundle(bundle, { get, zip: Z.zip, companies, now: new Date('2026-12-12T08:05:00Z'), onProgress: (d, t) => progress.push(`${d}/${t}`) });
+let z = readZip(new Uint8Array(await res.blob.arrayBuffer()));
+eq(res.name, 'trick2-alles-2026-12-10_0220.zip', 'ZIP-Name');
+eq(z.order, ['LIESMICH.txt', 'datenbank/trick2-sicherung-2026-12-10_0220.json.gz', 'dateien/c1/shared/foto.jpg', 'dateien/c1/shared/plan.jpg', 'dateien/c2/logo.png'], 'Inhalt: LIESMICH, Datenbank-Stand, Dateien nach Pfad sortiert');
+ok(z.crcOk, 'Prüfsummen aller Einträge stimmen');
+eq(new TextDecoder().decode(z.out.get('dateien/c1/shared/plan.jpg')), 'PLAN-A', 'Datei unverändert in der ZIP');
+eq(new TextDecoder().decode(z.out.get('datenbank/trick2-sicherung-2026-12-10_0220.json.gz')), 'GZ-DATENBANK', 'Datenbank-Stand unverändert (bleibt gepackt)');
+eq(calls['u-b'], 2, 'Fehlgeschlagener Download wird ein zweites Mal versucht');
+eq([res.files, res.bytes, res.missing], [3, 12 + 18, []], 'Anzahl, Grösse, nichts fehlt');
+eq(progress.at(-1), '4/4', 'Fortschritt bis 4 von 4 (Datenbank-Stand und 3 Dateien)');
+ok(progress.length === 4 && progress[0] === '1/4', 'Fortschritt nach jedem Download');
+const readme = new TextDecoder().decode(z.out.get('LIESMICH.txt'));
+const rb = z.out.get('LIESMICH.txt');
+ok(rb[0] === 0xef && rb[1] === 0xbb && rb[2] === 0xbf && readme.includes('\r\n'), 'LIESMICH mit BOM (UTF-8) und Windows-Zeilenenden');
+ok(readme.includes('Stand der Sicherung: 10.12.2026, 02:20 Uhr') && readme.includes('Heruntergeladen: 12.12.2026, 09:05 Uhr'), 'LIESMICH: Stand und Zeitpunkt in Zürcher Zeit');
+ok(readme.includes('3 Dateien (18 B)') && readme.includes('datenbank/trick2-sicherung-2026-12-10_0220.json.gz'), 'LIESMICH: Anzahl und Grösse der Dateien, Name des Datenbank-Stands');
+ok(readme.indexOf('- c2: Alpha Wachdienst GmbH') > 0 && readme.indexOf('- c2: Alpha') < readme.indexOf('- c1: Muster Schädlingsbekämpfung AG'), 'LIESMICH: Ordner der Firmen mit Namen, nach Name sortiert');
+ok(readme.includes('nicht per E-Mail versenden') && readme.includes('WIEDERHERSTELLEN') && !readme.includes('FEHLENDE'), 'LIESMICH: Aufbewahren, Wiederherstellen, keine fehlenden Dateien');
+ok(!/ß/.test(readme), 'LIESMICH ohne ß');
+
+// Eine Datei fehlt auch beim zweiten Versuch, eine Firma gibt es nicht mehr
+calls = {};
+const b2 = { ...bundle, files: [...bundle.files, { path: 'c9/weg.pdf', url: 'u-weg', size: 5, mime: 'application/pdf' }] };
+res = await B.buildBundle(b2, { get, zip: Z.zip, companies, parallel: 2 });
+z = readZip(new Uint8Array(await res.blob.arrayBuffer()));
+eq(res.missing, ['c9/weg.pdf'], 'Datei, die sich nicht laden lässt, fehlt in der Liste');
+eq(calls['u-weg'], 2, 'Auch sie wird zweimal versucht');
+ok(!z.out.has('dateien/c9/weg.pdf') && z.out.size === 5, 'Sie fehlt in der ZIP, alles andere ist da');
+const readme2 = new TextDecoder().decode(z.out.get('LIESMICH.txt'));
+ok(readme2.includes('FEHLENDE DATEIEN (1') && readme2.includes('- c9/weg.pdf'), 'LIESMICH nennt die fehlende Datei');
+ok(!readme2.includes('c9:'), 'Ordner ohne enthaltene Datei nicht in der Firmenliste');
+
+// Ohne Datenbank-Stand keine ZIP
+let thrown = '';
+try { await B.buildBundle({ ...bundle, db: { ...bundle.db, url: 'u-fehlt' } }, { get, zip: Z.zip, companies }); } catch (e) { thrown = e.message; }
+ok(/Datenbank-Stand liess sich nicht laden/.test(thrown), 'Datenbank-Stand fehlt: Meldung, keine ZIP');
+// Keine Dateien: nur LIESMICH und Datenbank-Stand
+res = await B.buildBundle({ ...bundle, files: [] }, { get, zip: Z.zip, companies: [] });
+eq(readZip(new Uint8Array(await res.blob.arrayBuffer())).order, ['LIESMICH.txt', 'datenbank/trick2-sicherung-2026-12-10_0220.json.gz'], 'Ohne Dateien: LIESMICH und Datenbank-Stand');
+// Firma unbekannt
+const r3 = B.bundleReadme({ at: bundle.at, created: new Date(), dbName: 'x.json.gz', files: [{ path: 'c7/a.jpg', size: 1 }], missing: [], companies: [] });
+ok(r3.includes('- c7: Firma nicht mehr vorhanden') && r3.includes('1 Datei (1 B)'), 'Unbekannte Firma und Einzahl «1 Datei»');
+
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlles ok');
 process.exit(fails ? 1 : 0);

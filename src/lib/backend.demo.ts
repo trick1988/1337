@@ -144,7 +144,7 @@ export function demoBackend(): Backend {
     ...data,
     ...t2,
     listBackupRuns: bk.listBackupRuns, listBackupDeleted: bk.listBackupDeleted, runBackup: bk.runBackup,
-    backupDownloadUrl: bk.backupDownloadUrl, restoreBackupFile: bk.restoreBackupFile,
+    backupDownloadUrl: bk.backupDownloadUrl, restoreBackupFile: bk.restoreBackupFile, backupBundle: bk.backupBundle,
     mode: 'demo',
     async signIn(email, password) {
       await wait();

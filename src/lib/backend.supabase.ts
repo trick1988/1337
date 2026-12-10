@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
+import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -179,6 +179,7 @@ export function supabaseBackend(url: string, key: string): Backend {
     async runBackup() { await invoke({ action: 'run' }, 'trick2-sicherung'); },
     async backupDownloadUrl(runId) { return String((await invoke({ action: 'download', id: runId }, 'trick2-sicherung')).url); },
     async restoreBackupFile(path, etag) { await invoke({ action: 'restore_file', path, etag }, 'trick2-sicherung'); },
+    async backupBundle() { return await invoke({ action: 'bundle' }, 'trick2-sicherung') as BackupBundle; },
     async listCompanies() {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
     },

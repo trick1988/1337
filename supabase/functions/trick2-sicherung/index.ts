@@ -4,6 +4,7 @@
 // 90 Tage, Datenbank-Stände 30 Tage und danach einer pro Monat für 12 Monate.
 // Aufruf: jede Nacht von pg_cron mit dem Schlüssel aus dem Vault (Kopfzeile x-sicherung) oder von einem Superadmin.
 // Aktionen: run (Sicherung starten) · download (Datenbank-Stand herunterladen) · restore_file (gelöschte Datei zurücklegen)
+//           bundle (Links zum letzten Datenbank-Stand und zu allen gesicherten Dateien für «Alles herunterladen»; die ZIP packt der Browser)
 // Deploy: supabase functions deploy trick2-sicherung --no-verify-jwt   (die Function prüft Schlüssel bzw. Login selbst)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { backupPath, companyOfPath, countOf, expiredSnapshots, fileKey, KEEP_FILE_DAYS, KEEP_RUN_DAYS, pickTodo, snapshotPath, type RunRow, type SrcFile } from './plan.ts';
@@ -174,6 +175,38 @@ Deno.serve(async (req) => {
     if (error || !data?.signedUrl) return fail('Herunterladen nicht möglich: ' + (error?.message ?? ''), 500);
     await log(null, `Datenbank-Stand heruntergeladen: ${name}`);
     return json({ url: data.signedUrl });
+  }
+
+  // ---------- Alles herunterladen: letzter Datenbank-Stand und alle gesicherten Dateien (Links 1 Stunde gültig) ----------
+  if (action === 'bundle') {
+    const { data: r } = await admin.from('backup_runs').select('id, started_at, finished_at, db_path, db_bytes')
+      .eq('ok', true).not('db_path', 'is', null).order('started_at', { ascending: false }).limit(1).maybeSingle();
+    if (!r?.db_path) return fail('Es gibt noch keine erfolgreiche Sicherung. Bitte zuerst «Jetzt sichern».', 404);
+    const dbName = 'trick2-sicherung-' + r.db_path.split('/').pop();
+    const ttl = 3600;
+    const { data: dbUrl, error: de } = await admin.storage.from(DST).createSignedUrl(r.db_path, ttl);
+    if (de || !dbUrl?.signedUrl) return fail('Herunterladen nicht möglich: ' + (de?.message ?? ''), 500);
+    // Alle Dateien, die zurzeit im Speicher «files» liegen und gesichert sind (gelöschte nicht)
+    const rows: { path: string; size: number; mime: string | null; backup_path: string }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from('backup_files').select('path, size, mime, backup_path').is('gone_at', null)
+        .order('path').order('copied_at', { ascending: false }).range(from, from + 999);
+      if (error) return fail('Dateien lesen: ' + error.message, 500);
+      rows.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    // Pro Pfad nur die neueste Kopie
+    const seen = new Set<string>();
+    const list = rows.filter((x) => (seen.has(x.path) ? false : (seen.add(x.path), true)));
+    const files: { path: string; url: string; size: number; mime: string | null }[] = [];
+    for (let i = 0; i < list.length; i += 200) {
+      const part = list.slice(i, i + 200);
+      const { data, error } = await admin.storage.from(DST).createSignedUrls(part.map((x) => x.backup_path), ttl);
+      if (error) return fail('Herunterladen nicht möglich: ' + error.message, 500);
+      part.forEach((x, k) => { const u = data?.[k]?.signedUrl; if (u) files.push({ path: x.path, url: u, size: Number(x.size) || 0, mime: x.mime }); });
+    }
+    await log(null, `Alles heruntergeladen: ${dbName} und ${files.length} Dateien`);
+    return json({ at: r.finished_at ?? r.started_at, db: { name: dbName, url: dbUrl.signedUrl, size: Number(r.db_bytes) || 0 }, files });
   }
 
   // ---------- Gelöschte Datei an ihren Ort zurücklegen (überschreibt nie) ----------

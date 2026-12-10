@@ -1,6 +1,7 @@
 // Klicktest: Sicherung von Datenbank und Dateien (0029_sicherung.sql, Edge Function trick2-sicherung) in der Demo.
 // Superadmin: Seite «Sicherung» mit Stand, Verlauf (jede Nacht), «Jetzt sichern» (läuft im Hintergrund), Datenbank-Stand
-// herunterladen (gepackt, alle Tabellen, ohne Passwörter, im Protokoll), gelöschte Datei zurücklegen. Firma löscht eine
+// herunterladen (gepackt, alle Tabellen, ohne Passwörter, im Protokoll), «Alles herunterladen» (ZIP mit LIESMICH.txt, Datenbank-Stand
+// und allen Dateien mit ihren Ordnern, im Protokoll), gelöschte Datei zurücklegen. Firma löscht eine
 // gestaltete Vorlage: ihre Bilder liegen danach in der Sicherung. Firmen sehen die Seite nicht. Hinweis bei Fehler, Handy-Breite.
 // Start: npm run build:demo && node tests/sicherung-klicktest.cjs   (Screenshots: SHOTS=<ordner>)
 const { chromium } = require('playwright');
@@ -20,6 +21,19 @@ const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 const go = async (p, hash, sel) => { await p.goto(URL + '#' + hash); if (sel) await p.waitForSelector(sel); else await p.waitForTimeout(600); };
 const confirmOk = (p) => p.getByRole('dialog', { name: 'Bitte bestätigen' }).locator('.btn.danger').click();
+/** ZIP lesen (Trick2 speichert ohne Kompression): Name → Bytes, in der Reihenfolge der Datei */
+function unzipLocal(buf) {
+  const out = new Map();
+  let o = 0;
+  while (o + 30 <= buf.length && buf.readUInt32LE(o) === 0x04034b50) {
+    const size = buf.readUInt32LE(o + 18), n = buf.readUInt16LE(o + 26), x = buf.readUInt16LE(o + 28);
+    out.set(buf.subarray(o + 30, o + 30 + n).toString('utf8'), buf.subarray(o + 30 + n + x, o + 30 + n + x + size));
+    o += 30 + n + x + size;
+  }
+  return out;
+}
+/** Inhalt einer data:-Adresse der Demo als Bytes */
+const dataBytes = (u) => { const i = u.indexOf(','), head = u.slice(0, i), body = u.slice(i + 1); return head.includes(';base64') ? Buffer.from(body, 'base64') : Buffer.from(decodeURIComponent(body), 'utf8'); };
 const tplRow = (p, name) => p.locator('.tpls .move', { has: p.locator('b', { hasText: new RegExp('^' + name.replace(/[()]/g, '\\$&') + '$') }) });
 async function login(p, who) {
   await p.goto(URL); await p.evaluate(() => localStorage.clear()); await p.reload();
@@ -76,6 +90,32 @@ async function switchTo(p, who) {
   ok(!JSON.stringify(doc).includes('"password"'), 'Ohne Passwörter');
   await go(p, '/superadmin/protokoll');
   ok(await seen(p.getByText(/Datenbank-Stand heruntergeladen/)), 'Herunterladen steht im Protokoll');
+
+  // ---------- Alles herunterladen: eine ZIP mit Datenbank-Stand und allen Dateien ----------
+  await go(p, '/superadmin/sicherung', '.bkstat');
+  const allCard = p.locator('#bk-alles');
+  const allText = await text(allCard);
+  ok(allText.includes('Kopie auf Ihrem Computer') && allText.includes('Stand der letzten Sicherung') && allText.includes('nicht per E-Mail versenden'), 'Karte «Kopie auf Ihrem Computer» mit Stand und Hinweis');
+  await allCard.scrollIntoViewIfNeeded();
+  await p.screenshot({ path: S + 'sicherung-alles.png' });
+  const [dz] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), allCard.getByRole('button', { name: 'Alles herunterladen' }).click()]);
+  ok(/^trick2-alles-\d{4}-\d{2}-\d{2}_\d{4}\.zip$/.test(dz.suggestedFilename()), `Dateiname der ZIP (${dz.suggestedFilename()})`);
+  const zf = unzipLocal(fs.readFileSync(await dz.path()));
+  const names = [...zf.keys()];
+  ok(names[0] === 'LIESMICH.txt' && /^datenbank\/trick2-sicherung-\d{4}-\d{2}-\d{2}_\d{4}\.json\.gz$/.test(names[1] ?? ''), 'ZIP: zuerst LIESMICH.txt, dann der Datenbank-Stand');
+  const zdoc = JSON.parse(zlib.gunzipSync(zf.get(names[1])).toString('utf8'));
+  ok(zdoc.format === 'trick2-sicherung-1' && zdoc.tables.customers.n >= 8 && zdoc.tables.plans && !JSON.stringify(zdoc).includes('"password"'), 'Datenbank-Stand in der ZIP: alle Tabellen, ohne Passwörter');
+  const dd = await db(p);
+  const stored = Object.keys(dd.files).sort();
+  const zipped = names.filter((n) => n.startsWith('dateien/')).map((n) => n.slice('dateien/'.length)).sort();
+  ok(stored.length >= 3 && JSON.stringify(zipped) === JSON.stringify(stored), `Alle ${stored.length} Dateien in der ZIP, mit ihren Ordnern (${zipped.length})`);
+  ok(stored.every((k) => Buffer.compare(dataBytes(dd.files[k]), zf.get('dateien/' + k)) === 0), 'Jede Datei in der ZIP ist unverändert');
+  const lies = zf.get('LIESMICH.txt').toString('utf8');
+  ok(lies.includes('Stand der Sicherung:') && lies.includes(`${stored.length} Dateien`) && lies.includes('c1: Muster Schädlingsbekämpfung AG'), 'LIESMICH: Stand, Anzahl Dateien, Ordner der Firmen mit Namen');
+  ok(await toast(p, 'ZIP-Datei mit Datenbank-Stand und'), 'Meldung nach dem Herunterladen');
+  ok(await seen(allCard.getByRole('button', { name: 'Alles herunterladen' })), 'Knopf danach wieder bereit');
+  await go(p, '/superadmin/protokoll');
+  ok(await seen(p.getByText(/Alles heruntergeladen: trick2-sicherung-.* und \d+ Dateien/)), '«Alles heruntergeladen» steht im Protokoll');
 
   // ---------- Gelöschte Datei zurücklegen ----------
   await go(p, '/superadmin/sicherung', '.bkstat');

@@ -4,7 +4,7 @@
 import type { Backend, BackupFile, BackupRun } from './types';
 import type { Row } from './data';
 
-type BkApi = Pick<Backend, 'listBackupRuns' | 'listBackupDeleted' | 'runBackup' | 'backupDownloadUrl' | 'restoreBackupFile'>;
+type BkApi = Pick<Backend, 'listBackupRuns' | 'listBackupDeleted' | 'runBackup' | 'backupDownloadUrl' | 'restoreBackupFile' | 'backupBundle'>;
 type GoneFile = BackupFile & { url: string };
 export interface BackupStore { runs: BackupRun[]; gone: GoneFile[]; known: string[]; seq: number }
 
@@ -72,6 +72,21 @@ export function demoBackup(ctx: Ctx): BkApi & { fileGone: (path: string, url: st
     return bk;
   };
   const only = () => { if (!ctx.isSuper()) fail('Nur für Trick2.'); };
+  /** Datenbank-Stand wie in der Edge Function: alle Tabellen als gepacktes JSON (Logins ohne Passwörter), als Link im Browser */
+  const snapshotUrl = async (r: BackupRun) => {
+    const s = S();
+    const tables: Record<string, { n: number; rows: unknown[] }> = {};
+    const put = (name: string, rows: unknown[]) => { tables[name] = { n: rows.length, rows }; };
+    put('companies', s.companies);
+    put('profiles', s.users.map(({ password: _p, perms: _q, ...u }) => u));
+    put('audit_log', s.audit);
+    for (const [k, v] of Object.entries(s.data).sort(([a], [b]) => a.localeCompare(b))) put(k, v);
+    const doc = JSON.stringify({ format: 'trick2-sicherung-1', created_at: r.started_at, demo: true, tables, auth_users: s.users.map((u) => ({ id: u.id, email: u.email })) });
+    const blob = typeof CompressionStream === 'function'
+      ? await new Response(new Blob([doc]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
+      : new Blob([doc], { type: 'application/json' });
+    return URL.createObjectURL(new Blob([blob], { type: 'application/gzip' }));
+  };
   const purge = (bk: BackupStore) => { const cut = Date.now() - KEEP_FILE_DAYS * DAY; bk.gone = bk.gone.filter((f) => !f.gone_at || new Date(f.gone_at).getTime() >= cut); };
 
   return {
@@ -118,20 +133,23 @@ export function demoBackup(ctx: Ctx): BkApi & { fileGone: (path: string, url: st
     async backupDownloadUrl(runId) {
       only();
       const r = st().runs.find((x) => x.id === runId && x.db_path) ?? fail('Diesen Stand gibt es nicht mehr.');
-      const s = S();
-      const tables: Record<string, { n: number; rows: unknown[] }> = {};
-      const put = (name: string, rows: unknown[]) => { tables[name] = { n: rows.length, rows }; };
-      put('companies', s.companies);
-      put('profiles', s.users.map(({ password: _p, perms: _q, ...u }) => u));
-      put('audit_log', s.audit);
-      for (const [k, v] of Object.entries(s.data).sort(([a], [b]) => a.localeCompare(b))) put(k, v);
-      const doc = JSON.stringify({ format: 'trick2-sicherung-1', created_at: r.started_at, demo: true, tables, auth_users: s.users.map((u) => ({ id: u.id, email: u.email })) });
-      const blob = typeof CompressionStream === 'function'
-        ? await new Response(new Blob([doc]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
-        : new Blob([doc], { type: 'application/json' });
+      const url = await snapshotUrl(r);
       ctx.log(null, `Datenbank-Stand heruntergeladen: trick2-sicherung-${r.db_path!.split('/').pop()}`);
       ctx.save();
-      return URL.createObjectURL(new Blob([blob], { type: 'application/gzip' }));
+      return url;
+    },
+    async backupBundle() {
+      only();
+      const bk = st(), s = S();
+      const r = bk.runs.find((x) => x.ok && x.finished_at && x.db_path) ?? fail('Es gibt noch keine erfolgreiche Sicherung. Bitte zuerst «Jetzt sichern».');
+      const name = 'trick2-sicherung-' + r.db_path!.split('/').pop();
+      // Gesichert sind die Dateien, die bei der letzten Sicherung da waren und noch im Speicher liegen
+      const files = bk.known.filter((p) => s.files[p]).sort().map((p) => ({ path: p, url: s.files[p], size: bytesOf(s.files[p]), mime: mimeOf(s.files[p]) }));
+      const url = await snapshotUrl(r);
+      ctx.log(null, `Alles heruntergeladen: ${name} und ${files.length} Dateien`);
+      ctx.save();
+      await ctx.wait();
+      return { at: r.finished_at!, db: { name, url, size: r.db_bytes ?? 0 }, files };
     },
     async restoreBackupFile(path, etag) {
       only();

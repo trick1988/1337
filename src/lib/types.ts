@@ -117,6 +117,14 @@ export interface BackupRun {
 }
 /** Gelöschte oder ersetzte Datei, deren Kopie noch in der Sicherung liegt */
 export interface BackupFile { path: string; etag: string; size: number; mime: string | null; copied_at: string; gone_at: string | null }
+/** «Alles herunterladen»: letzter Datenbank-Stand und alle gesicherten Dateien, je mit einem kurz gültigen Link */
+export interface BackupBundle {
+  /** Zeitpunkt der Sicherung, aus der alles stammt */
+  at: string;
+  db: { name: string; url: string; size: number };
+  /** path wie im Speicher «files» (<Firma>/…) */
+  files: { path: string; url: string; size: number; mime: string | null }[];
+}
 
 /** Trick2 als Rechnungssteller für die Lizenzrechnungen an die Firmen (0021); nur der Superadmin liest und ändert */
 export interface Trick2Billing {
@@ -192,6 +200,8 @@ export interface Backend {
   backupDownloadUrl(runId: number): Promise<string>;
   /** Gelöschte Datei an ihren Ort zurücklegen (überschreibt nie) */
   restoreBackupFile(path: string, etag: string): Promise<void>;
+  /** Links zum letzten Datenbank-Stand und zu allen gesicherten Dateien (für «Alles herunterladen», steht im Protokoll) */
+  backupBundle(): Promise<BackupBundle>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
   createCompany(input: NewCompany): Promise<void>;
