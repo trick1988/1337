@@ -1105,3 +1105,16 @@ section.card > details > summary, .th-acc > summary { cursor: pointer; min-heigh
 /* Vorlagen für Offerten und Rechnungen (0028_vorlagen.sql) */
 .tpls .lmain { text-decoration: none; color: inherit; }
 .tpls .amt { font-weight: 600; white-space: nowrap; }
+
+/* Sicherung (Superadmin) */
+.settings .card.bkstat, .card.bkstat { display: flex; flex-direction: row; gap: 14px; align-items: flex-start; }
+.bkstat .bkic { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--sky); color: var(--blue); }
+.bkstat.bk-fehler .bkic { background: var(--red-bg); color: var(--red); }
+.bkstat.bk-warnung .bkic, .bkstat.bk-keine .bkic { background: var(--amber-bg); color: var(--amber); }
+.bkstat h2 { margin: 0 0 4px; }
+.bkstat p { margin: 4px 0 0; }
+.bkerr { color: var(--red); }
+.bkdl { display: inline-flex; align-items: center; gap: 10px; }
+.bkname { overflow-wrap: anywhere; }
+.bkalert { margin-bottom: 14px; }
+.bkalert a { color: inherit; font-weight: 600; }

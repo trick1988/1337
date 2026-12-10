@@ -15,6 +15,8 @@ interface Ctx {
   people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'>[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
+  /** Eine Datei wird gelöscht (für die Sicherung der Demo) */
+  fileGone?: (path: string, url: string) => void;
 }
 type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi'>;
 
@@ -1377,7 +1379,10 @@ export function demoData(ctx: Ctx): DataApi {
       // wie files_delete in 0026: eine Datei mit Datensatz löscht man über diesen; Tankbelege und Ausgaben mit ihren eigenen Regeln
       const own = rowsOf('vehicle_receipts').some((r) => r.file_path === path && allowed('vehicle_receipts', 'd', r))
         || rowsOf('expenses').some((r) => r.file_path === path && allowed('expenses', 'u', r));
-      if (!locked && (freshFiles.has(path) || own || !fileInUse(path))) delete S().files[path];
+      if (!locked && (freshFiles.has(path) || own || !fileInUse(path)) && S().files[path]) {
+        ctx.fileGone?.(path, S().files[path]);
+        delete S().files[path];
+      }
       await ctx.done();
     },
     async geocode(p) {

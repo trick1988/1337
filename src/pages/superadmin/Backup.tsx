@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AppShell } from '../../components/AppShell';
+import { Icon } from '../../components/Icon';
+import { SearchBox, useConfirm } from '../../components/kit';
+import { ErrorBox, Spinner, toast } from '../../components/ui';
+import { backend, isDemo } from '../../lib/backend';
+import { backupStatus, companyOfPath, fileLabel, fmtBytes, runState, type BackupStatus, type RunState } from '../../lib/backup';
+import { dateCH, dateTimeCH, intCH } from '../../lib/format';
+import type { BackupFile, BackupRun, Company } from '../../lib/types';
+
+const STATE: Record<RunState, [string, string]> = {
+  ok: ['Erfolgreich', 'blue'], fehler: ['Fehler', 'red'], laeuft: ['Läuft …', 'sky'], abgebrochen: ['Abgebrochen', 'amber']
+};
+const KEEP_FILE_DAYS = 90;
+const addDays = (iso: string, n: number) => new Date(new Date(iso).getTime() + n * 864e5).toISOString();
+const plural = (n: number, one: string, many: string) => `${intCH(n)} ${n === 1 ? one : many}`;
+const scope = (r: BackupRun) => [r.tables != null ? plural(r.tables, 'Tabelle', 'Tabellen') : '', r.rows != null ? plural(r.rows, 'Eintrag', 'Einträge') : '',
+  r.files_total != null ? `${plural(r.files_total, 'Datei', 'Dateien')} (${fmtBytes(r.files_bytes)})` : ''].filter(Boolean).join(' · ');
+const who = (r: BackupRun) => (r.kind === 'auto' ? 'automatisch' : `manuell${r.by_name ? ' von ' + r.by_name : ''}`);
+
+/** Superadmin: nächtliche Sicherung von Datenbank und Dateien (0029_sicherung.sql, Edge Function trick2-sicherung) */
+export default function Backup() {
+  const [runs, setRuns] = useState<BackupRun[] | null>(null);
+  const [gone, setGone] = useState<BackupFile[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [q, setQ] = useState('');
+  const { confirm, dialog } = useConfirm();
+
+  const load = useCallback(async () => {
+    try {
+      const [r, g] = await Promise.all([backend.listBackupRuns(), backend.listBackupDeleted()]);
+      setRuns(r); setGone(g); setNow(Date.now()); setErr(null);
+    } catch (e) { setErr((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); backend.listCompanies().then(setCompanies).catch(() => undefined); }, [load]);
+  const st = useMemo(() => backupStatus(runs ?? [], now), [runs, now]);
+  const running = st.state === 'laeuft';
+  // Während eine Sicherung läuft, regelmässig nachsehen
+  useEffect(() => {
+    if (!running) return;
+    const t = setTimeout(() => void load(), isDemo ? 700 : 3000);
+    return () => clearTimeout(t);
+  }, [running, runs, load]);
+
+  async function start() {
+    setBusy('run');
+    try { await backend.runBackup(); await load(); toast('Sicherung gestartet. Sie läuft im Hintergrund weiter.'); }
+    catch (e) { toast((e as Error).message, true); }
+    finally { setBusy(null); }
+  }
+  async function download(r: BackupRun) {
+    setBusy('dl' + r.id);
+    try {
+      const url = await backend.backupDownloadUrl(r.id);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'trick2-sicherung-' + (r.db_path?.split('/').pop() ?? 'stand.json.gz'); a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setBusy(null); }
+  }
+  async function restore(f: BackupFile) {
+    const name = fileLabel(f.path);
+    if (!await confirm(`«${name}» wieder an den alten Ort legen? Liegt dort schon eine Datei, bleibt sie unverändert.`, 'Zurücklegen')) return;
+    setBusy('rs' + f.path + f.etag);
+    try { await backend.restoreBackupFile(f.path, f.etag); toast(`«${name}» ist wieder an ihrem Ort.`); await load(); }
+    catch (e) { toast((e as Error).message, true); }
+    finally { setBusy(null); }
+  }
+
+  const coName = (p: string) => companies.find((c) => c.id === companyOfPath(p))?.name ?? '–';
+  const needle = q.trim().toLowerCase();
+  const shownGone = gone.filter((f) => !needle || `${fileLabel(f.path)} ${coName(f.path)}`.toLowerCase().includes(needle));
+  const snapshots = (runs ?? []).filter((r) => r.db_path).length;
+
+  return (
+    <AppShell title="Sicherung" actions={
+      <button className="btn pri" onClick={() => void start()} disabled={!runs || running || busy === 'run'}>
+        <Icon name="refresh" size={18} /><span className="hide-s">{running ? 'Sicherung läuft …' : 'Jetzt sichern'}</span>
+      </button>}>
+      <p className="muted">Jede Nacht zwischen 2 und 4 Uhr sichert Trick2 die Daten aller Firmen in einen eigenen, geschützten Speicher: die ganze Datenbank
+        (Kunden, Aufträge, Rechnungen, Pläne, Zeiten, Löhne und alles andere; Logins ohne Passwörter) und alle hochgeladenen Dateien (Pläne, Fotos, Dokumente,
+        Belege, Logos). Datenbank-Stände bleiben 30 Tage, danach einer pro Monat für ein Jahr. Gelöschte oder ersetzte Dateien bleiben {KEEP_FILE_DAYS} Tage
+        und lassen sich unten zurücklegen.</p>
+      <ErrorBox msg={err} />
+      {!runs && !err && <Spinner />}
+      {runs && (
+        <div className="settings">
+          <StatusCard st={st} />
+          <div className="kpis">
+            <div className="kpi"><span>Datenbank-Stände</span><b>{snapshots}</b></div>
+            <div className="kpi"><span>Dateien gesichert</span><b>{intCH(st.lastOk?.files_total ?? 0)}</b></div>
+            <div className="kpi"><span>Gelöschte Dateien ({KEEP_FILE_DAYS} Tage)</span><b>{gone.length}</b></div>
+            <div className="kpi"><span>Letzter Datenbank-Stand</span><b>{st.lastOk?.db_bytes ? fmtBytes(st.lastOk.db_bytes) : '–'}</b></div>
+          </div>
+
+          <section className="card">
+            <div className="sechead"><h2>Verlauf</h2></div>
+            {!runs.length ? <p className="muted small">Noch keine Sicherung. Die erste läuft heute Nacht, mit «Jetzt sichern» sofort.</p> : (
+              <div className="tw">
+                <table className="t stack bktbl">
+                  <thead><tr><th>Zeitpunkt</th><th>Status</th><th>Umfang</th><th className="num">Datenbank-Stand</th></tr></thead>
+                  <tbody>
+                    {runs.map((r) => {
+                      const s = runState(r, now);
+                      return (
+                        <tr key={r.id}>
+                          <td data-l="Zeitpunkt"><b>{dateTimeCH(r.started_at)}</b><br /><span className="muted small">{who(r)}</span></td>
+                          <td data-l="Status"><span className={'pill ' + STATE[s][1]}>{STATE[s][0]}</span></td>
+                          <td data-l="Umfang">{scope(r) || <span className="muted">–</span>}
+                            {r.files_new ? <><br /><span className="muted small">{plural(r.files_new, 'Datei', 'Dateien')} neu gesichert</span></> : null}
+                            {r.note && <><br /><span className="muted small">{r.note}</span></>}
+                            {r.error && s !== 'laeuft' && <><br /><span className="bkerr small">{r.error}</span></>}</td>
+                          <td data-l="Datenbank-Stand" className="num">
+                            {r.db_path ? <span className="bkdl"><span className="muted small">{fmtBytes(r.db_bytes)}</span>
+                              <button className="btn sm" onClick={() => void download(r)} disabled={busy === 'dl' + r.id}>{busy === 'dl' + r.id ? 'Lädt …' : 'Herunterladen'}</button></span>
+                              : <span className="muted small">{s === 'ok' ? 'abgelaufen' : '–'}</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="muted small">Der Datenbank-Stand ist eine gepackte JSON-Datei mit allen Tabellen. Jedes Herunterladen steht im Protokoll.</p>
+          </section>
+
+          <section className="card">
+            <div className="sechead"><h2>Gelöschte Dateien</h2></div>
+            {gone.length > 8 && <SearchBox id="bk-q" value={q} onChange={setQ} placeholder="Datei oder Firma suchen" />}
+            {!gone.length ? <p className="muted small">Keine gelöschten oder ersetzten Dateien in den letzten {KEEP_FILE_DAYS} Tagen.</p> : (
+              <div className="tw">
+                <table className="t stack bktbl">
+                  <thead><tr><th>Datei</th><th>Firma</th><th>Gelöscht</th><th className="num">Grösse</th><th><span className="sr">Aktionen</span></th></tr></thead>
+                  <tbody>
+                    {shownGone.map((f) => (
+                      <tr key={f.path + f.etag}>
+                        <td data-l="Datei"><b className="bkname">{fileLabel(f.path)}</b></td>
+                        <td data-l="Firma">{coName(f.path)}</td>
+                        <td data-l="Gelöscht">{f.gone_at ? dateCH(f.gone_at) : '–'}<br /><span className="muted small">in der Sicherung bis {dateCH(addDays(f.gone_at ?? f.copied_at, KEEP_FILE_DAYS))}</span></td>
+                        <td data-l="Grösse" className="num">{fmtBytes(f.size)}</td>
+                        <td className="acts"><button className="btn sm" onClick={() => void restore(f)} disabled={busy === 'rs' + f.path + f.etag}>Zurücklegen</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="muted small">«Zurücklegen» legt die Datei wieder an ihren alten Ort und überschreibt nie. Gehörte sie zu einem gelöschten Eintrag
+              (z. B. einem Plan), lässt sich der Eintrag aus dem Datenbank-Stand zurückholen.</p>
+          </section>
+          {isDemo && <p className="note small">Demo: Die Sicherung läuft hier im Browser. Der Datenbank-Stand enthält die aktuellen Demodaten.</p>}
+        </div>
+      )}
+      {dialog}
+    </AppShell>
+  );
+}
+
+function StatusCard({ st }: { st: BackupStatus }) {
+  const last = st.lastOk;
+  const lastText = last ? `Letzte erfolgreiche Sicherung: ${dateTimeCH(last.finished_at!)} · ${scope(last)}` : 'Noch keine erfolgreiche Sicherung.';
+  const head: Record<BackupStatus['state'], [string, string]> = {
+    ok: ['Letzte Sicherung erfolgreich', 'check'],
+    laeuft: ['Sicherung läuft …', 'refresh'],
+    fehler: ['Letzte Sicherung fehlgeschlagen', 'x'],
+    warnung: ['Seit über einem Tag keine erfolgreiche Sicherung', 'lock'],
+    keine: ['Noch keine Sicherung', 'lock']
+  };
+  const [title, icon] = head[st.state];
+  return (
+    <section className={'card bkstat bk-' + st.state} aria-live="polite">
+      <span className="bkic"><Icon name={icon as 'check'} size={22} /></span>
+      <div>
+        <h2>{title}</h2>
+        {st.state === 'ok' && last && <p>{dateTimeCH(last.finished_at!)} · {scope(last)}</p>}
+        {st.state === 'laeuft' && st.latest && <p>Gestartet {dateTimeCH(st.latest.started_at)} ({who(st.latest)}). Die Seite zeigt das Ergebnis, sobald die Sicherung fertig ist.</p>}
+        {st.state === 'fehler' && <><p className="bkerr">{st.latest?.error ?? 'Unbekannter Fehler.'}</p><p className="muted small">{lastText}</p></>}
+        {(st.state === 'warnung' || st.state === 'keine') && <p className="muted">{st.state === 'keine' ? 'Die erste Sicherung läuft heute Nacht. Mit «Jetzt sichern» sofort.' : lastText}</p>}
+        {st.latest?.note && st.state === 'ok' && <p className="muted small">{st.latest.note}</p>}
+      </div>
+    </section>
+  );
+}
+
+/** Hinweis in der Übersicht, wenn mit der Sicherung etwas nicht stimmt */
+export function BackupAlert() {
+  const [st, setSt] = useState<BackupStatus | null>(null);
+  useEffect(() => { backend.listBackupRuns().then((r) => setSt(backupStatus(r, Date.now()))).catch(() => undefined); }, []);
+  if (!st || st.state === 'ok' || st.state === 'laeuft') return null;
+  const text = st.state === 'fehler' ? 'Die letzte Sicherung ist fehlgeschlagen.' : st.state === 'warnung' ? 'Seit über einem Tag gab es keine erfolgreiche Sicherung.' : 'Es gibt noch keine Sicherung.';
+  return <p className="warn bkalert">{text} <Link to="/superadmin/sicherung">Zur Sicherung</Link></p>;
+}

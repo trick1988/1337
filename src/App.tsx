@@ -12,6 +12,7 @@ import CompanyDetail from './pages/superadmin/CompanyDetail';
 import Users from './pages/superadmin/Users';
 import Audit from './pages/superadmin/Audit';
 import Billing from './pages/superadmin/Billing';
+import Backup from './pages/superadmin/Backup';
 import { RecoveryScreen, ResetFromLink } from './pages/Account';
 import PublicLead from './pages/PublicLead';
 
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/superadmin/rechnungen" element={<Billing />} />
         <Route path="/superadmin/benutzer" element={<Users />} />
         <Route path="/superadmin/protokoll" element={<Audit />} />
+        <Route path="/superadmin/sicherung" element={<Backup />} />
         <Route path="*" element={<Navigate to="/superadmin" replace />} />
       </Routes>
     );

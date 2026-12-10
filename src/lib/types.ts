@@ -108,6 +108,15 @@ export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'ac
 /** Beleg per E-Mail: Empfänger, Betreff, Text und das PDF als Anhang */
 export interface MailInput { kind: MailKind; invoice_id: string; to: string[]; subject: string; text: string; filename: string; pdf: Blob }
 export interface MailResult { from: string; to: string[]; bcc: boolean; demo?: boolean }
+/** Ein Lauf der Sicherung (0029_sicherung.sql); ok null und finished_at null = läuft */
+export interface BackupRun {
+  id: number; kind: 'auto' | 'manuell'; by_name: string | null; started_at: string; finished_at: string | null; ok: boolean | null;
+  db_path: string | null; db_bytes: number | null; tables: number | null; rows: number | null;
+  files_total: number | null; files_bytes: number | null; files_new: number | null; files_pending: number | null; files_deleted: number | null;
+  note: string | null; error: string | null;
+}
+/** Gelöschte oder ersetzte Datei, deren Kopie noch in der Sicherung liegt */
+export interface BackupFile { path: string; etag: string; size: number; mime: string | null; copied_at: string; gone_at: string | null }
 
 /** Trick2 als Rechnungssteller für die Lizenzrechnungen an die Firmen (0021); nur der Superadmin liest und ändert */
 export interface Trick2Billing {
@@ -172,6 +181,17 @@ export interface Backend {
   setTrick2InvoiceStatus(id: string, status: Trick2InvoiceStatus, paid?: string): Promise<void>;
   /** Rechnung als PDF von info@trick2.com senden; setzt «versendet» */
   sendTrick2Invoice(input: Trick2MailInput): Promise<MailResult>;
+  // Sicherung von Datenbank und Dateien (nur Superadmin, 0029)
+  /** Verlauf, neueste zuerst (höchstens 60) */
+  listBackupRuns(): Promise<BackupRun[]>;
+  /** Gelöschte oder ersetzte Dateien, die noch in der Sicherung liegen, zuletzt gelöschte zuerst */
+  listBackupDeleted(): Promise<BackupFile[]>;
+  /** Sicherung jetzt starten (läuft im Hintergrund weiter) */
+  runBackup(): Promise<void>;
+  /** Link zum Herunterladen eines Datenbank-Stands (kurz gültig) */
+  backupDownloadUrl(runId: number): Promise<string>;
+  /** Gelöschte Datei an ihren Ort zurücklegen (überschreibt nie) */
+  restoreBackupFile(path: string, etag: string): Promise<void>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
   createCompany(input: NewCompany): Promise<void>;

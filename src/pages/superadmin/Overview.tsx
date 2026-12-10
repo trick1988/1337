@@ -8,6 +8,7 @@ import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/form
 import { LICENSE_PRICE, type Company, type ModuleKey } from '../../lib/types';
 import { MODULES } from '../../lib/modules';
 import { LicenseRequests } from './LicenseRequests';
+import { BackupAlert } from './Backup';
 
 export const STATUS: Record<Company['status'], [string, string]> = { aktiv: ['Aktiv', 'blue'], test: ['Test', 'sky'], gesperrt: ['Gesperrt', 'red'] };
 export const statusOf = (c: Company): [string, string] =>
@@ -41,6 +42,7 @@ export default function Overview() {
       {!list && !err && <Spinner />}
       {list && (
         <>
+          <BackupAlert />
           <div className="kpis">
             <div className="kpi"><span>Aktive Unternehmen</span><b>{active.length}</b></div>
             <div className="kpi"><span>Lizenzen total</span><b>{lic}</b></div>

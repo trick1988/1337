@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
+import type { AuditEntry, Backend, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -168,6 +168,17 @@ export function supabaseBackend(url: string, key: string): Backend {
       const r = await invoke({ action: 'trick2_invoice', invoice_id: input.invoice_id, to: input.to, subject: input.subject, text: input.text, filename: input.filename, pdf }, 'trick2-mail');
       return { from: r.from, to: r.to, bcc: !!r.bcc };
     },
+    // Sicherung (0029): Verlauf und Kopien lesen nur Superadmins; starten, herunterladen und zurücklegen über trick2-sicherung
+    async listBackupRuns() {
+      return check(await sb.from('backup_runs').select('*').order('started_at', { ascending: false }).limit(60)) as BackupRun[];
+    },
+    async listBackupDeleted() {
+      return check(await sb.from('backup_files').select('path, etag, size, mime, copied_at, gone_at').not('gone_at', 'is', null)
+        .order('gone_at', { ascending: false }).limit(300)) as BackupFile[];
+    },
+    async runBackup() { await invoke({ action: 'run' }, 'trick2-sicherung'); },
+    async backupDownloadUrl(runId) { return String((await invoke({ action: 'download', id: runId }, 'trick2-sicherung')).url); },
+    async restoreBackupFile(path, etag) { await invoke({ action: 'restore_file', path, etag }, 'trick2-sicherung'); },
     async listCompanies() {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
     },

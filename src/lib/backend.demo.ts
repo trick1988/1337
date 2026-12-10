@@ -7,10 +7,11 @@ import type { Row } from './data';
 import { defaultArticles, seedModuleData } from './demo.seed';
 import { demoData } from './backend.demo.data';
 import { demoTrick2, type T2Store } from './backend.demo.trick2';
+import { demoBackup, type BackupStore } from './backend.demo.backup';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
 const KEY = 'trick2-demo-v21';  // v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
@@ -117,8 +118,12 @@ export function demoBackend(): Backend {
   };
   const done = async () => { save(); await wait(); };
 
+  // Sicherung (0029): gelöschte Dateien bleiben in der Sicherung, Datenbank-Stand zum Herunterladen
+  const bk = demoBackup({ store: () => db, isSuper, save, wait, log, actor: () => me()?.full_name ?? 'Trick2' });
+
   const data = demoData({
     store: () => db, me, done, wait,
+    fileGone: (path, url) => bk.fileGone(path, url),
     company: (id) => companyOf(id),
     people: () => db.users
   });
@@ -140,6 +145,8 @@ export function demoBackend(): Backend {
   return {
     ...data,
     ...t2,
+    listBackupRuns: bk.listBackupRuns, listBackupDeleted: bk.listBackupDeleted, runBackup: bk.runBackup,
+    backupDownloadUrl: bk.backupDownloadUrl, restoreBackupFile: bk.restoreBackupFile,
     mode: 'demo',
     async signIn(email, password) {
       await wait();
