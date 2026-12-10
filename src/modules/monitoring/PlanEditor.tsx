@@ -315,10 +315,10 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   }, [items, arts]);
   const pcount = useMemo(() => { const m = new Map<string, number>(); photos.forEach((p) => m.set(p.item_id, (m.get(p.item_id) ?? 0) + 1)); return m; }, [photos]);
   const flagged = items.filter((i) => i.status === 'befall' || i.status === 'defekt');
-  const hint = !edit ? 'Antippen zeigt Details. Ziehen verschiebt den Plan, zwei Finger oder Mausrad zoomen.'
-    : tool === 'area' ? (draft.length < 3 ? `Fläche: Punkt für Punkt anklicken (${draft.length} gesetzt).` : 'Weitere Punkte setzen oder auf den ersten Punkt klicken, um die Fläche zu schliessen.')
-    : tool !== 'select' ? `${arts.of(tool.slice(4)).name}: in den Plan klicken, um zu platzieren. Beschriftungen lassen sich jederzeit ziehen, auch neben den Plan.`
-    : 'Fallen und Beschriftungen lassen sich ziehen, Beschriftungen auch neben den Plan. Antippen zeigt Details.';
+  // Hinweisleiste nur beim Einzeichnen einer Fläche (dort mit den Knöpfen zum Schliessen), sonst verdeckt sie den Plan
+  const hint = edit && tool === 'area'
+    ? (draft.length < 3 ? `Fläche: Punkt für Punkt anklicken (${draft.length} gesetzt).` : 'Weitere Punkte setzen oder auf den ersten Punkt klicken, um die Fläche zu schliessen.')
+    : '';
 
   async function setStatus(i: PlanItem, status: PlanItem['status']) {
     const checked_at = new Date().toISOString();
@@ -422,7 +422,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               </g>
             )}
           </svg>
-          <div className="ehint">{hint}{tool === 'area' && draft.length >= 3 && <button className="btn sm pri" onClick={() => { setNaming(draft); setDraft([]); }}>Fläche schliessen</button>}{tool === 'area' && draft.length > 0 && <button className="btn sm" onClick={() => setDraft((d) => d.slice(0, -1))}>Letzten Punkt entfernen</button>}</div>
+          {hint && <div className="ehint">{hint}{tool === 'area' && draft.length >= 3 && <button className="btn sm pri" onClick={() => { setNaming(draft); setDraft([]); }}>Fläche schliessen</button>}{tool === 'area' && draft.length > 0 && <button className="btn sm" onClick={() => setDraft((d) => d.slice(0, -1))}>Letzten Punkt entfernen</button>}</div>}
         </div>
 
         <aside className="epanel" aria-live="polite">
