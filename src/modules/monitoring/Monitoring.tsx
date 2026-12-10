@@ -12,6 +12,7 @@ import { moduleByKey } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { ArticleManager } from './articles';
 import { PlanEditor } from './PlanEditor';
+import { withdrawZonePlan } from './zones';
 
 export default function Monitoring(p: ModProps) {
   return (
@@ -150,6 +151,8 @@ function Editor({ edit, del: mayDel }: ModProps) {
     if (!(await confirm(`Plan «${p!.name}» mit allen Fallen, Flächen und Fotos löschen?`))) return;
     try {
       const photos = await backend.list<PlanPhoto>('plan_item_photos', { eq: { plan_id: p!.id } }).catch(() => [] as PlanPhoto[]);
+      // Zonenpläne der zuständigen Personen samt PDF entfernen (sonst verschwänden nur die Einträge unter «Dokumente»)
+      await withdrawZonePlan(p!.id).catch(() => undefined);
       await backend.remove('plans', p!.id);
       await Promise.all([p!.file_path, ...photos.map((x) => x.file_path)].map((f) => backend.removeFile(f).catch(() => undefined)));
       toast('Plan gelöscht.'); nav('/m/monitoring');

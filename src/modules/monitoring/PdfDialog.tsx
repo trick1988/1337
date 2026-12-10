@@ -66,12 +66,14 @@ export function PdfDialog({ plan, items, areas, photos, of, onClose }: { plan: P
         <button key="open" type="button" className="btn pri" onClick={open}>PDF öffnen</button>
       </> : <>
         <button key="cancel" type="button" className="btn" onClick={onClose} disabled={!!busy}>Abbrechen</button>
-        <button key="make" type="button" className="btn pri" onClick={() => void make()} disabled={!!busy || !items.length}>{busy ?? 'PDF erstellen'}</button>
+        <button key="make" type="button" className="btn pri" onClick={() => void make()} disabled={!!busy || (!items.length && !areas.length)}>{busy ?? 'PDF erstellen'}</button>
       </>}>
       {!out ? (
         <div className="form">
-          <p className="muted small">Das PDF zeigt den ganzen Plan mit allen {items.length} Fallen, ihren Beschriftungen{areas.length ? ', den Flächen' : ''} und einer Legende. Darunter können Sie die Liste und die Fotos der letzten Kontrolle beilegen.</p>
-          {!items.length && <p className="muted">Im Plan sind noch keine Fallen eingetragen.</p>}
+          {items.length > 0
+            ? <p className="muted small">Das PDF zeigt den ganzen Plan mit allen {items.length} Fallen, ihren Beschriftungen{areas.length ? ', den Flächen' : ''} und einer Legende. Darunter können Sie die Liste und die Fotos der letzten Kontrolle beilegen.</p>
+            : areas.length > 0 && <p className="muted small">Das PDF zeigt den ganzen Plan mit allen {areas.length} Flächen und einer Legende.</p>}
+          {!items.length && !areas.length && <p className="muted">Im Plan sind noch keine Fallen eingetragen.</p>}
           <label className="row"><input type="checkbox" checked={withList} onChange={(e) => setWithList(e.target.checked)} />Liste aller Fallen (Status, Kontrolle, Bemerkung)</label>
           <label className="row"><input type="checkbox" checked={withPhotos && photos.length > 0} disabled={!photos.length} onChange={(e) => setWithPhotos(e.target.checked)} />Fotos der letzten Kontrolle{photos.length ? '' : ' (noch keine Fotos)'}</label>
           {canDoc && <label className="row"><input type="checkbox" checked={toDossier} onChange={(e) => setToDossier(e.target.checked)} />Im Kundendossier ablegen (unter «Dokumente»)</label>}

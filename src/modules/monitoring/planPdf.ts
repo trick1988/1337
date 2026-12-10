@@ -13,6 +13,10 @@ export interface PlanPdfInput {
   plan: Plan; items: PlanItem[]; areas: PlanArea[]; photos: PlanPhoto[]; of: (key: string) => ArticleLook;
   company: { name: string; address: string | null }; customer: Customer | null; site: Site | null; logo: Logo | null;
   withList: boolean; withPhotos: boolean;
+  /** Name der zuständigen Person einer Fläche (0030_zonen_zuweisen.sql) */
+  person?: (id: string | null | undefined) => string | null;
+  /** Titel oben rechts, sonst «Monitoringplan» (ohne Fallen «Zonenplan») */
+  title?: string;
 }
 
 type RGB = [number, number, number];
@@ -72,7 +76,10 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   };
   const M = 12, HEAD = 27, FOOT = 9;
   const used = [...new Set(items.map((i) => i.article))].map((k) => o.of(k));
-  const legendRows = Math.ceil((used.length + 4) / 5);
+  const TITLE = o.title ?? (items.length || !o.areas.length ? 'Monitoringplan' : 'Zonenplan');
+  // Zuständige Person einer Fläche, nur wenn sie nicht schon der Name der Fläche ist
+  const who = (a: PlanArea) => { const p = a.assignee_id ? o.person?.(a.assignee_id) ?? null : null; return p && p !== a.name ? p : null; };
+  const legendRows = Math.max(1, Math.ceil(((items.length ? used.length + 4 : 0) + o.areas.length) / 5));
   const LEG = 4 + legendRows * 5.2;
   const area = (pw: number, ph: number) => ({ x: M, y: M + HEAD, w: pw - 2 * M, h: ph - 2 * M - HEAD - FOOT - LEG });
   const L1 = layout(area(297, 210).w, area(297, 210).h), L2 = layout(area(210, 297).w, area(210, 297).h);
@@ -91,13 +98,15 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(t(o.company.name), hx, M + 5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
   if (o.company.address) doc.text(t(o.company.address), hx, M + 9.5);
-  doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('Monitoringplan', pw - M, M + 5.5, { align: 'right' });
+  doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(TITLE, pw - M, M + 5.5, { align: 'right' });
   doc.setFontSize(10.5); doc.text(doc.splitTextToSize(t(o.plan.name), 140)[0] as string, pw - M, M + 11, { align: 'right' });
   const where = [o.customer?.name, o.site ? [o.site.name !== o.site.street ? o.site.name : null, [o.site.street, [o.site.zip, o.site.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ') : null].filter(Boolean).join(' · ');
   const bad = items.filter((i) => i.status === 'befall' || i.status === 'defekt').length;
   const last = items.map((i) => i.checked_at).filter(Boolean).sort().pop();
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
-  const meta = [where, `Stand ${dateCH(new Date().toISOString())}${last ? ` · letzte Kontrolle ${dateCH(last)}` : ''} · ${items.length} Fallen · ${bad ? `${bad} mit Befund` : 'keine Befunde'}`].filter(Boolean);
+  const meta = [where, items.length || !o.areas.length
+    ? `Stand ${dateCH(new Date().toISOString())}${last ? ` · letzte Kontrolle ${dateCH(last)}` : ''} · ${items.length} Fallen · ${bad ? `${bad} mit Befund` : 'keine Befunde'}`
+    : `Stand ${dateCH(new Date().toISOString())} · ${o.areas.length} ${o.areas.length === 1 ? 'Fläche' : 'Flächen'}`].filter(Boolean);
   meta.forEach((m, k) => doc.text(doc.splitTextToSize(t(m), pw - 2 * M - 60)[0] as string, pw - M, M + 16 + k * 4.2, { align: 'right' }));
   doc.setDrawColor(...BLUE); doc.setLineWidth(0.6); doc.line(M, M + HEAD - 3, pw - M, M + HEAD - 3);
 
@@ -111,7 +120,9 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
     doc.setFillColor(a.color); opacity(doc, 0.2); poly(doc, pts, 'F'); opacity(doc, 1);
     doc.setDrawColor(a.color); doc.setLineWidth(0.5); poly(doc, pts, 'S');
     const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...NAVY); doc.text(t(a.name), cx, cy, { align: 'center', baseline: 'middle' });
+    const p = who(a);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...NAVY); doc.text(t(a.name), cx, p ? cy - 1.5 : cy, { align: 'center', baseline: 'middle' });
+    if (p) { doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.text(t(p), cx, cy + 1.6, { align: 'center', baseline: 'middle' }); }
   }
   // Linien zuerst, dann Beschriftungen, dann die Punkte obenauf
   const boxes = items.map((i) => {
@@ -140,11 +151,16 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text('LEGENDE', M, ly0);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...NAVY);
   const cnt = (s: string | null) => items.filter((i) => i.status === s).length;
-  const entries: [(x: number, y: number) => void, string][] = [
+  const entries: [(x: number, y: number) => void, string][] = !items.length ? [] : [
     ...used.map((a) => [(x: number, y: number) => marker(doc, a, x, y, 1.3, false), `${t(a.name)} (${items.filter((i) => i.article === a.key).length})`] as [(x: number, y: number) => void, string]),
     ...(['ok', 'befall', 'defekt'] as const).map((s) => [(x: number, y: number) => { doc.setFillColor(STATUS[s][1]); doc.circle(x, y, 1.1, 'F'); }, `${STATUS[s][0]} (${cnt(s)})`] as [(x: number, y: number) => void, string]),
     [(x: number, y: number) => { doc.setFillColor(OPEN); doc.circle(x, y, 1.1, 'F'); }, `Nicht kontrolliert (${cnt(null)})`]
   ];
+  // Flächen mit Farbe und zuständiger Person
+  for (const a of o.areas) {
+    const p = who(a);
+    entries.push([(x: number, y: number) => { doc.setFillColor(a.color); doc.rect(x - 1.4, y - 1.1, 2.8, 2.2, 'F'); }, t(`${a.name}${p ? ` · ${p}` : ''}`)]);
+  }
   const colW = (pw - 2 * M - 18) / 5;
   entries.forEach(([draw, txt], k) => {
     const x = M + 18 + (k % 5) * colW, y = ly0 + Math.floor(k / 5) * 5.2;
@@ -218,7 +234,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
     doc.setPage(k);
     const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
-    doc.text(`${t(o.company.name)} · Monitoringplan ${t(o.plan.name)}`, M, h - 7);
+    doc.text(`${t(o.company.name)} · ${TITLE} ${t(o.plan.name)}`, M, h - 7);
     doc.text(`Seite ${k} von ${n}`, w - M, h - 7, { align: 'right' });
   }
   return doc.output('blob');

@@ -55,7 +55,8 @@ export interface PlanArticle extends Row { key: string; name: string; prefix: st
 export type ArticleLook = Pick<PlanArticle, 'key' | 'name' | 'prefix' | 'color' | 'shape'>;
 /** Foto einer Falle, mit Aufnahmedatum: ergibt den Verlauf über alle Kontrollen */
 export interface PlanPhoto extends Row { item_id: string; plan_id: string; file_path: string; taken_on: string; note: string | null; created_by: string | null }
-export interface PlanArea extends Row { plan_id: string; name: string; color: string; points: [number, number][]; note: string | null }
+/** assignee_id: zuständige Person; sie erhält den Plan als PDF unter «Dokumente» (0030_zonen_zuweisen.sql) */
+export interface PlanArea extends Row { plan_id: string; name: string; color: string; points: [number, number][]; note: string | null; assignee_id?: string | null }
 export interface TimeEntry extends Row { profile_id: string; date: string; start_time: string; end_time: string | null; break_min: number; job_id: string | null; note: string | null }
 export interface StockItem extends Row { name: string; sku: string | null; unit: string; qty: number; min_qty: number; location: string | null; price: number | null; sale_price: number | null; notes: string | null }
 export interface StockMove extends Row { item_id: string; qty: number; note: string | null; job_id: string | null; profile_id: string | null }
@@ -67,8 +68,9 @@ export interface ServiceLog extends Row { vehicle_id: string | null; machine_id:
 export type ReceiptKind = 'tankkarte' | 'tanken' | 'quittung';
 /** Tankbeleg oder Quittung zu einem Fahrzeug (0009_fahrzeug_belege.sql) */
 export interface VehicleReceipt extends Row { vehicle_id: string | null; plate: string; profile_id: string | null; kind: ReceiptKind; date: string; km: number; amount: number | null; note: string | null; file_path: string; file_name: string | null }
-export type DocKind = 'betreibung' | 'strafregister' | 'fuehrerausweis' | 'vertrag' | 'andere';
-export interface Doc extends Row { profile_id: string; kind: DocKind; file_path: string; file_name: string; valid_until: string | null; note: string | null }
+export type DocKind = 'betreibung' | 'strafregister' | 'fuehrerausweis' | 'vertrag' | 'andere' | 'zonenplan';
+/** plan_id: Zonenplan aus dem Monitoring (legt Trick2 selbst ab, 0030_zonen_zuweisen.sql) */
+export interface Doc extends Row { profile_id: string; kind: DocKind; file_path: string; file_name: string; valid_until: string | null; note: string | null; plan_id?: string | null }
 export interface Channel extends Row { kind: 'firma' | 'gruppe' | 'direkt'; name: string | null; created_by: string | null }
 export interface ChannelMember extends Row { channel_id: string; profile_id: string; last_read: string }
 export interface Message extends Row { channel_id: string; sender_id: string; body: string }
@@ -172,12 +174,14 @@ export const ARTICLES: ArticleLook[] = [
 export const articleFallback = (key: string): ArticleLook => ARTICLES.find((a) => a.key === key) ?? { key, name: 'Artikel', prefix: '', color: '#64748b', shape: 'square' };
 
 // Alle Dokumente sind freiwillig. card: eigene Karte unter «Meine Dokumente» zum schnellen Hochladen
-export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number }[] = [
+export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number; auto?: boolean }[] = [
   { key: 'betreibung', label: 'Betreibungsregisterauszug', card: true, validMonths: 12 },
   { key: 'strafregister', label: 'Strafregisterauszug', card: true, validMonths: 12 },
   { key: 'fuehrerausweis', label: 'Führerausweis', card: true },
   { key: 'vertrag', label: 'Arbeitsvertrag', card: false },
-  { key: 'andere', label: 'Anderes Dokument', card: false }
+  { key: 'andere', label: 'Anderes Dokument', card: false },
+  // legt Trick2 selbst ab (Monitoring: Fläche einer Person zuweisen), nicht von Hand hochladbar
+  { key: 'zonenplan', label: 'Zonenplan', card: false, auto: true }
 ];
 
 // ---------- Löhne (0008_loehne_lager.sql) ----------

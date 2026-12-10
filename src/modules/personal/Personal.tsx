@@ -199,7 +199,7 @@ function UploadDoc({ profileId, self, kind, onClose, onDone }: { profileId: stri
     <Modal title={kind ? kindLabel(kind) : 'Dokument hochladen'} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="pdoc" disabled={busy}>{busy ? 'Wird hochgeladen …' : 'Speichern'}</button></>}>
       <form id="pdoc" className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {!kind && <div className="fl"><label htmlFor="pd-k">Art</label><select id="pd-k" value={k} onChange={(e) => changeKind(e.target.value as DocKind)}>{DOC_KINDS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></div>}
+        {!kind && <div className="fl"><label htmlFor="pd-k">Art</label><select id="pd-k" value={k} onChange={(e) => changeKind(e.target.value as DocKind)}>{DOC_KINDS.filter((x) => !x.auto).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></div>}
         <div className="row wrap"><FileButton accept="application/pdf,image/*" onFile={setFile}>{file ? 'Andere Datei' : 'Foto oder PDF wählen'}</FileButton>{file && <span className="muted small">{file.name}</span>}</div>
         <p className="muted small">Auf dem Handy direkt fotografieren. Fotos werden verkleinert, damit sie wenig Platz brauchen.</p>
         <div className="row2">

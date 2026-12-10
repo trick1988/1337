@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type WheelEvent as RWE } from 'react';
 import { flushSync } from 'react-dom';
+import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { ArticleLook, Plan, PlanArea, PlanItem, PlanPhoto } from '../../lib/data';
 import { dateTimeCH } from '../../lib/format';
-import { useFileUrl, useRows } from '../../lib/hooks';
+import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
+import type { Employee } from '../../lib/types';
 import { ArtIcon, ArticleManager, ShapeSvg, STATUS, useArticles } from './articles';
 import { PdfDialog } from './PdfDialog';
 import { PhotoSection } from './photos';
+import { deliverZonePlan, zoneMessage } from './zones';
 
 export { STATUS };
 type VB = { x: number; y: number; w: number; h: number };
@@ -70,6 +73,34 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   const [draft, setDraft] = useState<[number, number][]>([]);
   const [naming, setNaming] = useState<[number, number][] | null>(null);
   const { confirm, dialog } = useConfirm();
+  // Zuständige Personen der Flächen (0030_zonen_zuweisen.sql): sie erhalten den Plan als PDF unter «Dokumente»
+  const me = useMe();
+  const { active: staff, byId } = usePeople();
+  const personOf = useCallback((id: string | null | undefined) => (id ? byId.get(id)?.full_name ?? null : null), [byId]);
+  const zoneWho = (a: PlanArea) => { const p = personOf(a.assignee_id); return p && p !== a.name ? p : null; };
+  const sending = useRef<Promise<void>>(Promise.resolve());
+  const [sendingZones, setSendingZones] = useState(false);
+  /** Zonenplan neu erstellen und allen Zuständigen senden (nacheinander, auch wenn man schnell mehrere Flächen zuweist) */
+  function sendZones(list: PlanArea[]) {
+    const real = items.filter((i) => !i.id.startsWith('tmp'));
+    sending.current = sending.current.then(async () => {
+      setSendingZones(true);
+      toast('Zonenplan wird erstellt …');
+      try {
+        const r = await deliverZonePlan({ plan, items: real, areas: list, of: arts.of, company: { name: me.company?.name ?? '', address: me.company?.address ?? null }, person: personOf });
+        const m = zoneMessage(r); toast(m.text, m.warn);
+      } catch (e) { toast('Der Zonenplan konnte nicht gesendet werden: ' + (e as Error).message, true); }
+      finally { setSendingZones(false); }
+    });
+  }
+  async function setAssignee(a: PlanArea, pid: string | null) {
+    const before = a.assignee_id ?? null;
+    if (before === pid) return;
+    const next = areas.map((x) => (x.id === a.id ? { ...x, assignee_id: pid } : x));
+    setAreas(next);
+    try { await backend.update('plan_areas', a.id, { assignee_id: pid }); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); return; }
+    sendZones(next);
+  }
   const k = Math.max(vb.w / size.w, vb.h / size.h); // Bildpunkte pro Bildschirmpixel: Marker bleiben gleich gross
 
   useEffect(() => {
@@ -315,9 +346,12 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     } catch (err) { toast((err as Error).message, true); void itemsQ.reload(); }
   }
   async function delArea(a: PlanArea) {
-    if (!(await confirm(`Fläche «${a.name}» löschen?`))) return;
-    setAreas((l) => l.filter((x) => x.id !== a.id)); setSel(null);
-    try { await backend.remove('plan_areas', a.id); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); }
+    const who = personOf(a.assignee_id);
+    if (!(await confirm(`Fläche «${a.name}» löschen?${who ? ` Der Zonenplan von ${who} wird angepasst.` : ''}`))) return;
+    const rest = areas.filter((x) => x.id !== a.id);
+    setAreas(rest); setSel(null);
+    try { await backend.remove('plan_areas', a.id); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); return; }
+    if (a.assignee_id) sendZones(rest);
   }
   const centroid = (p: [number, number][]) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
 
@@ -358,6 +392,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
                 <g key={a.id}>
                   <polygon data-k="area" data-id={a.id} points={a.points.map((q) => q.join(',')).join(' ')} fill={a.color} fillOpacity={on ? 0.32 : 0.2} stroke={a.color} strokeWidth={(on ? 3.5 : 2.5) * k} strokeLinejoin="round" />
                   <text x={cx} y={cy} fontSize={13 * k} textAnchor="middle" className="alabel" style={{ strokeWidth: 4 * k }}>{a.name}</text>
+                  {zoneWho(a) && <text x={cx} y={cy + 15 * k} fontSize={11 * k} textAnchor="middle" className="alabel" style={{ strokeWidth: 4 * k }}>{zoneWho(a)}</text>}
                   {on && edit && a.points.map((q, i) => <circle key={i} data-k="vertex" data-id={a.id} data-i={i} cx={q[0]} cy={q[1]} r={7 * k} fill="#fff" stroke={a.color} strokeWidth={2.5 * k} className="vx" />)}
                 </g>
               );
@@ -413,9 +448,14 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               <h2>{selArea.name}</h2>
               {edit && <>
                 <div className="fl"><label htmlFor="ar-n">Name</label><input id="ar-n" key={selArea.id} defaultValue={selArea.name} onBlur={(e) => { const name = e.target.value.trim() || selArea.name; setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, name } : a))); void save('plan_areas', selArea.id, { name }); }} /></div>
+                <div className="fl"><label htmlFor="ar-p">Zuständig</label><select id="ar-p" value={selArea.assignee_id ?? ''} disabled={sendingZones} onChange={(e) => void setAssignee(selArea, e.target.value || null)}>
+                  <option value="">Niemand</option>
+                  {[...staff, ...(selArea.assignee_id && !staff.some((p) => p.id === selArea.assignee_id) && byId.get(selArea.assignee_id) ? [byId.get(selArea.assignee_id)!] : [])].map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.active ? '' : ' (deaktiviert)'}</option>)}
+                </select>{selArea.assignee_id && <span className="muted small">Erhält den Plan mit allen Markierungen als PDF unter «Dokumente».</span>}</div>
                 <div className="swatches">{COLORS.map((c) => <button key={c} style={{ background: c }} className={selArea.color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => { setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, color: c } : a))); void save('plan_areas', selArea.id, { color: c }); }} />)}</div>
                 <p className="muted small">Ecken lassen sich ziehen.</p>
               </>}
+              {!edit && selArea.assignee_id && <p>Zuständig: <b>{personOf(selArea.assignee_id) ?? 'Unbekannt'}</b></p>}
               <NoteField key={selArea.id} value={selArea.note ?? ''} disabled={!edit} onSave={(note) => { setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, note } : a))); void save('plan_areas', selArea.id, { note: note || null }); }} />
               {edit && <div className="row wrap"><button className="btn danger sm" onClick={() => void delArea(selArea)}>Fläche löschen</button><button className="btn sm" onClick={() => setSel(null)}>Fertig</button></div>}
             </div>
@@ -425,9 +465,11 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               {!items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
               <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.name}</span><b>{n}</b></div>)}</div>
               {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
-              {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}</button>)}</div>}
+              {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}{zoneWho(a) ? ` · ${zoneWho(a)}` : ''}</button>)}</div>}
+              {edit && areas.some((a) => a.assignee_id) && <div><button className="btn" disabled={sendingZones} onClick={() => sendZones(areas)}>{sendingZones ? 'Zonenplan wird gesendet …' : 'Zonenplan an Zuständige senden'}</button>
+                <p className="muted small">Nach Änderungen am Plan erneut senden, damit alle Zuständigen den neuesten Stand unter «Dokumente» haben.</p></div>}
               {edit && items.length > 0 && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
-              {items.length > 0 && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
+              {(items.length > 0 || areas.length > 0) && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
             </div>
           )}
         </aside>
@@ -441,9 +483,14 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
         </table></div>
       </details>
 
-      {naming && <AreaDialog onClose={() => setNaming(null)} onSave={async (name, color) => {
+      {naming && <AreaDialog people={staff} onClose={() => setNaming(null)} onSave={async (name, color, assignee) => {
         const pts2 = naming; setNaming(null); setTool('select');
-        try { const a = await backend.insert<PlanArea>('plan_areas', { plan_id: plan.id, name, color, points: pts2 }); setAreas((l) => [...l, a]); setSel({ t: 'area', id: a.id }); toast(`Fläche «${name}» gespeichert.`); }
+        try {
+          const a = await backend.insert<PlanArea>('plan_areas', { plan_id: plan.id, name, color, points: pts2, ...(assignee ? { assignee_id: assignee } : {}) });
+          const next = [...areas, a];
+          setAreas(next); setSel({ t: 'area', id: a.id }); toast(`Fläche «${name}» gespeichert.`);
+          if (assignee) sendZones(next);
+        }
         catch (err) { toast((err as Error).message, true); }
       }} />}
       {manage && <ArticleManager edit={edit} onClose={() => setManage(false)} onChanged={() => void arts.reload()} />}
@@ -458,12 +505,26 @@ function NoteField({ value, onSave, disabled }: { value: string; onSave: (v: str
   return <div className="fl"><label htmlFor="nf">Bemerkung</label><textarea id="nf" rows={3} value={v} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v.trim())} placeholder="z. B. Frassspuren, Köder ersetzt" /></div>;
 }
 
-function AreaDialog({ onClose, onSave }: { onClose: () => void; onSave: (name: string, color: string) => void }) {
+function AreaDialog({ people, onClose, onSave }: { people: Employee[]; onClose: () => void; onSave: (name: string, color: string, assignee: string | null) => void }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(COLORS[0]);
+  const [who, setWho] = useState('');
+  const person = people.find((p) => p.id === who);
+  // Der Name folgt der gewählten Person, solange man ihn nicht selbst geändert hat
+  function pick(id: string) {
+    const prev = person?.full_name ?? '';
+    setWho(id);
+    if (!name.trim() || name === prev) setName(people.find((p) => p.id === id)?.full_name ?? '');
+  }
   return (
     <Modal title="Fläche benennen" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Verwerfen</button><button className="btn pri" form="area" disabled={!name.trim()}>Speichern</button></>}>
-      <form id="area" className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), color); }}>
+      <form id="area" className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), color, person ? person.id : null); }}>
+        <div className="fl"><label htmlFor="ar-who">Mitarbeiter/in zuweisen (freiwillig)</label>
+          <select id="ar-who" value={who} onChange={(e) => pick(e.target.value)}>
+            <option value="">Niemand, nur Namen eintragen</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+          {person && <span className="muted small">{person.full_name} erhält den Plan mit allen Markierungen als PDF unter «Dokumente».</span>}</div>
         <div className="fl"><label htmlFor="ar-new">Name *</label><input id="ar-new" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Kontrollfläche Nord, Rundgang A" /></div>
         <div className="swatches">{COLORS.map((c) => <button type="button" key={c} style={{ background: c }} className={color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => setColor(c)} />)}</div>
       </form>

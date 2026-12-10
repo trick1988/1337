@@ -12,7 +12,7 @@ interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
-  people: () => Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'>[];
+  people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { perms?: PermMap })[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
   /** Eine Datei wird gelöscht (für die Sicherung der Demo) */
@@ -46,14 +46,14 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
-  plan_areas: { color: '#2563EB', note: null },
+  plan_areas: { color: '#2563EB', note: null, assignee_id: null },
   time_entries: { end_time: null, break_min: 0, job_id: null, note: null },
   stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
   stock_moves: { note: null, job_id: null },
   vehicles: { make: null, model: null, driver_id: null, shared_with: [], mfk_date: null, service_date: null, km: null, insurance: null, notes: null, doc_path: null },
   machines: { kind: null, serial: null, location: null, assignee_id: null, shared_with: [], service_date: null, interval_months: null, notes: null, doc_path: null },
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
-  documents: { valid_until: null, note: null },
+  documents: { valid_until: null, note: null, plan_id: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
   company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, treuhand: {},
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: {}, exp_flats: [] },
@@ -94,7 +94,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null']],
-  plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del']],
+  plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
   stock_moves: [['biocide_uses', 'stock_move_id', 'null']],
@@ -387,7 +387,15 @@ export function demoData(ctx: Ctx): DataApi {
   // wie die Regeln in 0007_monitoring_artikel_fotos.sql
   const SHAPES = ['square', 'circle', 'diamond', 'triangle', 'hexagon', 'star', 'cross'];
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  /** nur während zone_plan_deliver: Zonenpläne bei den Dokumenten ablegen (wie documents_zone_guard in 0030_zonen_zuweisen.sql) */
+  let zoneMode = false;
   function monGuard(t: Table, x: Row, old?: Row) {
+    // Fläche einer Person zuweisen: nur aktive Personen der eigenen Firma (wie plan_area_assignee_guard)
+    if (t === 'plan_areas' && x.assignee_id && (!old || x.assignee_id !== old.assignee_id) && !activeHere(x.assignee_id)) fail('Diese Person ist nicht aktiv in Ihrer Firma.');
+    if (t === 'documents' && !zoneMode && ((!old && (x.kind === 'zonenplan' || x.plan_id))
+      || (old && ((x.plan_id ?? null) !== (old.plan_id ?? null) || (x.kind !== old.kind && (x.kind === 'zonenplan' || old.kind === 'zonenplan')))))) {
+      fail('Zonenpläne legt Trick2 selbst ab (Monitoring: Fläche einer Person zuweisen).');
+    }
     if (t === 'plan_articles') {
       if (old) { x.key = old.key; x.company_id = old.company_id; }
       x.key ??= 'a' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -1253,6 +1261,40 @@ export function demoData(ctx: Ctx): DataApi {
       await ctx.done();
     },
     async rpc(fn, args) {
+      // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
+      if (fn === 'zone_plan_deliver') {
+        const co = myCo();
+        if (!co || !has('monitoring', true)) fail('Keine Berechtigung für das Monitoring.');
+        const plan = rowsOf('plans').find((y) => y.id === args.p_plan && y.company_id === co) ?? fail('Plan nicht gefunden.');
+        const file = args.p_file == null ? null : String(args.p_file);
+        const name = String(args.p_name ?? '').trim().slice(0, 200);
+        if (file) {
+          if (!name || !/\.pdf$/i.test(name)) fail('Ungültiger Dateiname.');
+          if (!file.startsWith(`${co}/shared/`) || !freshFiles.has(file) || !S().files[file]) fail('Ungültige Datei.');
+        }
+        const mine = rowsOf('documents').filter((d) => d.plan_id === plan.id && d.kind === 'zonenplan');
+        const old = [...new Set(mine.map((d) => String(d.file_path)))];
+        mine.forEach((d) => removeRow('documents', d.id));
+        const sent: { id: string; name: string; docs: boolean }[] = [];
+        if (file) {
+          const people = ctx.people().filter((p) => p.company_id === co && p.active && p.role !== 'superadmin').sort((a, b) => a.full_name.localeCompare(b.full_name));
+          const mod = ctx.company(co!).modules.includes('mitarbeiterbereich');
+          zoneMode = true;
+          try {
+            for (const p of people) {
+              const zones = rowsOf('plan_areas').filter((a) => a.plan_id === plan.id && a.assignee_id === p.id).map((a) => String(a.name)).sort((a, b) => a.localeCompare(b, 'de'));
+              if (!zones.length) continue;
+              const row = { ...DEFAULTS.documents, id: newId(), company_id: co, created_at: new Date().toISOString(), profile_id: p.id, kind: 'zonenplan', file_path: file, file_name: name,
+                note: `Plan «${String(plan.name)}» · Ihre Flächen: ${zones.join(', ')}`.slice(0, 500), plan_id: plan.id } as Row;
+              monGuard('documents', row);
+              rowsOf('documents').push(row);
+              sent.push({ id: p.id, name: p.full_name, docs: mod && (p.role === 'admin' || !!p.perms?.mitarbeiterbereich) });
+            }
+          } finally { zoneMode = false; }
+        }
+        await ctx.done();
+        return { sent, old: old.filter((f) => f !== file && !fileInUse(f)) } as never;
+      }
       if (fn === 'next_invoice_number') {
         const co = myCo() ?? fail('Nicht erlaubt.');
         return nextNumber(co, args.k === 'offerte' ? 'offerte' : 'rechnung') as never;
