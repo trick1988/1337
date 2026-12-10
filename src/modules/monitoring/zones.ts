@@ -7,6 +7,11 @@ import { localISO } from '../../lib/format';
 import { companyLogo } from '../../lib/logo';
 
 export interface ZoneResult { sent: { id: string; name: string; docs: boolean }[]; old: string[] }
+/**
+ * Push-Nachricht an die Zuständigen (0031_push.sql): 'changed' = an alle, deren Flächen neu sind oder sich geändert haben
+ * (und an alle, die keine Fläche mehr haben), 'all' = an alle Zuständigen, 'none' = keine Push-Nachricht.
+ */
+export type ZonePush = 'changed' | 'all' | 'none';
 
 const cleanup = (r: ZoneResult) => Promise.all(r.old.map((f) => backend.removeFile(f).catch(() => undefined)));
 
@@ -16,9 +21,10 @@ export const zoneFileName = (plan: Plan, day = localISO(new Date())) =>
 
 export async function deliverZonePlan(o: {
   plan: Plan; items: PlanItem[]; areas: PlanArea[]; of: (k: string) => ArticleLook;
-  company: { name: string; address: string | null }; person: (id: string | null | undefined) => string | null;
+  company: { name: string; address: string | null }; person: (id: string | null | undefined) => string | null; push?: ZonePush;
 }): Promise<ZoneResult> {
-  if (!o.areas.some((a) => a.assignee_id)) return withdrawZonePlan(o.plan.id);
+  const push = o.push ?? 'changed';
+  if (!o.areas.some((a) => a.assignee_id)) return withdrawZonePlan(o.plan.id, push);
   const [cs, ss, logo] = await Promise.all([
     o.plan.customer_id ? backend.list<Customer>('customers', { eq: { id: o.plan.customer_id } }).catch(() => [] as Customer[]) : Promise.resolve([] as Customer[]),
     o.plan.site_id ? backend.list<Site>('sites', { eq: { id: o.plan.site_id } }).catch(() => [] as Site[]) : Promise.resolve([] as Site[]),
@@ -32,7 +38,7 @@ export async function deliverZonePlan(o: {
   const name = zoneFileName(o.plan);
   const path = await backend.upload(blob, name);
   let r: ZoneResult;
-  try { r = await backend.rpc<ZoneResult>('zone_plan_deliver', { p_plan: o.plan.id, p_file: path, p_name: name }); }
+  try { r = await backend.rpc<ZoneResult>('zone_plan_deliver', { p_plan: o.plan.id, p_file: path, p_name: name, p_push: push }); }
   catch (e) { await backend.removeFile(path).catch(() => undefined); throw e; }
   await cleanup(r);
   // niemand mehr aktiv (z. B. deaktiviert): das neue PDF braucht es nicht
@@ -41,8 +47,8 @@ export async function deliverZonePlan(o: {
 }
 
 /** Alle Zonenpläne eines Plans zurückziehen (keine Zuständigen mehr oder der Plan wird gelöscht) */
-export async function withdrawZonePlan(planId: string): Promise<ZoneResult> {
-  const r = await backend.rpc<ZoneResult>('zone_plan_deliver', { p_plan: planId, p_file: null, p_name: null });
+export async function withdrawZonePlan(planId: string, push: ZonePush = 'changed'): Promise<ZoneResult> {
+  const r = await backend.rpc<ZoneResult>('zone_plan_deliver', { p_plan: planId, p_file: null, p_name: null, p_push: push });
   await cleanup(r);
   return r;
 }
@@ -50,10 +56,10 @@ export async function withdrawZonePlan(planId: string): Promise<ZoneResult> {
 const names = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} und ${l[l.length - 1]}`);
 
 /** Rückmeldung nach dem Versand; warn: jemand sieht «Dokumente» nicht */
-export function zoneMessage(r: ZoneResult): { text: string; warn: boolean } {
+export function zoneMessage(r: ZoneResult, push: ZonePush = 'changed'): { text: string; warn: boolean } {
   if (!r.sent.length) return { text: 'Keine zuständige Person mehr: der Zonenplan wurde zurückgezogen.', warn: false };
   const blind = r.sent.filter((x) => !x.docs).map((x) => x.name);
-  const text = `Zonenplan an ${names(r.sent.map((x) => x.name))} gesendet (unter «Dokumente»).`
+  const text = `Zonenplan an ${names(r.sent.map((x) => x.name))} gesendet (unter «Dokumente»${push === 'none' ? ', ohne Push-Nachricht' : ''}).`
     + (blind.length ? ` ${names(blind)} ${blind.length > 1 ? 'sehen' : 'sieht'} ihn erst mit Zugriff auf den Mitarbeiterbereich.` : '');
   return { text, warn: blind.length > 0 };
 }

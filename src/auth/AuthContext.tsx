@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { backend } from '../lib/backend';
 import type { Me } from '../lib/types';
 import { toast } from '../components/ui';
+import { pushSignOut } from '../lib/push';
 
 // «Neues Passwort festlegen» bleibt im Tab gemerkt (eine Stunde), damit ein Neuladen der Seite
 // (neue App-Version, iPhone beim Wechsel zwischen Apps) nicht direkt ins Menü führt.
@@ -49,7 +50,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => backend.onRecovery(() => { storeRecovery(true); setRecovery(true); }), []);
   const endRecovery = useCallback(() => { storeRecovery(false); setRecovery(false); }, []);
 
-  const signOut = useCallback(async () => { await backend.signOut(); uid.current = null; setMe(null); setError(null); storeRecovery(false); setRecovery(false); }, []);
+  const signOut = useCallback(async () => {
+    // dieses Gerät erhält keine Push-Nachrichten mehr für diese Person (höchstens 3 Sekunden warten, z. B. ohne Netz)
+    await Promise.race([pushSignOut().catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
+    await backend.signOut(); uid.current = null; setMe(null); setError(null); storeRecovery(false); setRecovery(false);
+  }, []);
   return <Ctx.Provider value={{ loading, me, error, refresh, signOut, recovery, endRecovery }}>{children}</Ctx.Provider>;
 }
 

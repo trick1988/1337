@@ -138,6 +138,16 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 
 /* ---------- Start: Kacheln ---------- */
 .hello { display: grid; gap: 2px; }
+/* Push-Nachrichten (Hinweis auf der Übersicht, Dialog im Benutzermenü) */
+.pushhint { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pushhint > div:not(.row) { flex: 1 1 240px; display: grid; gap: 2px; }
+.pushhint p { margin: 0; }
+.pushhint .tic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--sky); color: var(--blue); flex: none; }
+.pushstate { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.pushdlg ul.pushlist { display: grid; gap: 0; padding-left: 0; list-style: none; }
+.pushlist li { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pushlist li:last-child { border-bottom: 0; }
+.pushlist a { color: var(--navy); text-decoration: none; }
 .h-big { font-size: 28px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
 .tile { display: grid; gap: 6px; align-content: start; padding: 18px; min-height: 140px; background: #EEF4FE; border: 1px solid #D3E2F8; border-radius: var(--r-l); text-decoration: none; color: var(--navy); box-shadow: var(--shadow); transition: transform .12s, border-color .12s, box-shadow .12s; }

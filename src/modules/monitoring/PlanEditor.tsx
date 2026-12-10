@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
-import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
+import { Check, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { ArticleLook, Plan, PlanArea, PlanItem, PlanPhoto } from '../../lib/data';
 import { dateTimeCH } from '../../lib/format';
@@ -12,7 +12,7 @@ import type { Employee } from '../../lib/types';
 import { ArtIcon, ArticleManager, ShapeSvg, STATUS, useArticles } from './articles';
 import { PdfDialog } from './PdfDialog';
 import { PhotoSection } from './photos';
-import { deliverZonePlan, zoneMessage } from './zones';
+import { deliverZonePlan, zoneMessage, type ZonePush } from './zones';
 
 export { STATUS };
 type VB = { x: number; y: number; w: number; h: number };
@@ -80,15 +80,18 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   const zoneWho = (a: PlanArea) => { const p = personOf(a.assignee_id); return p && p !== a.name ? p : null; };
   const sending = useRef<Promise<void>>(Promise.resolve());
   const [sendingZones, setSendingZones] = useState(false);
+  // Push-Nachricht an die Zuständigen (0031_push.sql): vor dem Speichern abschaltbar, bei der Fläche und beim erneuten Senden
+  const [areaPush, setAreaPush] = useState(true);
+  const [resendPush, setResendPush] = useState(true);
   /** Zonenplan neu erstellen und allen Zuständigen senden (nacheinander, auch wenn man schnell mehrere Flächen zuweist) */
-  function sendZones(list: PlanArea[]) {
+  function sendZones(list: PlanArea[], push: ZonePush) {
     const real = items.filter((i) => !i.id.startsWith('tmp'));
     sending.current = sending.current.then(async () => {
       setSendingZones(true);
       toast('Zonenplan wird erstellt …');
       try {
-        const r = await deliverZonePlan({ plan, items: real, areas: list, of: arts.of, company: { name: me.company?.name ?? '', address: me.company?.address ?? null }, person: personOf });
-        const m = zoneMessage(r); toast(m.text, m.warn);
+        const r = await deliverZonePlan({ plan, items: real, areas: list, of: arts.of, company: { name: me.company?.name ?? '', address: me.company?.address ?? null }, person: personOf, push });
+        const m = zoneMessage(r, push); toast(m.text, m.warn);
       } catch (e) { toast('Der Zonenplan konnte nicht gesendet werden: ' + (e as Error).message, true); }
       finally { setSendingZones(false); }
     });
@@ -99,7 +102,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     const next = areas.map((x) => (x.id === a.id ? { ...x, assignee_id: pid } : x));
     setAreas(next);
     try { await backend.update('plan_areas', a.id, { assignee_id: pid }); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); return; }
-    sendZones(next);
+    sendZones(next, areaPush ? 'changed' : 'none');
   }
   const k = Math.max(vb.w / size.w, vb.h / size.h); // Bildpunkte pro Bildschirmpixel: Marker bleiben gleich gross
 
@@ -351,7 +354,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     const rest = areas.filter((x) => x.id !== a.id);
     setAreas(rest); setSel(null);
     try { await backend.remove('plan_areas', a.id); } catch (err) { toast((err as Error).message, true); void areasQ.reload(); return; }
-    if (a.assignee_id) sendZones(rest);
+    if (a.assignee_id) sendZones(rest, areaPush ? 'changed' : 'none');
   }
   const centroid = (p: [number, number][]) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
 
@@ -452,6 +455,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
                   <option value="">Niemand</option>
                   {[...staff, ...(selArea.assignee_id && !staff.some((p) => p.id === selArea.assignee_id) && byId.get(selArea.assignee_id) ? [byId.get(selArea.assignee_id)!] : [])].map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.active ? '' : ' (deaktiviert)'}</option>)}
                 </select>{selArea.assignee_id && <span className="muted small">Erhält den Plan mit allen Markierungen als PDF unter «Dokumente».</span>}</div>
+                <label className="ckrow"><Check on={areaPush} onChange={setAreaPush} label="Bei Änderungen Push-Nachricht an die Zuständigen senden" /><span>Bei Änderungen Push-Nachricht an die Zuständigen senden</span></label>
                 <div className="swatches">{COLORS.map((c) => <button key={c} style={{ background: c }} className={selArea.color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => { setAreas((l) => l.map((a) => (a.id === selArea.id ? { ...a, color: c } : a))); void save('plan_areas', selArea.id, { color: c }); }} />)}</div>
                 <p className="muted small">Ecken lassen sich ziehen.</p>
               </>}
@@ -466,7 +470,9 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.name}</span><b>{n}</b></div>)}</div>
               {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
               {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}{zoneWho(a) ? ` · ${zoneWho(a)}` : ''}</button>)}</div>}
-              {edit && areas.some((a) => a.assignee_id) && <div><button className="btn" disabled={sendingZones} onClick={() => sendZones(areas)}>{sendingZones ? 'Zonenplan wird gesendet …' : 'Zonenplan an Zuständige senden'}</button>
+              {edit && areas.some((a) => a.assignee_id) && <div>
+                <label className="ckrow"><Check on={resendPush} onChange={setResendPush} label="Mit Push-Nachricht an alle Zuständigen" /><span>Mit Push-Nachricht an alle Zuständigen</span></label>
+                <button className="btn" disabled={sendingZones} onClick={() => sendZones(areas, resendPush ? 'all' : 'none')}>{sendingZones ? 'Zonenplan wird gesendet …' : 'Zonenplan an Zuständige senden'}</button>
                 <p className="muted small">Nach Änderungen am Plan erneut senden, damit alle Zuständigen den neuesten Stand unter «Dokumente» haben.</p></div>}
               {edit && items.length > 0 && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
               {(items.length > 0 || areas.length > 0) && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
@@ -483,13 +489,13 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
         </table></div>
       </details>
 
-      {naming && <AreaDialog people={staff} onClose={() => setNaming(null)} onSave={async (name, color, assignee) => {
+      {naming && <AreaDialog people={staff} onClose={() => setNaming(null)} onSave={async (name, color, assignee, push) => {
         const pts2 = naming; setNaming(null); setTool('select');
         try {
           const a = await backend.insert<PlanArea>('plan_areas', { plan_id: plan.id, name, color, points: pts2, ...(assignee ? { assignee_id: assignee } : {}) });
           const next = [...areas, a];
           setAreas(next); setSel({ t: 'area', id: a.id }); toast(`Fläche «${name}» gespeichert.`);
-          if (assignee) sendZones(next);
+          if (assignee) sendZones(next, push ? 'changed' : 'none');
         }
         catch (err) { toast((err as Error).message, true); }
       }} />}
@@ -505,10 +511,11 @@ function NoteField({ value, onSave, disabled }: { value: string; onSave: (v: str
   return <div className="fl"><label htmlFor="nf">Bemerkung</label><textarea id="nf" rows={3} value={v} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v.trim())} placeholder="z. B. Frassspuren, Köder ersetzt" /></div>;
 }
 
-function AreaDialog({ people, onClose, onSave }: { people: Employee[]; onClose: () => void; onSave: (name: string, color: string, assignee: string | null) => void }) {
+function AreaDialog({ people, onClose, onSave }: { people: Employee[]; onClose: () => void; onSave: (name: string, color: string, assignee: string | null, push: boolean) => void }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(COLORS[0]);
   const [who, setWho] = useState('');
+  const [push, setPush] = useState(true);
   const person = people.find((p) => p.id === who);
   // Der Name folgt der gewählten Person, solange man ihn nicht selbst geändert hat
   function pick(id: string) {
@@ -518,7 +525,7 @@ function AreaDialog({ people, onClose, onSave }: { people: Employee[]; onClose: 
   }
   return (
     <Modal title="Fläche benennen" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Verwerfen</button><button className="btn pri" form="area" disabled={!name.trim()}>Speichern</button></>}>
-      <form id="area" className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), color, person ? person.id : null); }}>
+      <form id="area" className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), color, person ? person.id : null, push); }}>
         <div className="fl"><label htmlFor="ar-who">Mitarbeiter/in zuweisen (freiwillig)</label>
           <select id="ar-who" value={who} onChange={(e) => pick(e.target.value)}>
             <option value="">Niemand, nur Namen eintragen</option>
@@ -527,6 +534,7 @@ function AreaDialog({ people, onClose, onSave }: { people: Employee[]; onClose: 
           {person && <span className="muted small">{person.full_name} erhält den Plan mit allen Markierungen als PDF unter «Dokumente».</span>}</div>
         <div className="fl"><label htmlFor="ar-new">Name *</label><input id="ar-new" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Kontrollfläche Nord, Rundgang A" /></div>
         <div className="swatches">{COLORS.map((c) => <button type="button" key={c} style={{ background: c }} className={color === c ? 'on' : ''} aria-label={`Farbe ${c}`} onClick={() => setColor(c)} />)}</div>
+        {person && <label className="ckrow" id="ar-push"><Check on={push} onChange={setPush} label={`Push-Nachricht an ${person.full_name} senden`} /><span>Push-Nachricht an {person.full_name} senden</span></label>}
       </form>
     </Modal>
   );

@@ -107,6 +107,8 @@ export default defineConfig(({ mode }) => {
       },
       workbox: {
         navigateFallback: '/index.html',
+        // Push-Nachrichten anzeigen und beim Antippen öffnen (public/push-sw.js, lesbar)
+        importScripts: ['push-sw.js'],
         // Texterkennung (rund 10 MB) nicht vorab auf jedes Gerät laden; der Browser speichert sie beim ersten Gebrauch
         globIgnores: ['ocr/**'],
         // Supabase-Anfragen nie aus dem Cache bedienen

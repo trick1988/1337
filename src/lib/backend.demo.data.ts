@@ -259,6 +259,8 @@ export function demoData(ctx: Ctx): DataApi {
       case 'flat_rates': return (has('einsatzplanung') || has('buchhaltung')) && (op === 'r' || isAdmin());
       // Versandprotokoll: lesen mit Buchhaltung, schreiben nur der Versand selbst (wie mail_log in 0011_mailversand.sql)
       case 'mail_log': return op === 'r' && has('buchhaltung');
+      // Push-Mitteilungen: nur die eigenen lesen, schreiben nur die Datenbank selbst (wie push_outbox in 0031_push.sql)
+      case 'push_outbox': return op === 'r' && x.profile_id === uid();
       // Anfragen (wie die Policies in 0013_anfragen.sql)
       case 'leads': return op === 'd' ? hasDel('anfragen') : has('anfragen', w);
       case 'lead_forms': case 'ad_costs': return has('anfragen', w);
@@ -389,6 +391,58 @@ export function demoData(ctx: Ctx): DataApi {
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** nur während zone_plan_deliver: Zonenpläne bei den Dokumenten ablegen (wie documents_zone_guard in 0030_zonen_zuweisen.sql) */
   let zoneMode = false;
+
+  // Push-Nachrichten (wie push_add, jobs_push und shifts_push in 0031_push.sql): Mitteilungen in push_outbox.
+  // Die Demo versendet nichts; man sieht die Mitteilungen im Benutzermenü unter «Push-Nachrichten».
+  const PUSH_MOD: Record<string, ModuleKey> = { job: 'einsatzplanung', shift: 'personalplanung', zone: 'mitarbeiterbereich' };
+  function pushAdd(co: unknown, pid: unknown, kind: 'job' | 'shift' | 'zone', op: string, ref: unknown, data: Record<string, unknown>) {
+    if (!pid || pid === uid()) return;
+    const p = ctx.people().find((y) => y.id === pid && y.company_id === co);
+    if (!p || !p.active || p.role === 'superadmin') return;
+    const c = ctx.company(String(co)), m = PUSH_MOD[kind];
+    if (c.status === 'gesperrt' || !c.modules.includes(m) || (p.role !== 'admin' && !p.perms?.[m])) return;
+    const box = rowsOf('push_outbox');
+    const now = new Date().toISOString();
+    box.push({ id: box.reduce((n, y) => Math.max(n, Number(y.id) || 0), 0) + 1, company_id: co, profile_id: pid, kind, op, ref: ref ?? null,
+      data: Object.fromEntries(Object.entries(data).filter(([, v]) => v != null && v !== '')), created_at: now, claimed_at: null, tries: 0, sent_at: now, result: 'Demo: nicht versendet' } as unknown as Row);
+  }
+  const hhmm = (v: unknown) => (v == null ? null : String(v).slice(0, 5));
+  const crew = (j: Row | null) => (!j || j.status === 'abgesagt' ? [] : [...new Set([j.assignee_id, ...((j.team_ids as string[] | null) ?? [])].filter(Boolean).map(String))]);
+  const jobData = (j: Row) => {
+    const st = rowsOf('sites').find((y) => y.id === j.site_id);
+    const place = st ? [String(st.name ?? '').trim(), String(st.city ?? '').trim()].filter(Boolean).join(', ') : null;
+    return { title: j.title, date: j.date, start: j.start_time, end: j.end_time, place };
+  };
+  function jobPush(o: Row | null, n: Row | null) {
+    const t = todayISO(), op = crew(o), np = crew(n);
+    if (!o && n) { if (String(n.date) >= t) np.forEach((p) => pushAdd(n.company_id, p, 'job', 'new', n.id, jobData(n))); return; }
+    if (o && !n) { if (String(o.date) >= t) op.forEach((p) => pushAdd(o.company_id, p, 'job', 'removed', o.id, jobData(o))); return; }
+    if (!o || !n || (String(o.date) < t && String(n.date) < t)) return;
+    const d = jobData(n);
+    const moved = o.date !== n.date || o.start_time !== n.start_time || o.end_time !== n.end_time;
+    const changed = o.title !== n.title || (o.site_id ?? null) !== (n.site_id ?? null) || (o.notes ?? null) !== (n.notes ?? null);
+    if (String(n.date) >= t) np.filter((p) => !op.includes(p)).forEach((p) => pushAdd(n.company_id, p, 'job', 'new', n.id, d));
+    if (String(o.date) >= t) op.filter((p) => !np.includes(p)).forEach((p) => pushAdd(n.company_id, p, 'job', n.status === 'abgesagt' ? 'cancelled' : 'removed', n.id, jobData(o)));
+    if (moved || changed) np.filter((p) => op.includes(p)).forEach((p) => pushAdd(n.company_id, p, 'job', moved ? 'moved' : 'changed', n.id,
+      moved ? { ...d, from_date: o.date, from_start: o.start_time, from_end: o.end_time } : d));
+  }
+  const shiftData = (x: Row) => ({ date: x.date, start: hhmm(x.start_time), end: hhmm(x.end_time),
+    label: String(x.label ?? '').trim() || (rowsOf('shift_types').find((y) => y.id === x.type_id)?.name ?? null) });
+  function shiftPush(o: Row | null, n: Row | null) {
+    const t = todayISO();
+    if (!o && n) { if (String(n.date) >= t) pushAdd(n.company_id, n.profile_id, 'shift', 'new', n.id, shiftData(n)); return; }
+    if (o && !n) { if (String(o.date) >= t) pushAdd(o.company_id, o.profile_id, 'shift', 'removed', o.id, shiftData(o)); return; }
+    if (!o || !n || (String(o.date) < t && String(n.date) < t)) return;
+    if (o.profile_id !== n.profile_id) {
+      if (String(o.date) >= t) pushAdd(o.company_id, o.profile_id, 'shift', 'removed', o.id, shiftData(o));
+      if (String(n.date) >= t) pushAdd(n.company_id, n.profile_id, 'shift', 'new', n.id, shiftData(n));
+    } else if (o.date !== n.date || hhmm(o.start_time) !== hhmm(n.start_time) || hhmm(o.end_time) !== hhmm(n.end_time)) {
+      pushAdd(n.company_id, n.profile_id, 'shift', 'moved', n.id, { ...shiftData(n), from_date: o.date, from_start: hhmm(o.start_time), from_end: hhmm(o.end_time) });
+    } else if ((o.label ?? null) !== (n.label ?? null) || (o.type_id ?? null) !== (n.type_id ?? null) || (o.note ?? null) !== (n.note ?? null) || JSON.stringify(o.breaks ?? []) !== JSON.stringify(n.breaks ?? [])) {
+      pushAdd(n.company_id, n.profile_id, 'shift', 'changed', n.id, shiftData(n));
+    }
+  }
+  const pushHook = (t: Table, o: Row | null, n: Row | null) => { if (t === 'jobs') jobPush(o, n); if (t === 'shifts') shiftPush(o, n); };
   function monGuard(t: Table, x: Row, old?: Row) {
     // Fläche einer Person zuweisen: nur aktive Personen der eigenen Firma (wie plan_area_assignee_guard)
     if (t === 'plan_areas' && x.assignee_id && (!old || x.assignee_id !== old.assignee_id) && !activeHere(x.assignee_id)) fail('Diese Person ist nicht aktiv in Ihrer Firma.');
@@ -1223,6 +1277,7 @@ export function demoData(ctx: Ctx): DataApi {
       claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
+      pushHook(t, null, x);
       if (t === 'vehicle_receipts') receiptKm(x);
       if (t === 'invoices') leadsFromInvoice(x);
       if (t === 'dunnings') dunSync(x.invoice_id);
@@ -1241,7 +1296,9 @@ export function demoData(ctx: Ctx): DataApi {
       claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
+      const prev = clone(x!);
       Object.assign(x!, next);
+      pushHook(t, prev, x!);
       if (t === 'payments') { if (prevInv !== x!.invoice_id) paySync(prevInv, true); paySync(x!.invoice_id, Number(x!.amount) < prevAmt); }
       if (t === 'vehicle_receipts') receiptKm(x!);
       if (t === 'invoices') leadsFromInvoice(x!);
@@ -1255,6 +1312,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       if (t === 'payslips') claimFree(id);
       if (t === 'biocide_uses') bioUnbook(x!.stock_move_id, 'Storno Biozid-Nachweis');
+      pushHook(t, x!, null);
       removeRow(t, id);
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
       if (t === 'payments') paySync(x!.invoice_id, true);
@@ -1266,6 +1324,8 @@ export function demoData(ctx: Ctx): DataApi {
         const co = myCo();
         if (!co || !has('monitoring', true)) fail('Keine Berechtigung für das Monitoring.');
         const plan = rowsOf('plans').find((y) => y.id === args.p_plan && y.company_id === co) ?? fail('Plan nicht gefunden.');
+        const push = args.p_push == null ? 'changed' : String(args.p_push);
+        if (!['changed', 'all', 'none'].includes(push)) fail('Ungültige Auswahl für die Push-Nachricht.');
         const file = args.p_file == null ? null : String(args.p_file);
         const name = String(args.p_name ?? '').trim().slice(0, 200);
         if (file) {
@@ -1274,6 +1334,7 @@ export function demoData(ctx: Ctx): DataApi {
         }
         const mine = rowsOf('documents').filter((d) => d.plan_id === plan.id && d.kind === 'zonenplan');
         const old = [...new Set(mine.map((d) => String(d.file_path)))];
+        const prevNote = new Map(mine.map((d) => [String(d.profile_id), d.note]));
         mine.forEach((d) => removeRow('documents', d.id));
         const sent: { id: string; name: string; docs: boolean }[] = [];
         if (file) {
@@ -1292,9 +1353,23 @@ export function demoData(ctx: Ctx): DataApi {
             }
           } finally { zoneMode = false; }
         }
+        // Push-Nachrichten wie in 0031_push.sql: neu oder geänderte Flächen (oder an alle), zurückgezogen an alle ohne Fläche
+        if (push !== 'none') {
+          const now = rowsOf('documents').filter((d) => d.plan_id === plan.id && d.kind === 'zonenplan');
+          for (const d of now) {
+            const pid = String(d.profile_id);
+            if (push === 'all' || prevNote.get(pid) !== d.note) {
+              pushAdd(co, pid, 'zone', prevNote.has(pid) ? 'changed' : 'new', plan.id, { plan: plan.name, zones: String(d.note ?? '').replace(/^.*Ihre Flächen: /, '') });
+            }
+          }
+          for (const pid of prevNote.keys()) if (!now.some((d) => d.profile_id === pid)) pushAdd(co, pid, 'zone', 'removed', plan.id, { plan: plan.name });
+        }
         await ctx.done();
         return { sent, old: old.filter((f) => f !== file && !fileInUse(f)) } as never;
       }
+      // Push-Nachrichten: die Demo meldet kein Gerät an und versendet nichts
+      if (fn === 'push_public_key') return null as never;
+      if (fn === 'push_subscribe' || fn === 'push_unsubscribe' || fn === 'push_test') fail('In der Demo werden keine Push-Nachrichten versendet.');
       if (fn === 'next_invoice_number') {
         const co = myCo() ?? fail('Nicht erlaubt.');
         return nextNumber(co, args.k === 'offerte' ? 'offerte' : 'rechnung') as never;

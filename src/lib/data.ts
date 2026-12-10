@@ -7,7 +7,7 @@ export type Table =
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
-  | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates';
+  | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox';
 
 export type Val = string | number | boolean | null;
 export interface Query {

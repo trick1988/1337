@@ -11,6 +11,8 @@ import { Brand } from './Logo';
 import { Icon } from './Icon';
 import { Avatar } from './ui';
 import { PasswordDialog } from '../pages/Account';
+import { PushDialog } from '../pages/Push';
+import { resyncPush } from '../lib/push';
 
 interface Props { title: string; back?: string; actions?: ReactNode; children: ReactNode; full?: boolean; fill?: boolean }
 
@@ -21,11 +23,14 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
   const loc = useLocation();
   const [menu, setMenu] = useState(false);
   const [pwd, setPwd] = useState(false);
+  const [push, setPush] = useState(false);
   const isSuper = me.profile.role === 'superadmin';
   const isAdmin = me.profile.role === 'admin';
   const unread = useUnread(me.profile.id, !isSuper && canUse(me, 'nachrichten'));
   const leads = useNewLeads(me.profile.id, !isSuper && canUse(me, 'anfragen'));
   useEffect(() => setMenu(false), [loc.pathname]);
+  // Push-Nachrichten: Adresse dieses Geräts still nachführen (nur wenn hier eingeschaltet)
+  useEffect(() => { if (!isSuper) void resyncPush(me.profile.id).catch(() => undefined); }, [me.profile.id, isSuper]);
   useEffect(() => { document.title = `${title} · Trick2`; }, [title]);
 
   const items: { to: string; label: string; icon: string; end?: boolean }[] = isSuper
@@ -77,6 +82,7 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
               <div className="menu">
                 <div className="mh"><b>{me.profile.full_name}</b><span>{me.profile.email}</span></div>
                 <button onClick={() => { setMenu(false); setPwd(true); }}><Icon name="key" size={18} />Passwort ändern</button>
+                {!isSuper && <button onClick={() => { setMenu(false); setPush(true); }}><Icon name="bell" size={18} />Push-Nachrichten</button>}
                 <button onClick={() => void signOut()}><Icon name="out" size={18} />Abmelden</button>
                 {backend.mode === 'demo' && <button onClick={resetDemo}><Icon name="refresh" size={18} />Demo-Daten zurücksetzen</button>}
               </div>
@@ -86,6 +92,7 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
         <main className={'content' + (full || fill ? ' full' : '') + (fill ? ' fill' : '')}>{children}</main>
       </div>
       {pwd && <PasswordDialog onClose={() => setPwd(false)} />}
+      {push && <PushDialog onClose={() => setPush(false)} />}
     </div>
   );
 }

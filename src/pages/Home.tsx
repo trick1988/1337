@@ -9,6 +9,7 @@ import { useUnread } from '../lib/unread';
 import { useNewLeads } from '../lib/newLeads';
 import { useReminders } from '../lib/reminders';
 import { NextShiftCard } from '../modules/planung/NextShift';
+import { PushHint } from './Push';
 
 export default function Home() {
   const me = useMe();
@@ -25,6 +26,7 @@ export default function Home() {
         <h2 className="h-big">{me.profile.full_name}</h2>
         <span className="muted small">{me.company?.name}</span>
       </div>
+      <PushHint />
       {mods.some((m) => m.key === 'personalplanung') && <NextShiftCard uid={me.profile.id} />}
       {rem.length > 0 && (
         <section className="card remind home" aria-label="Erinnerungen">
