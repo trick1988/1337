@@ -1,4 +1,4 @@
-// Prüft eigene Artikel und Fotos pro Falle (0007_monitoring_artikel_fotos.sql) gegen PGlite.
+// Prüft eigene Artikel und Fotos pro Falle (0007_monitoring_artikel_fotos.sql) und neue Firmen ohne Artikel (0032_artikel_eigene.sql) gegen PGlite.
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
 const db = new PGlite();
@@ -50,17 +50,20 @@ async function denied(uid, q, m, re) {
 
 // ---------- Artikel ----------
 const arts = await rows(E, `select key, name, prefix, shape from plan_articles order by sort`);
-ok(arts.length === 6 && arts[1].key === 'kbm' && arts[1].name === 'Köderbox mittel' && arts[1].prefix === 'KBM', 'Bestehende Firma: die 6 bisherigen Artikel sind da (Köderbox mittel = KBM)');
+ok(arts.length === 1 && arts[0].key === 'kbm' && arts[0].name === 'Köderbox mittel' && arts[0].prefix === 'KBM', 'Bestehende Falle behält ihren Artikel (Köderbox mittel = KBM), sonst kein Grundbestand');
+const X2 = await rows(X, `select key from plan_articles`);
+ok(X2.length === 1 && X2[0].key === 'kbk', 'Andere Firma: nur der Artikel ihrer bestehenden Falle (Köderbox klein)');
 const C3 = id('c3');
 await db.exec(`insert into companies(id,name,license_count) values ('${C3}','Neue Firma',3)`);
-ok(Number((await db.query(`select count(*) n from plan_articles where company_id='${C3}'`)).rows[0].n) === 6, 'Neue Firma bekommt die 6 Artikel automatisch');
-ok((await rows(X, `select key from plan_articles`)).every((r) => r.key) && (await rows(X, `select company_id from plan_articles`)).every((r) => r.company_id === C2), 'Andere Firma sieht nur ihre eigenen Artikel');
-ok((await rows(N, `select key from plan_articles`)).length === 6, 'Einsatzplanung (Rapport) liest die Artikelnamen');
+ok(Number((await db.query(`select count(*) n from plan_articles where company_id='${C3}'`)).rows[0].n) === 0, 'Neue Firma startet ohne Artikel (keine Köderboxen vorgegeben)');
+ok(Number((await db.query(`select count(*) n from pg_trigger where tgname='companies_articles'`)).rows[0].n) === 0, 'Kein Auslöser mehr, der neuen Firmen Artikel anlegt');
+ok((await rows(X, `select company_id from plan_articles`)).every((r) => r.company_id === C2), 'Andere Firma sieht nur ihre eigenen Artikel');
+ok((await rows(N, `select key from plan_articles`)).length === 1, 'Einsatzplanung (Rapport) liest die Artikelnamen');
 
 const neu = (await rows(E, `insert into plan_articles(name,prefix,color,shape) values ('  Insektenmonitor ','im','#9333ea','triangle') returning key, prefix, name, company_id`))[0];
 ok(/^a[0-9a-f]{12}$/.test(neu.key) && neu.prefix === 'IM' && neu.name === 'Insektenmonitor' && neu.company_id === C1, `Marco legt «Insektenmonitor» an (Schlüssel ${neu.key}, Kürzel IM in Grossbuchstaben)`);
 await rows(E, `insert into plan_articles(name,prefix,shape,color) values ('Fliegenlampe','FL','star','#d97706'), ('Klebefalle','KF','cross','#0e7490'), ('Pheromonfalle','PH','hexagon','#16a34a')`);
-ok((await rows(E, `select count(*) n from plan_articles`))[0].n == 10, 'Beliebig viele eigene Artikel (jetzt 10)');
+ok((await rows(E, `select count(*) n from plan_articles`))[0].n == 5, 'Beliebig viele eigene Artikel (jetzt 5)');
 await denied(L, `insert into plan_articles(name,prefix) values ('Versuch','VS')`, 'Daniel (nur lesen) legt keinen Artikel an');
 await denied(E, `insert into plan_articles(name,prefix) values ('insektenmonitor','IX')`, 'Gleicher Name (gross/klein egal) wird abgelehnt', /plan_articles_name_uq|duplicate|unique/i);
 await denied(E, `insert into plan_articles(name,prefix) values ('Andere Box','KBM')`, 'Gleiches Kürzel wird abgelehnt', /plan_articles_prefix|duplicate|unique/i);
@@ -98,6 +101,30 @@ const u = (await rows(E, `update plan_item_photos set taken_on='2026-11-30', not
 ok(u.d === '2026-11-30' && u.note === 'Köder ersetzt' && u.file_path === `${C1}/shared/f3.jpg` && u.item_id === I1, 'Datum und Bemerkung lassen sich ändern, Datei und Falle bleiben fest');
 await db.exec(`delete from plan_items where id='${I1}'`);
 ok(Number((await db.query(`select count(*) n from plan_item_photos`)).rows[0].n) === 0, 'Falle gelöscht: ihre Fotos verschwinden mit');
+
+// ---------- 0032: Datenbank, in der die frühere Fassung von 0007 neuen Firmen 6 Artikel anlegte ----------
+await db.exec(`
+  create function public.plan_articles_seed(c uuid) returns void language sql security definer set search_path = public as $$
+    insert into public.plan_articles (company_id, key, name, prefix, sort) values (c, 'kbk', 'Köderbox klein', 'KBK', 10) on conflict do nothing $$;
+  create function public.companies_articles() returns trigger language plpgsql security definer set search_path = public as $$
+    begin perform public.plan_articles_seed(new.id); return new; end $$;
+  create trigger companies_articles after insert on public.companies for each row execute function public.companies_articles();
+`);
+const C4 = id('c4');
+await db.exec(`insert into companies(id,name,license_count) values ('${C4}','Firma vor 0032',3)`);
+ok(Number((await db.query(`select count(*) n from plan_articles where company_id='${C4}'`)).rows[0].n) === 1, 'Vorher: neue Firma bekam Köderboxen');
+const before = (await db.query(`select company_id, key, name from plan_articles order by 1, 2`)).rows.map((r) => Object.values(r).join()).join(';');
+await db.exec(read('0032_artikel_eigene.sql'));
+await db.exec(read('0032_artikel_eigene.sql'));
+ok(true, 'Migration 0032 läuft ohne Fehler, auch zweimal');
+const fn = (await db.query(`select count(*) n from pg_proc where proname in ('plan_articles_seed','companies_articles')`)).rows[0].n;
+ok(Number(fn) === 0 && Number((await db.query(`select count(*) n from pg_trigger where tgname='companies_articles'`)).rows[0].n) === 0, 'Auslöser und Funktionen für den Grundbestand sind weg');
+ok((await db.query(`select company_id, key, name from plan_articles order by 1, 2`)).rows.map((r) => Object.values(r).join()).join(';') === before, 'Bestehende Artikel aller Firmen bleiben unverändert (nichts gelöscht)');
+const C5 = id('c5');
+await db.exec(`insert into companies(id,name,license_count) values ('${C5}','Wachdienst nach 0032',3)`);
+ok(Number((await db.query(`select count(*) n from plan_articles where company_id='${C5}'`)).rows[0].n) === 0, 'Nach 0032: neue Firma startet ohne Artikel');
+await db.exec(read('0007_monitoring_artikel_fotos.sql'));
+ok(Number((await db.query(`select count(*) n from plan_articles where company_id in ('${C3}','${C5}')`)).rows[0].n) === 0, '0007 nochmals ausgeführt: legt Firmen ohne Fallen keine Artikel an');
 
 // ---------- Firma löschen: alles geht mit, auch benutzte Artikel ----------
 await db.exec(`delete from companies where id='${C2}'`);

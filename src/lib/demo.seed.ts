@@ -8,7 +8,7 @@ import { addDays as addD, addMonths as addM, endOfMonth } from '../modules/vertr
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
-/** Grundbestand an Artikeln jeder Firma (wie plan_articles_seed in 0007) */
+/** Eigene Artikel der Demo-Firma (Schädlingsbekämpfung). Andere und neue Firmen starten ohne Artikel (0032). */
 export function defaultArticles(company: string): Row[] {
   const a = (key: string, name: string, prefix: string, color: string, shape: string, sort: number): Row =>
     ({ id: `art-${company}-${key}`, company_id: company, created_at: '2026-01-10T09:00:00Z', key, name, prefix, color, shape, sort, active: true });

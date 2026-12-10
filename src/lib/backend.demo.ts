@@ -4,7 +4,7 @@ import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type Employ
 import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
-import { defaultArticles, seedModuleData } from './demo.seed';
+import { seedModuleData } from './demo.seed';
 import { demoData } from './backend.demo.data';
 import { demoTrick2, type T2Store } from './backend.demo.trick2';
 import { demoBackup, type BackupStore } from './backend.demo.backup';
@@ -39,8 +39,6 @@ function seed(): DemoDB {
   // Techniker/in: überall nur die eigenen Einträge, Monitoring bearbeiten, nichts löschen
   const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'spesen', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich', 'biozid'], ['monitoring']);
   const mod = seedModuleData();
-  // Jede Firma hat den Grundbestand an Artikeln (c1 hat ihn schon, plus einen eigenen)
-  mod.data.plan_articles = [...(mod.data.plan_articles ?? []), ...['c2', 'c3', 'c4', 'c5', 'c6'].flatMap(defaultArticles)];
   return {
     seq: 100, session: null, ...mod,
     companies: [
@@ -300,7 +298,6 @@ export function demoBackend(): Backend {
       if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
       const id = 'c' + ++db.seq;
       db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: input.price_per_license ?? LICENSE_PRICE, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
-      (db.data.plan_articles ??= []).push(...defaultArticles(id));
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
       log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);
       if (input.modules) setModules(id, input.modules);

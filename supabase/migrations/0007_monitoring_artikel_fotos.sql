@@ -3,7 +3,7 @@
 -- Nach 0001–0006 im SQL Editor ausführen. Kann mehrfach laufen.
 --
 -- plan_articles     Was sich im Plan setzen lässt (Köderboxen, Fallen, Monitore, Leuchten, …).
---                   Jede Firma startet mit den 6 bisherigen Artikeln und kann beliebig viele eigene anlegen.
+--                   Jede Firma legt ihre eigenen Artikel an, beliebig viele. Neue Firmen starten ohne Artikel (0032).
 --                   plan_items.article verweist auf plan_articles.key (die bisherigen Schlüssel kbk, kbm, … bleiben gültig).
 -- plan_item_photos  Beliebig viele Fotos pro Falle, je mit Aufnahmedatum. Die Dateien liegen privat
 --                   im Speicher «files» unter <Firma>/shared/… (Regeln aus 0002/0004).
@@ -32,31 +32,25 @@ create table if not exists public.plan_articles (
 );
 create unique index if not exists plan_articles_name_uq on public.plan_articles (company_id, lower(btrim(name)));
 
--- Die 6 bisherigen Artikel für eine Firma anlegen (fehlende nachtragen, bestehende nicht ändern)
-create or replace function public.plan_articles_seed(c uuid) returns void
-language sql security definer set search_path = public as $$
-  insert into public.plan_articles (company_id, key, name, prefix, color, shape, sort) values
-    (c, 'kbk', 'Köderbox klein', 'KBK', '#2563EB', 'square', 10),
-    (c, 'kbm', 'Köderbox mittel', 'KBM', '#1d4ed8', 'square', 20),
-    (c, 'kbg', 'Köderbox gross', 'KBG', '#12294A', 'square', 30),
-    (c, 'tunnel', 'Tunnelfalle', 'TF', '#0e7490', 'diamond', 40),
-    (c, 'trexk', 'T-Rex klein', 'TRK', '#c2410c', 'circle', 50),
-    (c, 'trexg', 'T-Rex gross', 'TRG', '#9a3412', 'circle', 60)
-  on conflict do nothing
-$$;
-revoke all on function public.plan_articles_seed(uuid) from public, anon, authenticated;
+-- Fallen, die schon vor dieser Migration im Plan standen, behalten ihren Artikel: nur die Artikel nachtragen, die dort vorkommen.
+-- Keine Artikel für alle Firmen und keine für neue Firmen (jede Firma legt ihre eigenen an). Darf mehrfach laufen.
+insert into public.plan_articles (company_id, key, name, prefix, color, shape, sort)
+select distinct i.company_id, v.key, v.name, v.prefix, v.color, v.shape, v.sort
+from public.plan_items i
+join (values
+    ('kbk', 'Köderbox klein', 'KBK', '#2563EB', 'square', 10),
+    ('kbm', 'Köderbox mittel', 'KBM', '#1d4ed8', 'square', 20),
+    ('kbg', 'Köderbox gross', 'KBG', '#12294A', 'square', 30),
+    ('tunnel', 'Tunnelfalle', 'TF', '#0e7490', 'diamond', 40),
+    ('trexk', 'T-Rex klein', 'TRK', '#c2410c', 'circle', 50),
+    ('trexg', 'T-Rex gross', 'TRG', '#9a3412', 'circle', 60)
+  ) as v(key, name, prefix, color, shape, sort) on v.key = i.article
+on conflict do nothing;
 
-select public.plan_articles_seed(id) from public.companies;
-
--- Neue Firmen bekommen die Artikel automatisch
-create or replace function public.companies_articles() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  perform public.plan_articles_seed(new.id);
-  return new;
-end $$;
+-- Frühere Fassung legte jeder neuen Firma 6 Artikel an: abschalten (wie 0032)
 drop trigger if exists companies_articles on public.companies;
-create trigger companies_articles after insert on public.companies for each row execute function public.companies_articles();
+drop function if exists public.companies_articles();
+drop function if exists public.plan_articles_seed(uuid);
 
 -- Schlüssel und Firma bleiben fest; Kürzel in Grossbuchstaben, Name ohne Leerzeichen am Rand
 create or replace function public.plan_articles_guard() returns trigger

@@ -161,17 +161,9 @@ export function flatLabel(name: string, label?: string | null): string {
 /** Reihenfolge der Pauschalen: wie vom Admin sortiert, sonst nach Erfassung */
 export const sortRates = (list: FlatRate[]) => [...list].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
 
-// Artikel im Monitoringplan: Grundbestand jeder Firma (wie in 0007). Gilt, solange die Liste der Firma noch lädt.
-export const ARTICLES: ArticleLook[] = [
-  { key: 'kbk', name: 'Köderbox klein', prefix: 'KBK', color: '#2563EB', shape: 'square' },
-  { key: 'kbm', name: 'Köderbox mittel', prefix: 'KBM', color: '#1d4ed8', shape: 'square' },
-  { key: 'kbg', name: 'Köderbox gross', prefix: 'KBG', color: '#12294A', shape: 'square' },
-  { key: 'tunnel', name: 'Tunnelfalle', prefix: 'TF', color: '#0e7490', shape: 'diamond' },
-  { key: 'trexk', name: 'T-Rex klein', prefix: 'TRK', color: '#c2410c', shape: 'circle' },
-  { key: 'trexg', name: 'T-Rex gross', prefix: 'TRG', color: '#9a3412', shape: 'circle' }
-];
-/** Unbekannter Artikel (z. B. gelöscht): grau, damit die Falle sichtbar bleibt */
-export const articleFallback = (key: string): ArticleLook => ARTICLES.find((a) => a.key === key) ?? { key, name: 'Artikel', prefix: '', color: '#64748b', shape: 'square' };
+// Artikel im Monitoringplan: jede Firma legt ihre eigenen an (0007, 0032), es gibt keinen vorgegebenen Grundbestand.
+/** Unbekannter Artikel (z. B. gelöscht oder noch nicht geladen): grau, damit die Falle sichtbar bleibt */
+export const articleFallback = (key: string): ArticleLook => ({ key, name: 'Artikel', prefix: '', color: '#64748b', shape: 'square' });
 
 // Alle Dokumente sind freiwillig. card: eigene Karte unter «Meine Dokumente» zum schnellen Hochladen
 export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number; auto?: boolean }[] = [

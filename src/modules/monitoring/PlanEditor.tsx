@@ -358,6 +358,8 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   }
   const centroid = (p: [number, number][]) => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
 
+  // Neue Firma: noch keine eigenen Artikel angelegt
+  const noArts = edit && arts.loaded && !arts.err && !arts.active.length;
   // Ein ausgeblendeter Artikel lässt sich nicht mehr setzen
   useEffect(() => { if (tool.startsWith('art:') && arts.loaded && !arts.active.some((a) => 'art:' + a.key === tool)) setTool('select'); }, [arts, tool]);
 
@@ -373,7 +375,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
             <ArtIcon a={a} /><span>{a.name}</span></button>
         ))}
         {edit && <button className="tool" onClick={() => setManage(true)} title="Eigene Artikel anlegen, ändern oder ausblenden">
-          <Icon name="plus" size={18} /><span>Artikel</span></button>}
+          <Icon name="plus" size={18} /><span>{noArts && !arts.rows.length ? 'Artikel anlegen' : 'Artikel'}</span></button>}
         {edit && <button className={'tool' + (tool === 'area' ? ' on' : '')} onClick={() => { setTool('area'); setSel(null); }} aria-pressed={tool === 'area'} title="Fläche zeichnen">
           <Icon d="M4 7l7-4 9 6-3 11-12-2z" size={18} /><span>Fläche zeichnen</span></button>}
         <span className="sp" />
@@ -466,7 +468,9 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
           ) : (
             <div className="form">
               <h2>Übersicht</h2>
-              {!items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
+              {noArts ? <div id="art-start"><p className="muted">{arts.rows.length ? 'Alle Artikel sind ausgeblendet. Blenden Sie unter «Artikel» wieder einen ein oder legen Sie einen neuen an.' : 'Ihre Firma hat noch keine Artikel. Legen Sie zuerst an, was Sie im Plan markieren möchten (z. B. Köderbox, Kontrollpunkt, Feuerlöscher).'}</p>
+                <button className="btn pri" onClick={() => setManage(true)}>{arts.rows.length ? 'Artikel verwalten' : 'Artikel anlegen'}</button></div>
+              : !items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
               <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.name}</span><b>{n}</b></div>)}</div>
               {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
               {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}{zoneWho(a) ? ` · ${zoneWho(a)}` : ''}</button>)}</div>}

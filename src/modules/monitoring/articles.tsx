@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { ARTICLES, articleFallback, type ArticleLook, type ArticleShape, type PlanArticle } from '../../lib/data';
+import { articleFallback, type ArticleLook, type ArticleShape, type PlanArticle } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
 
 /** Kontrollstatus einer Falle: Text und Farbe */
@@ -44,17 +44,14 @@ export function ArtIcon({ a, size = 18 }: { a: ArticleLook; size?: number }) {
   );
 }
 
-/** Artikel der eigenen Firma. Solange sie laden (oder 0007 fehlt), gilt der Grundbestand. */
+/** Artikel der eigenen Firma (jede Firma legt ihre eigenen an; solange sie laden, ist die Liste leer) */
 export function useArticles() {
   const q = useRows<PlanArticle>('plan_articles', { order: ['sort', 'asc'] });
-  const all = useMemo<ArticleLook[]>(() => {
-    if (!q.rows || (q.err && !q.rows.length)) return ARTICLES;
-    return [...q.rows].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'));
-  }, [q.rows, q.err]);
   const rows = useMemo(() => (q.rows ? [...q.rows].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de')) : []), [q.rows]);
+  const all: ArticleLook[] = rows;
   const byKey = useMemo(() => new Map(all.map((a) => [a.key, a])), [all]);
   const of = useCallback((k: string) => byKey.get(k) ?? articleFallback(k), [byKey]);
-  const active = useMemo(() => (q.rows && !q.err ? rows.filter((a) => a.active) : all), [q.rows, q.err, rows, all]);
+  const active = useMemo(() => rows.filter((a) => a.active), [rows]);
   return { all, rows, active, of, loaded: !!q.rows || !!q.err, err: q.err, reload: q.reload };
 }
 
@@ -122,8 +119,9 @@ export function ArticleManager({ onClose, onChanged, edit }: { onClose: () => vo
       footer={d ? <><button key="cancel" type="button" className="btn" onClick={() => setD(null)} disabled={busy}>Abbrechen</button><button key="save" type="submit" className="btn pri" form="art" disabled={busy}>{busy ? 'Wird gespeichert …' : d.id ? 'Speichern' : 'Artikel anlegen'}</button></>
         : <><button key="close" type="button" className="btn" onClick={onClose}>Schliessen</button>{edit && <button key="new" type="button" className="btn pri" onClick={startNew}>Neuer Artikel</button>}</>}>
       {!d && <>
-        <p className="muted small">Alles, was Sie im Plan markieren möchten: Köderboxen, Fallen, Insektenmonitore, Fliegenlampen, Klebefallen, Zugänge … Jeder Artikel hat ein Kürzel; damit werden die Fallen im Plan nummeriert (z. B. IM001, IM002).</p>
+        <p className="muted small">Alles, was Sie im Plan markieren möchten, legen Sie hier selbst an: z. B. Köderboxen und Fallen, Kontrollpunkte, Feuerlöscher, Melder, Zugänge oder Hydranten. Jeder Artikel hat ein Kürzel; damit werden die Punkte im Plan nummeriert (z. B. KP001, KP002).</p>
         <ErrorBox msg={q.err} />
+        {q.rows && !rows.length && <p className="empty" id="art-leer">Noch keine Artikel angelegt.{edit ? ' Mit «Neuer Artikel» legen Sie den ersten an.' : ''}</p>}
         <div className="artlist">
           {rows.map((a) => (
             <div key={a.id} className={'artrow' + (a.active ? '' : ' off')}>
@@ -143,9 +141,9 @@ export function ArticleManager({ onClose, onChanged, edit }: { onClose: () => vo
           <div className="artprev"><ArtIcon a={look} size={34} /><span><b>{look.name}</b><span className="muted small">{(d.prefix || '…').toUpperCase()}001</span></span></div>
           <div className="row2">
             <div className="fl"><label htmlFor="art-n">Name *</label>
-              <input id="art-n" value={d.name} maxLength={60} placeholder="z. B. Insektenmonitor, Fliegenlampe" onChange={(e) => { const name = e.target.value; setD({ ...d, name, prefix: d.auto ? suggestPrefix(name, taken(d.id)) : d.prefix }); }} /></div>
+              <input id="art-n" value={d.name} maxLength={60} placeholder="z. B. Kontrollpunkt, Köderbox, Feuerlöscher" onChange={(e) => { const name = e.target.value; setD({ ...d, name, prefix: d.auto ? suggestPrefix(name, taken(d.id)) : d.prefix }); }} /></div>
             <div className="fl"><label htmlFor="art-p">Kürzel * (für die Nummer)</label>
-              <input id="art-p" value={d.prefix} maxLength={5} placeholder="z. B. IM" autoCapitalize="characters" onChange={(e) => setD({ ...d, prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''), auto: false })} /></div>
+              <input id="art-p" value={d.prefix} maxLength={5} placeholder="z. B. KP" autoCapitalize="characters" onChange={(e) => setD({ ...d, prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''), auto: false })} /></div>
           </div>
           <div className="fl"><span className="lbltxt">Form</span>
             <div className="shapes" role="radiogroup" aria-label="Form">
