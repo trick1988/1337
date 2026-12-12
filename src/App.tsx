@@ -7,6 +7,7 @@ import Home from './pages/Home';
 import ModulePage from './pages/ModulePage';
 import Team from './pages/admin/Team';
 import Settings from './pages/admin/Settings';
+import Packages from './pages/superadmin/Packages';
 import Overview from './pages/superadmin/Overview';
 import CompanyDetail from './pages/superadmin/CompanyDetail';
 import Users from './pages/superadmin/Users';
@@ -51,6 +52,7 @@ export default function App() {
     return (
       <Routes>
         <Route path="/superadmin" element={<Overview />} />
+        <Route path="/superadmin/pakete" element={<Packages />} />
         <Route path="/superadmin/firma/:id" element={<CompanyDetail />} />
         <Route path="/superadmin/rechnungen" element={<Billing />} />
         <Route path="/superadmin/benutzer" element={<Users />} />

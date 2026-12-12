@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
+import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, ModulePackage, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -16,6 +16,7 @@ const de = (m: string) =>
   : /jobs_contract_date_uq/.test(m) ? 'Für diesen Vertrag ist an diesem Tag schon ein Einsatz geplant.'
   : /invoices_contract_period_uq/.test(m) ? 'Diese Periode des Vertrags ist schon verrechnet.'
   : /biocides_name_uq/.test(m) ? 'Dieses Mittel gibt es bereits.'
+  : /module_packages_name_uq/.test(m) ? 'Ein Paket mit diesem Namen gibt es bereits.'
   : /doc_templates_name_uq/.test(m) ? 'Eine Vorlage mit diesem Namen gibt es bereits.'
   : m;
 
@@ -180,21 +181,30 @@ export function supabaseBackend(url: string, key: string): Backend {
     async backupDownloadUrl(runId) { return String((await invoke({ action: 'download', id: runId }, 'trick2-sicherung')).url); },
     async restoreBackupFile(path, etag) { await invoke({ action: 'restore_file', path, etag }, 'trick2-sicherung'); },
     async backupBundle() { return await invoke({ action: 'bundle' }, 'trick2-sicherung') as BackupBundle; },
+    async listModulePackages() {
+      return check(await sb.from('module_packages').select('id,name,modules').order('created_at').order('id')) as ModulePackage[];
+    },
+    async saveModulePackage(input, id) {
+      const row = { name: input.name.trim(), modules: input.modules };
+      const table = sb.from('module_packages');
+      check(await (id ? table.update(row).eq('id', id) : table.insert(row)).select('id').single());
+    },
+    async deleteModulePackage(id) {
+      check(await sb.from('module_packages').delete().eq('id', id).select('id').single());
+    },
+    async applyModulePackage(company, pkg, replace) {
+      check(await sb.rpc('apply_module_package', {
+        p_company: company.id, p_package: pkg.id, p_expected: pkg.modules, p_previous: company.modules, p_replace: replace
+      }));
+    },
     async listCompanies() {
       return (check(await sb.from('companies').select(COMPANY_SEL).order('name')) as Row[]).map(toCompany);
     },
     async getCompany(id) { return toCompany(check(await sb.from('companies').select(COMPANY_SEL).eq('id', id).single()) as Row); },
     async createCompany(input) {
-      const { modules, price_per_license, ...rest } = input;
-      const res = await invoke({ action: 'create_company', ...rest }) as { id?: string } | null;
-      if (!res?.id || (!modules && price_per_license === undefined)) return;
-      // Auswahl der Module und eigener Preis (die Firma ist schon angelegt, mit allen Modulen)
-      try {
-        if (modules) check(await sb.rpc('set_company_modules', { p_company: res.id, p_modules: modules }));
-        if (price_per_license !== undefined) check(await sb.from('companies').update({ price_per_license }).eq('id', res.id));
-      } catch (x) {
-        throw new Error(`Die Firma ist angelegt, aber Module oder Preis konnten nicht gespeichert werden (${(x as Error).message}). Bitte unter «Einsehen» anpassen.`);
-      }
+      // Die neue Aktion gibt nur die ausgewählten Module frei, bevor der Login entsteht.
+      // Eine ältere Edge Function muss diese Aktion ablehnen statt alle Module zu vergeben.
+      await invoke({ ...input, action: input.modules ? 'create_company_with_modules' : 'create_company' });
     },
     async updateCompany(id, patch) { check(await sb.from('companies').update(patch).eq('id', id)); },
     async setCompanyModule(id, module, on) {

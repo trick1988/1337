@@ -388,3 +388,26 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
   .t.stack tr td:last-child { border-bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Superadmin · Branchenpakete */
+.btn.pkg-mobile { display: none; }
+.pkg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(405px, 100%), 1fr)); gap: 16px; }
+.pkg-card { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pkg-card header, .pkg-card li { display: flex; align-items: center; gap: 10px; }
+.pkg-text, .pkg-card h2, .pkg-picker b { overflow-wrap: anywhere; }
+.pkg-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: var(--blue-d); background: var(--sky); border-radius: 12px; }
+.pkg-card ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.pkg-card li { font-size: 13px; color: var(--muted-2); gap: 7px; }
+.pkg-card li .ic, .pkg-picker .ic { color: var(--blue); }
+.pkg-card footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.pkg-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(222px, 100%), 1fr)); gap: 8px; }
+.card > .pkg-picker { margin: 10px 0 16px; }
+.pkg-picker button { display: flex; align-items: center; gap: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--ground); padding: 10px 12px; text-align: left; font-size: 14px; line-height: 1.35; }
+.pkg-picker b { display: block; }
+.pkg-picker button:hover, .pkg-picker button[aria-pressed=true] { background: var(--sky); border-color: var(--blue); color: var(--blue-d); }
+.pkg-picker button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--blue); }
+@media (max-width: 900px) {
+  body:has(#pkg-edit, .pkg-apply, #newco) .toast.on:not(.bad) { top: 10px; bottom: auto; width: max-content; }
+  .btn.pkg-mobile { display: inline-flex; padding: 8px 10px; }
+  .pkg-card footer .btn, #pkg-edit .row { min-height: 40px; }
+}

@@ -11,6 +11,9 @@ export type ModuleKey =
 /** Preis pro Lizenz und Monat in Franken (Standard für neue Firmen, gleich wie in der Datenbank: 0023_lizenzpreis.sql) */
 export const LICENSE_PRICE = 35;
 
+/** Wiederverwendbare Auswahl für den Superadmin. Firmen behalten ihre eigene Kopie. */
+export interface ModulePackage { id: string; name: string; modules: ModuleKey[] }
+
 export interface Company {
   id: string;
   name: string;
@@ -202,6 +205,10 @@ export interface Backend {
   restoreBackupFile(path: string, etag: string): Promise<void>;
   /** Links zum letzten Datenbank-Stand und zu allen gesicherten Dateien (für «Alles herunterladen», steht im Protokoll) */
   backupBundle(): Promise<BackupBundle>;
+  listModulePackages(): Promise<ModulePackage[]>;
+  saveModulePackage(input: Omit<ModulePackage, 'id'>, id?: string): Promise<void>;
+  deleteModulePackage(id: string): Promise<void>;
+  applyModulePackage(company: Company, pkg: ModulePackage, replace: boolean): Promise<void>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
   createCompany(input: NewCompany): Promise<void>;

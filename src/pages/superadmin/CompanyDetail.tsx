@@ -6,10 +6,11 @@ import { ErrorBox, Modal, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { MODULES } from '../../lib/modules';
 import { chf, dateCH } from '../../lib/format';
-import { LICENSE_PRICE, type AuditEntry, type Company } from '../../lib/types';
+import type { AuditEntry, Company, CompanyPatch, ModulePackage } from '../../lib/types';
 import { AuditList, TeamManager } from '../admin/Team';
 import { statusOf } from './Overview';
 import { LicenseRequests } from './LicenseRequests';
+import { ApplyPackage, PackagePicker } from './Packages';
 import { T2CompanyCard } from './Trick2Invoices';
 
 export default function CompanyDetail() {
@@ -17,29 +18,34 @@ export default function CompanyDetail() {
   const [c, setC] = useState<Company | null>(null);
   const [log, setLog] = useState<AuditEntry[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [form, setForm] = useState({ status: 'aktiv' as Company['status'], license_count: 1, subscription_until: '', price_per_license: LICENSE_PRICE });
+  // Nur geänderte Abofelder senden. Eine Paketzuweisung lädt die Firma neu.
+  const [draft, setDraft] = useState<CompanyPatch>({});
   const [k, setK] = useState(0); // lädt Mitarbeiterliste neu
+  const [pkg, setPkg] = useState<ModulePackage | null>(null);
   const [askOff, setAskOff] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
     try {
       const co = await backend.getCompany(id);
-      setC(co); setForm({ status: co.status, license_count: co.license_count, subscription_until: co.subscription_until ?? '', price_per_license: co.price_per_license });
+      setC(co);
+      setErr(null);
       setLog(await backend.listAudit(id));
     } catch (x) { setErr((x as Error).message); }
   };
-  useEffect(() => { void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setC(null); setDraft({}); setPkg(null); setAskOff(false); void load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     try {
-      await backend.updateCompany(id, { ...form, subscription_until: form.subscription_until || null });
+      if (Object.keys(draft).length) await backend.updateCompany(id, draft);
+      setDraft({});
       toast('Gespeichert.'); await load(); setK(k + 1);
     } catch (x) { toast((x as Error).message, true); }
   }
   async function mod(key: (typeof MODULES)[number]['key'], on: boolean) {
+    setBusy(true);
     try { await backend.setCompanyModule(id, key, on); await load(); setK(k + 1); }
-    catch (x) { toast((x as Error).message, true); }
+    catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
   }
   /** alle Module freischalten (true) oder alle abschalten (false) */
   async function allMods(on: boolean) {
@@ -51,11 +57,12 @@ export default function CompanyDetail() {
     } catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
   }
 
+  const form = c && { ...c, ...draft };
   return (
     <AppShell title={c?.name ?? 'Unternehmen'} back="/superadmin" full>
       <ErrorBox msg={err} />
       {!c && !err && <Spinner />}
-      {c && (
+      {c && form && (
         <>
           <div className="cohead">
             <span className={'pill ' + statusOf(c)[1]}>{statusOf(c)[0]}</span>
@@ -66,12 +73,12 @@ export default function CompanyDetail() {
               <h2>Abo &amp; Lizenzen</h2>
               <div className="form">
                 <div className="row2">
-                  <div className="fl"><label htmlFor="d-s">Status</label><select id="d-s" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Company['status'] })}><option value="aktiv">Aktiv</option><option value="test">Testphase</option><option value="gesperrt">Gesperrt</option></select></div>
-                  <div className="fl"><label htmlFor="d-u">Abo bis</label><input id="d-u" type="date" value={form.subscription_until} onChange={(e) => setForm({ ...form, subscription_until: e.target.value })} /></div>
+                  <div className="fl"><label htmlFor="d-s">Status</label><select id="d-s" value={form.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as Company['status'] })}><option value="aktiv">Aktiv</option><option value="test">Testphase</option><option value="gesperrt">Gesperrt</option></select></div>
+                  <div className="fl"><label htmlFor="d-u">Abo bis</label><input id="d-u" type="date" value={form.subscription_until ?? ''} onChange={(e) => setDraft({ ...draft, subscription_until: e.target.value || null })} /></div>
                 </div>
                 <div className="row2">
-                  <div className="fl"><label htmlFor="d-l">Lizenzen ({c.used} genutzt)</label><input id="d-l" type="number" min={Math.max(1, c.used)} value={form.license_count} onChange={(e) => setForm({ ...form, license_count: Number(e.target.value) })} /></div>
-                  <div className="fl"><label htmlFor="d-p">Preis pro Lizenz und Monat (Fr.)</label><input id="d-p" type="number" min={0} step={1} value={form.price_per_license} onChange={(e) => setForm({ ...form, price_per_license: Number(e.target.value) })} /></div>
+                  <div className="fl"><label htmlFor="d-l">Lizenzen ({c.used} genutzt)</label><input id="d-l" type="number" min={Math.max(1, c.used)} value={form.license_count} onChange={(e) => setDraft({ ...draft, license_count: Number(e.target.value) })} /></div>
+                  <div className="fl"><label htmlFor="d-p">Preis pro Lizenz und Monat (Fr.)</label><input id="d-p" type="number" min={0} step={1} value={form.price_per_license} onChange={(e) => setDraft({ ...draft, price_per_license: Number(e.target.value) })} /></div>
                 </div>
                 <p className="muted small">Monatsbetrag: <b>{chf(form.license_count * form.price_per_license)}</b> · pro Jahr {chf(form.license_count * form.price_per_license * 12)}. Gesperrte Firmen können sich nicht anmelden; ihre Daten bleiben erhalten.</p>
                 <div><button className="btn pri" onClick={() => void save()}>Speichern</button></div>
@@ -81,6 +88,8 @@ export default function CompanyDetail() {
             </section>
             <section className="card">
               <h2>Module &amp; Funktionen</h2>
+              <h3>Branchenpaket anwenden</h3>
+              <PackagePicker onPick={setPkg} disabled={busy} current={c.modules} />
               <p className="muted small">Abgeschaltete Module verschwinden bei allen Benutzern dieser Firma.</p>
               <div className="modbar">
                 <span>{c.modules.length === MODULES.length ? <><b>Alle {MODULES.length}</b> Module freigeschaltet</> : <><b>{c.modules.length} von {MODULES.length}</b> Modulen freigeschaltet</>}</span>
@@ -89,11 +98,14 @@ export default function CompanyDetail() {
               </div>
               <div className="modlist">
                 {MODULES.map((m) => (
-                  <label key={m.key} className="row"><Toggle on={c.modules.includes(m.key)} label={m.label} onChange={(v) => void mod(m.key, v)} /><Icon d={m.icon} size={18} />{m.label}</label>
+                  <label key={m.key} className="row"><Toggle disabled={busy} on={c.modules.includes(m.key)} label={m.label} onChange={(v) => void mod(m.key, v)} /><Icon d={m.icon} size={18} />{m.label}</label>
                 ))}
               </div>
             </section>
           </div>
+          {pkg && <ApplyPackage company={c} pkg={pkg} onClose={() => setPkg(null)} onDone={async () => {
+            setPkg(null); setBusy(true); await load(); setK((n) => n + 1); setBusy(false);
+          }} />}
           {askOff && (
             <Modal title="Alle Module abschalten?" onClose={() => setAskOff(false)} footer={<><button className="btn" onClick={() => setAskOff(false)}>Abbrechen</button>
               <button className="btn pri" disabled={busy} onClick={() => void allMods(false)}>Alle abschalten</button></>}>

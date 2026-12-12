@@ -2,14 +2,14 @@
 
 Abo-Software für Betriebe jeder Branche (z. B. Schädlingsbekämpfung, Security, Hauswartung, Reinigung, Gemeinden, Werkhöfe …): Jede Firma nutzt die Module, die sie braucht.
 React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supabase. Neue Versionen lädt die App von selbst, sobald gerade kein Dialog offen ist und nichts eingetippt wird.
-**Alles läuft auf Gratis-Stufen.**
+Für die laufende Installation ist das Supabase-Projekt `trick2-app` im Pro-Abo aktiv.
 
 ## Was diese Etappe kann
 
 | Bereich | Umfang |
 |---|---|
 | Login | E-Mail + Passwort, «Passwort vergessen» (Link per E-Mail → Seite `/passwort-neu`: neues Passwort festlegen; der Link wird erst beim Speichern eingelöst, damit Mail-Programme ihn beim Vorab-Prüfen nicht verbrauchen, und die Seite bleibt auch nach einem Neuladen oder App-Update; abgelaufene Links mit «Neuen Link senden»), **«Passwort ändern»** im Benutzermenü für alle (bisheriges Passwort nötig). Gesperrte Firmen und deaktivierte Zugänge (auch Superadmins) sehen nur einen Hinweis |
-| Firmen | Superadmin legt Firmen samt Admin an, setzt Status (Test / Aktiv / Gesperrt), Abo-Ende, Preis pro Lizenz und die **Module pro Firma**: beim Anlegen «Alle Module» oder «Einzeln auswählen» (z. B. ein günstigeres Abo nur mit Zeiterfassung) samt eigenem Preis pro Lizenz; im Firmenprofil «Alle freischalten», «Alle abschalten» (mit Rückfrage, die Daten bleiben) und jedes Modul einzeln. Jede Änderung steht im Protokoll (nur für Trick2 sichtbar) |
+| Firmen | Superadmin legt Firmen samt Admin an, setzt Status (Test / Aktiv / Gesperrt), Abo-Ende, Preis pro Lizenz und die **Module pro Firma**: beim Anlegen ein Branchenpaket, «Alle Module» oder «Einzeln auswählen» (z. B. ein günstigeres Abo nur mit Zeiterfassung) samt eigenem Preis pro Lizenz; im Firmenprofil «Alle freischalten», «Alle abschalten» (mit Rückfrage, die Daten bleiben) und jedes Modul einzeln. Jede Änderung steht im Protokoll (nur für Trick2 sichtbar) |
 | Lizenzen | Fr. 35.– pro Lizenz und Monat (Standard für neue Firmen; der Superadmin kann den Preis pro Firma anpassen). Nie mehr aktive Benutzer als Lizenzen; nie weniger Lizenzen als aktive Benutzer. Deaktivierte Zugänge belegen keine Lizenz. **Weitere Lizenzen fordert die Firma an, freischalten kann nur Trick2** (Superadmin: «Lizenz-Anfragen» in der Übersicht und im Firmenprofil) |
 | Rechnungen von Trick2 | Superadmin: im Firmenprofil **«Lizenzrechnung senden»** – Lizenzen, Preis, Zeitraum (1, 3, 6 Monate oder 1 Jahr, nach der letzten Rechnung weiter), Rechnungsadresse und E-Mail sind vorausgefüllt; ein Klick erstellt die Rechnung (Nummer T2-2026-001, MWST, Total auf 5 Rappen) als PDF mit Trick2-Logo und **QR-Zahlteil** und sendet sie von **info@trick2.com**. Seite «Rechnungen»: alle Rechnungen mit Unbezahlt/Überfällig/Bezahlt, PDF, erneut senden, Status (bezahlt, storniert), Angaben von Trick2 (Adresse, IBAN, MWST, Zahlungsfrist) und Postfach mit Test-E-Mail. Ohne Passwort entsteht das PDF zum Herunterladen. Die Firmen sehen davon nichts |
 | Mitarbeiter | Firmen-Admin legt Logins an, setzt Passwörter zurück, deaktiviert, macht jemanden zum Admin |
@@ -45,6 +45,29 @@ React + TypeScript als installierbare Web-App (PWA), Daten und Login über Supab
 | Startseite | Feld «Fällig»: MFK, Service, Wartung, eigene fehlende oder ablaufende Dokumente, überfällige Rechnungen, Kündigungsfristen, Vertragseinsätze und Abo-Rechnungen, Spesen zur Freigabe und eigene abgelehnte Spesen. Die 5 dringendsten stehen oben, «und n weitere anzeigen» klappt alle auf. Jede Person sieht nur, was zu ihren Modulen und Rechten gehört |
 
 Ein früher Klick-Prototyp liegt in `referenz/klick-prototyp-v0/`.
+
+## Branchenpakete für den Superadmin
+
+Unter **Pakete → Neues Paket** einen Namen eingeben, mindestens ein Modul auswählen und speichern. Auf dem Handy führt der Knopf **Pakete** in der Übersicht zur Verwaltung. Die vier ersten Vorlagen sind Vorschläge und lassen sich wie eigene Pakete bearbeiten oder löschen.
+
+| Vorlage | Module | Aus dem aktuellen Katalog ausgenommen |
+|---|---:|---|
+| Schädlingsbekämpfung | 15 | Maschinenverwaltung |
+| Facility Management | 14 | Biozid-Nachweis, Anfragen |
+| Transport & Logistik | 12 | Biozid-Nachweis, Monitoringpläne & Karten, Maschinenverwaltung, Serviceverträge |
+| Handwerk | 14 | Biozid-Nachweis, Monitoringpläne & Karten |
+
+- **Neue Firma** – Unter «Unternehmen» ein Paket anklicken. Die Modulauswahl lässt sich vor dem Anlegen anpassen. Bei den vier vorgegebenen Paketnamen setzt die App auch die Branche.
+- **Bestehende Firma** – Unter «Einsehen» bei «Module & Funktionen» ein Paket auswählen, die Vorschau prüfen und «Paket anwenden» drücken. Standardmässig kommen nur fehlende Module dazu. Mit «Weitere Module abschalten» entfällt die angezeigte Zusatzauswahl einschliesslich der dafür vergebenen Mitarbeiterrechte. Die Firmendaten bleiben erhalten.
+- **Spätere Änderungen** – Jede Firma behält ihre eigene Auswahl. Änderungen an der Vorlage wirken erst beim erneuten Anwenden. Lizenzpreis und Anzahl der Lizenzen bleiben unverändert.
+
+### Reihenfolge für die Veröffentlichung
+
+1. Nach Migration 0032 die Datei [20261212200045_branchenpakete.sql](supabase/migrations/20261212200045_branchenpakete.sql) im Zielprojekt ausführen. Sie legt die Vorlagen an und ändert keine bestehenden Firmen.
+2. Die Edge Function `trick2-admin` aktualisieren. Die Aktion `create_company_with_modules` bucht bei Einzel- oder Paketwahl die Module vor dem Erstellen des Logins. Mit einer älteren Function scheitert die Anlage mit Auswahl.
+3. Anschliessend die Web-App mit den Einstellungen der Zielumgebung bauen und veröffentlichen. Im Superadmin-Menü die vier Vorlagen prüfen.
+
+Die lokalen Prüfungen laufen mit `node tests/db-pakete.test.mjs`, `node tests/admin-module.test.mjs` sowie mit Playwright über `npm run build:demo && node tests/pakete-klicktest.cjs`.
 
 ## Sicherheit: wo die Regeln stehen
 
@@ -89,7 +112,7 @@ Alle Regeln gelten **in der Datenbank**, nicht nur in der Oberfläche. Wer an de
 
 ### 1. Supabase-Projekt
 1. Auf [supabase.com](https://supabase.com) ein Konto und ein Projekt anlegen (Free Plan, Region *Central EU (Zürich)* oder *Frankfurt*).
-2. **SQL Editor** → Inhalt von `supabase/migrations/0001_grundgeruest.sql` einfügen → *Run*. Danach gleich mit `0002_module.sql` (Tabellen der Module, Regeln, Dateiablage), `0003_personalplanung.sql` (Personalplanung, Superadmin-Schutz), `0004_firmenlogo.sql` (Firmenlogo) `0005_karte_takt.sql` (Tageskarte, 15-Minuten-Takt, Reihenfolge der Mitarbeitenden) `0006_team.sql` (mehrere Mitarbeitende pro Auftrag), `0007_monitoring_artikel_fotos.sql` (eigene Artikel, Fotos pro Falle), `0008_loehne_lager.sql` (Löhne, Schreibweisen im Lager), `0009_fahrzeug_belege.sql` (Tankbelege), `0010_pauschalen.sql` (Pauschalbeträge nach dem Einsatz), `0011_mailversand.sql` (E-Mail-Versand; braucht die Erweiterung «Vault», in Supabase vorinstalliert) `0012_offerte_gestalten.sql` (Offerten mit Seiten, Abschnitten, Bildern und Preisen), `0013_anfragen.sql` (Anfragen und Anfrageformular), `0014_vertraege.sql` (Serviceverträge), `0015_cockpit.sql` (Cockpit und Ausgaben), `0016_mahnwesen.sql` (Mahnwesen und Zahlungseingang), `0017_spesen.sql` (Spesen), `0018_rechte_personen.sql` (Rechte pro Person), `0019_lizenzen_anfordern.sql` (Lizenzen nur durch Trick2) `0020_trick2_unsichtbar.sql` (Trick2 im Protokoll der Firmen unsichtbar) `0021_trick2_rechnungen.sql` (Lizenzrechnungen von Trick2), `0022_treuhand.sql` (Treuhand-Export), `0023_lizenzpreis.sql` (Fr. 35.– pro Lizenz für neue Firmen), `0024_module_auswahl.sql` (Module pro Firma, alle oder einzeln) `0025_module_sperre.sql` (abgeschaltete Module auch für den Firmen-Admin gesperrt) `0026_dateien_sperre.sql` (Dateien nur mit passendem Modul und Recht abrufbar) `0027_biozid.sql` (Biozid-Nachweis und Fachbewilligungen) `0028_vorlagen.sql` (Vorlagen für Offerten und Rechnungen) `0029_sicherung.sql` (eigene Sicherung von Datenbank und Dateien), `0030_zonen_zuweisen.sql` (Flächen einer Person zuweisen, Zonenplan unter «Dokumente»), `0031_push.sql` (Push-Nachrichten) und `0032_artikel_eigene.sql` (neue Firmen ohne vorgegebene Artikel). Bei einer bestehenden Installation genügen die noch fehlenden Dateien, z. B. nur `0032_artikel_eigene.sql`.
+2. **SQL Editor** → Inhalt von `supabase/migrations/0001_grundgeruest.sql` einfügen → *Run*. Danach gleich mit `0002_module.sql` (Tabellen der Module, Regeln, Dateiablage), `0003_personalplanung.sql` (Personalplanung, Superadmin-Schutz), `0004_firmenlogo.sql` (Firmenlogo) `0005_karte_takt.sql` (Tageskarte, 15-Minuten-Takt, Reihenfolge der Mitarbeitenden) `0006_team.sql` (mehrere Mitarbeitende pro Auftrag), `0007_monitoring_artikel_fotos.sql` (eigene Artikel, Fotos pro Falle), `0008_loehne_lager.sql` (Löhne, Schreibweisen im Lager), `0009_fahrzeug_belege.sql` (Tankbelege), `0010_pauschalen.sql` (Pauschalbeträge nach dem Einsatz), `0011_mailversand.sql` (E-Mail-Versand; braucht die Erweiterung «Vault», in Supabase vorinstalliert) `0012_offerte_gestalten.sql` (Offerten mit Seiten, Abschnitten, Bildern und Preisen), `0013_anfragen.sql` (Anfragen und Anfrageformular), `0014_vertraege.sql` (Serviceverträge), `0015_cockpit.sql` (Cockpit und Ausgaben), `0016_mahnwesen.sql` (Mahnwesen und Zahlungseingang), `0017_spesen.sql` (Spesen), `0018_rechte_personen.sql` (Rechte pro Person), `0019_lizenzen_anfordern.sql` (Lizenzen nur durch Trick2) `0020_trick2_unsichtbar.sql` (Trick2 im Protokoll der Firmen unsichtbar) `0021_trick2_rechnungen.sql` (Lizenzrechnungen von Trick2), `0022_treuhand.sql` (Treuhand-Export), `0023_lizenzpreis.sql` (Fr. 35.– pro Lizenz für neue Firmen), `0024_module_auswahl.sql` (Module pro Firma, alle oder einzeln) `0025_module_sperre.sql` (abgeschaltete Module auch für den Firmen-Admin gesperrt) `0026_dateien_sperre.sql` (Dateien nur mit passendem Modul und Recht abrufbar) `0027_biozid.sql` (Biozid-Nachweis und Fachbewilligungen) `0028_vorlagen.sql` (Vorlagen für Offerten und Rechnungen) `0029_sicherung.sql` (eigene Sicherung von Datenbank und Dateien), `0030_zonen_zuweisen.sql` (Flächen einer Person zuweisen, Zonenplan unter «Dokumente»), `0031_push.sql` (Push-Nachrichten) und `0032_artikel_eigene.sql` (neue Firmen ohne vorgegebene Artikel). Danach `20261212200045_branchenpakete.sql` ausführen. Bei einer bestehenden Installation genügen die noch fehlenden Dateien.
    Der private Speicher-Bucket `files` wird von `0002_module.sql` angelegt (Gebäudepläne, Dokumente).
 3. **Authentication → Sign In / Providers → Email**: *Allow new users to sign up* **ausschalten**. Logins entstehen nur über Trick2.
 4. **Authentication → URL Configuration**: *Site URL* auf die Adresse der App setzen (zuerst `http://localhost:5173`, später die echte Adresse) und dieselbe Adresse unter *Redirect URLs* eintragen. Dorthin führt der Link aus der E-Mail «Passwort vergessen»; Trick2 fragt dann nach einem neuen Passwort.
@@ -129,7 +152,7 @@ npm run dev               # http://localhost:5173
 Der *anon key* darf im Browser stehen; geschützt wird über die Regeln in der Datenbank.
 Den *service_role key* nie in `.env` oder in den Code schreiben.
 
-### 5. Online stellen mit GitHub und Render (gratis)
+### 5. Beispiel für eine separate Installation mit GitHub und Render
 Render baut die App aus dem GitHub-Repository und stellt sie als *Static Site* online. Datenbank, Login und Dateien bleiben bei Supabase (Gratis-Stufe), Render liefert nur die App aus. Ein Server oder eine Datenbank bei Render ist nicht nötig.
 
 1. **GitHub**: Neues Repository anlegen (z. B. `trick2`, am besten *Private*) und den Inhalt dieses Ordners hochladen. `node_modules`, `dist`, `.env` und ZIP-Dateien schliesst `.gitignore` automatisch aus.

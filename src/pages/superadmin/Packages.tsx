@@ -1,0 +1,197 @@
+import { useEffect, useState } from 'react';
+import { AppShell } from '../../components/AppShell';
+import { Icon, PATHS } from '../../components/Icon';
+import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
+import { backend } from '../../lib/backend';
+import { MODULES, moduleByKey } from '../../lib/modules';
+import { sameModules } from '../../lib/packages';
+import type { Company, ModuleKey, ModulePackage } from '../../lib/types';
+
+function usePackages() {
+  const [list, setList] = useState<ModulePackage[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function load() {
+    try { setList(await backend.listModulePackages()); setErr(null); }
+    catch (e) { setErr((e as Error).message); }
+  }
+  useEffect(() => { void load(); }, []);
+  return { list, err, load };
+}
+
+const count = (n: number) => n === 1 ? '1 Modul' : n + ' Module';
+const labels = (keys: ModuleKey[]) => keys.map((k) => moduleByKey(k)?.label ?? k).join(', ');
+const icons = new Map([
+  ['Schädlingsbekämpfung', 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5'],
+  ['Facility Management', PATHS.building],
+  ['Transport & Logistik', 'M2 6h12v11H7M3 17H2V6M14 9h4l4 5v3h-2M14 17h2M7 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0'],
+  ['Handwerk', 'M14 4a6 6 0 0 0-3 7L3 19l2 2 8-8a6 6 0 0 0 7-7l-4 4-3-3 4-4z']
+]);
+
+export function ModuleChecks({ value, onChange }: { value: ModuleKey[]; onChange: (keys: ModuleKey[]) => void }) {
+  return (
+    <div className="modlist" role="group" aria-label="Module auswählen">
+      {MODULES.map((m) => (
+        <label key={m.key} className="row">
+          <input type="checkbox" checked={value.includes(m.key)}
+            onChange={(e) => onChange(e.target.checked ? [...value, m.key] : value.filter((k) => k !== m.key))} />
+          <Icon d={m.icon} size={18} />{m.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export default function Packages() {
+  const { list, err, load } = usePackages();
+  const [editing, setEditing] = useState<ModulePackage | 'new' | null>(null);
+  const [remove, setRemove] = useState<ModulePackage | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function deletePackage(pkg: ModulePackage) {
+    setBusy(true);
+    try {
+      await backend.deleteModulePackage(pkg.id);
+      setRemove(null);
+      toast('Paket gelöscht. Firmen behalten ihre Module.');
+      await load();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <AppShell title="Pakete" back="/superadmin" actions={
+      <button className="btn pri" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Neues Paket</button>
+    }>
+      <p className="muted">Wählen Sie ein Paket beim Anlegen einer Firma oder unter «Einsehen». Änderungen an Vorlagen wirken sich erst aus, wenn Sie das Paket erneut anwenden.</p>
+      <ErrorBox msg={err} />
+      {!err && !list && <Spinner />}
+      {list?.length === 0 && <div className="empty">Erstellen Sie Ihr erstes Paket mit «Neues Paket».</div>}
+      <div className="pkg-grid">
+        {list?.map((pkg) => (
+          <article className="card pkg-card" key={pkg.id}>
+            <header>
+              <span className="pkg-icon"><Icon d={icons.get(pkg.name) ?? PATHS.package} size={24} /></span>
+              <div><h2>{pkg.name}</h2><span className="small muted">{count(pkg.modules.length)}</span></div>
+            </header>
+            <ul>
+              {MODULES.filter((m) => pkg.modules.includes(m.key)).map((m) => (
+                <li key={m.key}><Icon d={m.icon} size={16} />{m.label}</li>
+              ))}
+            </ul>
+            <footer className="row">
+              <button className="btn sm" onClick={() => setEditing(pkg)}>Bearbeiten</button>
+              <button className="btn sm" onClick={() => setRemove(pkg)}><Icon name="trash" size={15} />Löschen</button>
+            </footer>
+          </article>
+        ))}
+      </div>
+      {editing && <PackageEditor pkg={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); void load(); }} />}
+      {remove && <Modal title="Paket löschen?" onClose={() => !busy && setRemove(null)} footer={<>
+        <button className="btn" disabled={busy} onClick={() => setRemove(null)}>Abbrechen</button>
+        <button className="btn danger" disabled={busy} onClick={() => void deletePackage(remove)}>Paket löschen</button>
+      </>}>
+        <p className="pkg-text">«{remove.name}» als Vorlage löschen? Die Module und Rechte aller Firmen bleiben erhalten.</p>
+      </Modal>}
+    </AppShell>
+  );
+}
+
+function PackageEditor({ pkg, onClose, onSaved }: { pkg?: ModulePackage; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(pkg?.name ?? '');
+  const [mods, setMods] = useState<ModuleKey[]>(pkg?.modules ?? []);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const all = mods.length === MODULES.length;
+  return (
+    <Modal title={pkg ? 'Paket bearbeiten' : 'Neues Paket'} wide onClose={() => !busy && onClose()} footer={<>
+      <button className="btn" disabled={busy} onClick={onClose}>Abbrechen</button>
+      <button className="btn pri" form="pkg-edit" disabled={busy || !name.trim() || !mods.length}>Speichern</button>
+    </>}>
+      <form id="pkg-edit" className="form" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true); setErr(null);
+        try {
+          const modules = MODULES.map((m) => m.key).filter((key) => mods.includes(key));
+          await backend.saveModulePackage({ name: name.trim(), modules }, pkg?.id);
+          toast('Paket gespeichert.'); onSaved();
+        } catch (x) { setErr((x as Error).message); }
+        finally { setBusy(false); }
+      }}>
+        <div className="fl"><label htmlFor="pkg-name">Paketname</label>
+          <input id="pkg-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Gebäudereinigung" />
+        </div>
+        <div className="row">
+          <b aria-live="polite">{mods.length} von {MODULES.length} gewählt</b><span className="sp" />
+          <button type="button" className="btn sm" onClick={() => setMods(all ? [] : MODULES.map((m) => m.key))}>{all ? 'Alle abwählen' : 'Alle auswählen'}</button>
+        </div>
+        <ModuleChecks value={mods} onChange={setMods} />
+        <p className="muted small">Wählen Sie mindestens ein Modul. Firmen behalten ihre bisherigen Freischaltungen und Preise.</p>
+        <ErrorBox msg={err} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Neue Firma: Auswahl ins Formular kopieren. Bestehende Firma: Änderungen vorab anzeigen. */
+export function PackagePicker({ onPick, selected, disabled, current }: {
+  onPick: (pkg: ModulePackage) => void; selected?: string; disabled?: boolean; current?: ModuleKey[];
+}) {
+  const { list, err } = usePackages();
+  if (err) return <ErrorBox msg={'Pakete konnten nicht geladen werden. ' + err} />;
+  if (!list) return <Spinner label="Pakete werden geladen …" />;
+  if (!list.length) return <p className="small muted">Unter «Pakete» können Sie Vorlagen erstellen.</p>;
+  return (
+    <div className="pkg-picker" role="group" aria-label="Branchenpakete">
+      {list.map((pkg) => (
+        <button type="button" key={pkg.id} disabled={disabled} aria-label={pkg.name}
+          aria-pressed={selected === undefined ? undefined : selected === pkg.id} onClick={() => onPick(pkg)}>
+          <Icon d={icons.get(pkg.name) ?? PATHS.package} />
+          <span><b>{pkg.name}</b><span className="small muted">{count(pkg.modules.length)}
+            {current && sameModules(current, pkg.modules) && ' · Entspricht der Auswahl'}
+          </span></span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ApplyPackage({ pkg, company, onClose, onDone }: {
+  pkg: ModulePackage; company: Company; onClose: () => void; onDone: () => void;
+}) {
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const extra = company.modules.filter((k) => !pkg.modules.includes(k));
+  const added = pkg.modules.filter((k) => !company.modules.includes(k));
+  const unchanged = !added.length && !replace;
+  async function apply() {
+    setBusy(true); setErr(null);
+    try {
+      await backend.applyModulePackage(company, pkg, replace);
+      toast('Module für ' + company.name + ' gespeichert.'); onDone();
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Paket anwenden" onClose={() => !busy && onClose()} footer={<>
+      <button className="btn" disabled={busy} onClick={onClose}>{sameModules(company.modules, pkg.modules) ? 'Schliessen' : 'Abbrechen'}</button>
+      <button className={'btn ' + (replace ? 'danger' : 'pri')} disabled={busy || unchanged} onClick={() => void apply()}>Paket anwenden</button>
+    </>}>
+      <div className="form pkg-text pkg-apply">
+        <h3>{company.name} · {pkg.name}</h3>
+        <div className="note">
+          <b>{count(pkg.modules.length)} im Paket</b>
+          <div className="small">{labels(pkg.modules)}</div>
+        </div>
+        {added.length ? <div><b>Neu freigeschaltet</b><div>{labels(added)}</div></div> : <div>Alle Module dieses Pakets sind bereits freigeschaltet.</div>}
+        {extra.length > 0 && <>
+          <div><b>{replace ? 'Wird abgeschaltet' : 'Bleibt zusätzlich aktiv'}</b><div>{labels(extra)}</div></div>
+          <label className="row"><input type="checkbox" disabled={busy} checked={replace} onChange={(e) => setReplace(e.target.checked)} />Weitere Module abschalten und nur das Paket verwenden</label>
+          {replace && <p className="err" role="alert">Die Mitarbeitenden verlieren ihre Rechte in den abgeschalteten Modulen. Diese Rechte müssen später neu vergeben werden. Firmendaten bleiben erhalten.</p>}
+        </>}
+        <div className="muted small">Danach aktiv · {count(pkg.modules.length + (replace ? 0 : extra.length))}. Lizenzpreis und Lizenzanzahl bleiben gleich.</div>
+        <ErrorBox msg={err} />
+      </div>
+    </Modal>
+  );
+}

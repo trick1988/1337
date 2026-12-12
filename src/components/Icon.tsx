@@ -1,4 +1,5 @@
 export const PATHS = {
+  package: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
   home: 'M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5h4v5',
   back: 'M15 5l-7 7 7 7',
   chev: 'M9 5l7 7-7 7',

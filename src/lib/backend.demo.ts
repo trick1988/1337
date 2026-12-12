@@ -1,6 +1,7 @@
 // Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
 // Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
-import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type Employee, type LicenseRequest, type ModuleKey, type Perm, type PermMap, type Profile } from './types';
+import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type Employee, type LicenseRequest, type ModuleKey, type ModulePackage, type Perm, type PermMap, type Profile } from './types';
+import { demoPackages, sameModules } from './packages';
 import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
@@ -11,7 +12,7 @@ import { demoBackup, type BackupStore } from './backend.demo.backup';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+interface DemoDB { packages?: ModulePackage[]; companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
 const KEY = 'trick2-demo-v21';  // v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
@@ -115,6 +116,10 @@ export function demoBackend(): Backend {
     log(id, msg);
   };
   const done = async () => { save(); await wait(); };
+  const packages = () => {
+    if (!isSuper() || !me()?.active) fail('Nur Superadmin.');
+    return db.packages ??= demoPackages();
+  };
 
   // Sicherung (0029): gelöschte Dateien bleiben in der Sicherung, Datenbank-Stand zum Herunterladen
   const bk = demoBackup({ store: () => db, isSuper, save, wait, log, actor: () => me()?.full_name ?? 'Trick2' });
@@ -289,6 +294,35 @@ export function demoBackend(): Backend {
       }
       await done();
     },
+    async listModulePackages() {
+      return packages().map((p) => ({ ...p, modules: [...p.modules] }));
+    },
+    async saveModulePackage(input, id) {
+      const all = packages(), name = input.name.trim();
+      if (!name || name.length > 80) fail('Bitte einen Paketnamen mit bis zu 80 Zeichen eingeben.');
+      if (all.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) fail('Ein Paket mit diesem Namen gibt es bereits.');
+      const modules = ALL.filter((k) => input.modules.includes(k));
+      if (!modules.length || modules.length !== input.modules.length) fail('Ungültige Modulauswahl.');
+      if (id) {
+        const pkg = all.find((p) => p.id === id) ?? fail('Paket nicht gefunden.');
+        Object.assign(pkg, { name, modules });
+      } else all.push({ id: 'pkg-' + ++db.seq, name, modules });
+      await done();
+    },
+    async deleteModulePackage(id) {
+      db.packages = packages().filter((p) => p.id !== id);
+      await done();
+    },
+    async applyModulePackage(company, pkg, replace) {
+      const current = packages().find((p) => p.id === pkg.id);
+      const c = companyOf(company.id);
+      if (!current || !sameModules(current.modules, pkg.modules) || !sameModules(c.modules, company.modules)) {
+        fail('Paket oder Firmenmodule wurden geändert. Bitte neu laden.');
+        return;
+      }
+      setModules(c.id, replace ? current.modules : [...c.modules, ...current.modules]);
+      await done();
+    },
     async listCompanies() { await wait(); if (!isSuper()) fail('Nur Superadmin.'); return db.companies.map(view).sort((a, b) => a.name.localeCompare(b.name)); },
     async getCompany(id) { await wait(); if (!isSuper() && me()?.company_id !== id) fail('Nicht erlaubt.'); return view(companyOf(id)); },
     async createCompany(input) {
@@ -296,6 +330,7 @@ export function demoBackend(): Backend {
       const email = input.admin_email.trim().toLowerCase();
       if (db.users.some((x) => x.email === email)) fail('Diese E-Mail hat bereits einen Zugang.');
       if (input.admin_password.length < 8) fail('Das Passwort braucht mindestens 8 Zeichen.');
+      if (input.modules && (!input.modules.length || input.modules.some((m) => !ALL.includes(m)))) fail('Ungültige Modulauswahl.');
       const id = 'c' + ++db.seq;
       db.companies.push({ id, name: input.name, branch: input.branch, address: input.address || null, status: input.trial ? 'test' : 'aktiv', license_count: Math.max(1, input.license_count), price_per_license: input.price_per_license ?? LICENSE_PRICE, subscription_until: input.subscription_until, created_at: nowISO(), modules: [...ALL], extra_used: 0 });
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });

@@ -6,6 +6,8 @@ import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/format';
 import { LICENSE_PRICE, type Company, type ModuleKey } from '../../lib/types';
+import { INDUSTRIES } from '../../lib/packages';
+import { ModuleChecks, PackagePicker } from './Packages';
 import { MODULES } from '../../lib/modules';
 import { LicenseRequests } from './LicenseRequests';
 import { BackupAlert } from './Backup';
@@ -37,7 +39,10 @@ export default function Overview() {
   }
 
   return (
-    <AppShell title="Übersicht" actions={<button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Unternehmen</span></button>}>
+    <AppShell title="Übersicht" actions={<>
+      <Link className="btn pkg-mobile" to="/superadmin/pakete">Pakete</Link>
+      <button className="btn pri" aria-label="Unternehmen" onClick={() => setAdd(true)}><Icon name="plus" size={18} /><span className="hide-s">Unternehmen</span></button>
+    </>}>
       <ErrorBox msg={err} />
       {!list && !err && <Spinner />}
       {list && (
@@ -89,11 +94,11 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [price, setPrice] = useState(LICENSE_PRICE);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const toggleMod = (k: ModuleKey, on: boolean) => setMods(on ? [...mods, k] : mods.filter((m) => m !== k));
+  const [selected, setSelected] = useState('');
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'license_count' ? Number(e.target.value) : e.target.value });
   const until = (() => { const d = new Date(); d.setDate(d.getDate() + 30); return localISO(f.trial ? d : inYear); })();
   return (
-    <Modal title="Neues Unternehmen" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="newco" disabled={busy}>{busy ? 'Wird angelegt …' : 'Anlegen'}</button></>}>
+    <Modal title="Neues Unternehmen" onClose={() => !busy && onClose()} wide footer={<><button className="btn" disabled={busy} onClick={onClose}>Abbrechen</button><button className="btn pri" form="newco" disabled={busy}>{busy ? 'Wird angelegt …' : 'Anlegen'}</button></>}>
       <form id="newco" className="form" onSubmit={async (e) => {
         e.preventDefault(); setErr(null);
         if (pick && !mods.length) { setErr('Bitte mindestens ein Modul auswählen oder «Alle Module» wählen.'); return; }
@@ -107,25 +112,24 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
       }}>
         <div className="row2">
           <div className="fl"><label htmlFor="c-n">Firmenname *</label><input id="c-n" required value={f.name} onChange={set('name')} /></div>
-          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>{['Schädlingsbekämpfung', 'Sicherheit', 'Gemeindeverwaltung', 'Werkhof', 'Hauswartung', 'Facility Management', 'Reinigung', 'Gartenbau', 'Andere'].map((b) => <option key={b}>{b}</option>)}</select></div>
+          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>{[...INDUSTRIES, 'Sicherheit', 'Gemeindeverwaltung', 'Werkhof', 'Hauswartung', 'Reinigung', 'Gartenbau', 'Andere'].map((b) => <option key={b}>{b}</option>)}</select></div>
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="c-a">Adresse</label><input id="c-a" value={f.address} onChange={set('address')} placeholder="Strasse Nr., PLZ Ort" /></div>
           <div className="fl"><label htmlFor="c-l">Lizenzen</label><input id="c-l" type="number" min={1} max={500} value={f.license_count} onChange={set('license_count')} /></div>
         </div>
         <label className="row"><input type="checkbox" checked={f.trial} onChange={(e) => setF({ ...f, trial: e.target.checked })} />30 Tage Testphase (sonst Abo für 1 Jahr)</label>
+        <h3>Branchenpaket übernehmen</h3>
+        <PackagePicker selected={pick ? selected : ''} disabled={busy} onPick={(pkg) => {
+          setPick(true); setSelected(pkg.id); setMods(pkg.modules); setErr(null);
+          if (INDUSTRIES.includes(pkg.name)) setF({ ...f, branch: pkg.name });
+        }} />
         <h3>Module &amp; Preis</h3>
         <div className="modpick" role="radiogroup" aria-label="Module">
           <label className="row"><input type="radio" name="c-mods" checked={!pick} onChange={() => setPick(false)} />Alle Module ({MODULES.length})</label>
           <label className="row"><input type="radio" name="c-mods" checked={pick} onChange={() => setPick(true)} />Einzeln auswählen{pick ? ` (${mods.length} gewählt)` : ''}</label>
         </div>
-        {pick && (
-          <div className="modlist" aria-label="Module auswählen">
-            {MODULES.map((m) => (
-              <label key={m.key} className="row"><input type="checkbox" checked={mods.includes(m.key)} onChange={(e) => toggleMod(m.key, e.target.checked)} /><Icon d={m.icon} size={18} />{m.label}</label>
-            ))}
-          </div>
-        )}
+        {pick && <ModuleChecks value={mods} onChange={(keys) => { setMods(keys); setSelected(''); }} />}
         <div className="row2">
           <div className="fl"><label htmlFor="c-p">Preis pro Lizenz und Monat (Fr.)</label><input id="c-p" type="number" min={0} step={1} value={price} onChange={(e) => setPrice(e.target.value === '' ? NaN : Number(e.target.value))} /></div>
           <p className="muted small modhint">Zum Beispiel günstiger für ein Abo mit wenigen Modulen. Alles lässt sich später unter «Einsehen» ändern.</p>

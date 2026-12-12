@@ -1,7 +1,7 @@
 // Trick2 · Edge Function "trick2-admin"
 // Legt Logins an und setzt Passwörter. Das geht nur mit der Service-Rolle,
 // deshalb läuft es hier auf dem Server und nie im Browser.
-// Aktionen: create_employee · set_password · create_company · create_superadmin
+// Aktionen: create_employee · set_password · create_company · create_company_with_modules · create_superadmin
 // Deploy: supabase functions deploy trick2-admin
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
   }
 
   // ---------- Firma mit Admin anlegen (nur Superadmin) ----------
-  if (action === 'create_company') {
+  if (action === 'create_company' || action === 'create_company_with_modules') {
     if (!isSuper) return fail('Nur der Superadmin darf Firmen anlegen.', 403);
     const name = String(body.name ?? '').trim();
     const email = String(body.admin_email ?? '').trim().toLowerCase();
@@ -111,28 +111,49 @@ Deno.serve(async (req) => {
     if (!name || !email.includes('@') || !admin_name) return fail('Firmenname, Admin-Name und E-Mail angeben.');
     if (password.length < 8) return fail('Das Passwort braucht mindestens 8 Zeichen.');
 
+    // Eigene Aktion für die Auswahl: Eine ältere Function muss die Anfrage ablehnen,
+    // statt eine Firma mit allen Modulen und anschliessend zu vielen Rechten anzulegen.
+    const price = body.price_per_license;
+    if (price !== undefined && (typeof price !== 'number' || !Number.isFinite(price) || price < 0 || price > 99999999.99)) {
+      return fail('Ungültiger Preis pro Lizenz.');
+    }
+    const { data: catalog, error: catalogError } = await admin.from('modules').select('key, label').order('sort');
+    if (catalogError || !catalog?.length) return fail('Modulkatalog konnte nicht geladen werden.', 500);
+    let mods = catalog;
+    if (action === 'create_company_with_modules' || body.modules !== undefined) {
+      if (!Array.isArray(body.modules) || !body.modules.length) return fail('Bitte mindestens ein Modul auswählen.');
+      const picked = new Set(body.modules);
+      mods = catalog.filter((m) => picked.has(m.key));
+      if (mods.length !== body.modules.length) return fail('Unbekanntes oder mehrfach gewähltes Modul.');
+    }
+
     const { data: co, error: ce } = await admin.from('companies').insert({
       name, branch: body.branch ?? null, address: body.address ?? null,
       status: body.trial ? 'test' : 'aktiv', license_count: lic,
+      ...(price !== undefined ? { price_per_license: price } : {}),
       subscription_until: body.subscription_until ?? null
     }).select('id').single();
     if (ce || !co) return fail('Firma konnte nicht angelegt werden: ' + (ce?.message ?? ''));
 
-    const { data: mods } = await admin.from('modules').select('key');
-    await admin.from('company_modules').insert((mods ?? []).map((m) => ({ company_id: co.id, module_key: m.key })));
+    const rollback = async (message: string, userId?: string) => {
+      const user = userId ? await admin.auth.admin.deleteUser(userId) : null;
+      const company = await admin.from('companies').delete().eq('id', co.id);
+      if (user?.error || company.error) return fail('Anlegen fehlgeschlagen. Bitte Firma und Login vor einem erneuten Versuch prüfen.', 500);
+      return fail(message);
+    };
+    // Erst nach erfolgreicher Buchung aller ausgewählten Module den Login freigeben.
+    const booked = await admin.from('company_modules').insert(mods.map((m) => ({ company_id: co.id, module_key: m.key })));
+    if (booked.error) return rollback('Module konnten nicht freigeschaltet werden.');
 
     const created = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: admin_name } });
     if (created.error || !created.data.user) {
-      await admin.from('companies').delete().eq('id', co.id);
-      return fail('Admin-Login konnte nicht angelegt werden: ' + (created.error?.message ?? ''));
+      return rollback('Admin-Login konnte nicht angelegt werden: ' + (created.error?.message ?? ''));
     }
     const ins = await admin.from('profiles').insert({ id: created.data.user.id, company_id: co.id, role: 'admin', full_name: admin_name, email, job_title: 'Administration' });
-    if (ins.error) {
-      await admin.auth.admin.deleteUser(created.data.user.id);
-      await admin.from('companies').delete().eq('id', co.id);
-      return fail(ins.error.message);
-    }
-    await log(co.id, `Firma ${name} mit Admin ${admin_name} angelegt`);
+    if (ins.error) return rollback(ins.error.message, created.data.user.id);
+    const detail = mods.length === catalog.length ? 'alle Module' : `${mods.length} von ${catalog.length} Modulen · freigeschaltet: ${mods.map((m) => m.label).join(', ')}`;
+    const audit = await log(co.id, `Firma ${name} mit Admin ${admin_name} angelegt · ${detail}`);
+    if (audit.error) return rollback('Die Modulwahl konnte nicht protokolliert werden.', created.data.user.id);
     return json({ id: co.id });
   }
 

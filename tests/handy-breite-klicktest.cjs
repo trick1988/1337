@@ -12,7 +12,7 @@ const MODULES = ['einsatzplanung', 'monitoring', 'kunden', 'zeiterfassung', 'per
 const PAGES = {
   'Firmen-Admin': ['/', '/verwaltung', '/einstellungen', ...MODULES.map((m) => '/m/' + m)],
   Techniker: ['/', ...MODULES.map((m) => '/m/' + m)],
-  Superadmin: ['/superadmin', '/superadmin/benutzer', '/superadmin/protokoll']
+  Superadmin: ['/superadmin', '/superadmin/pakete', '/superadmin/benutzer', '/superadmin/protokoll']
 };
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
