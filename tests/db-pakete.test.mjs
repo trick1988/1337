@@ -68,14 +68,15 @@ const excluded = {
   'Schädlingsbekämpfung': ['maschinen'],
   'Facility Management': ['biozid', 'anfragen'],
   'Transport & Logistik': ['biozid', 'monitoring', 'maschinen', 'vertraege'],
-  'Handwerk': ['biozid', 'monitoring'],
+  'Handwerksbetriebe': ['biozid', 'monitoring'],
+  'Sicherheitsdienst': ['maschinen', 'biozid'],
 };
 const presets = await list(owner);
 assert.deepEqual(presets.map(p => p.name), Object.keys(excluded));
 for (const p of presets) assert.deepEqual([...p.modules].sort(), all.filter(k => !excluded[p.name].includes(k)));
 assert.deepEqual(await current(company), initial);
 assert.deepEqual(await current(other), []);
-console.log('ok  Vier Vorlagen in der richtigen Reihenfolge, bestehende Firmen unverändert');
+console.log('ok  Fünf Vorlagen in der richtigen Reihenfolge, bestehende Firmen unverändert');
 
 const [custom] = await save(owner, '  Werkstatt  ', expected);
 assert.equal(custom.name, 'Werkstatt');
@@ -136,7 +137,7 @@ await assert.rejects(apply(owner, expected, true), /Paket nicht gefunden/);
 await as(owner, "update module_packages set name='Umbenannt' where id=$1", [presets[0].id]);
 await as(owner, 'delete from module_packages where id=$1', [presets[1].id]);
 const edited = await list(owner);
-assert.equal(edited.length, 3);
+assert.equal(edited.length, 4);
 assert.equal(edited[0].name, 'Umbenannt');
 await db.exec(migration);
 assert.deepEqual(await list(owner), edited);

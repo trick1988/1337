@@ -413,6 +413,10 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 .card > .pkg-picker { margin: 10px 0 16px; }
 .pkg-picker button { display: flex; align-items: center; gap: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--ground); padding: 10px 12px; text-align: left; font-size: 14px; line-height: 1.35; }
 .pkg-picker b { display: block; }
+.pkg-grid .pkg-compose, .pkg-picker .pkg-compose { display: flex; align-items: center; gap: 10px; border: 1px dashed #83a8e8; border-radius: 10px; background: var(--sky); color: var(--blue-d); font-weight: 600; }
+.pkg-grid .pkg-compose { flex-direction: column; justify-content: center; min-height: 144px; padding: 18px; border-radius: var(--r-l); }
+.pkg-grid .pkg-compose:hover { background: var(--sky-2); border-color: var(--blue); }
+.pkg-grid .pkg-compose .ic { border-radius: 50%; background: var(--white); box-sizing: content-box; padding: 10px; }
 .pkg-picker button:hover, .pkg-picker button[aria-pressed=true] { background: var(--sky); border-color: var(--blue); color: var(--blue-d); }
 .pkg-picker button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--blue); }
 @media (max-width: 900px) {

@@ -112,7 +112,7 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
       }}>
         <div className="row2">
           <div className="fl"><label htmlFor="c-n">Firmenname *</label><input id="c-n" required value={f.name} onChange={set('name')} /></div>
-          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>{[...INDUSTRIES, 'Sicherheit', 'Gemeindeverwaltung', 'Werkhof', 'Hauswartung', 'Reinigung', 'Gartenbau', 'Andere'].map((b) => <option key={b}>{b}</option>)}</select></div>
+          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>{[...INDUSTRIES, 'Gemeindeverwaltung', 'Werkhof', 'Hauswartung', 'Reinigung', 'Gartenbau', 'Andere'].map((b) => <option key={b}>{b}</option>)}</select></div>
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="c-a">Adresse</label><input id="c-a" value={f.address} onChange={set('address')} placeholder="Strasse Nr., PLZ Ort" /></div>

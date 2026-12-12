@@ -303,11 +303,14 @@ export function demoBackend(): Backend {
       if (all.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) fail('Ein Paket mit diesem Namen gibt es bereits.');
       const modules = ALL.filter((k) => input.modules.includes(k));
       if (!modules.length || modules.length !== input.modules.length) fail('Ungültige Modulauswahl.');
+      const saved = { id: id ?? 'pkg-' + ++db.seq, name, modules };
       if (id) {
-        const pkg = all.find((p) => p.id === id) ?? fail('Paket nicht gefunden.');
-        Object.assign(pkg, { name, modules });
-      } else all.push({ id: 'pkg-' + ++db.seq, name, modules });
+        const index = all.findIndex((p) => p.id === id);
+        if (index < 0) fail('Paket nicht gefunden.');
+        all[index] = saved;
+      } else all.push(saved);
       await done();
+      return { ...saved, modules: [...saved.modules] };
     },
     async deleteModulePackage(id) {
       db.packages = packages().filter((p) => p.id !== id);

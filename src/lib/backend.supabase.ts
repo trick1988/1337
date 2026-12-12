@@ -187,7 +187,7 @@ export function supabaseBackend(url: string, key: string): Backend {
     async saveModulePackage(input, id) {
       const row = { name: input.name.trim(), modules: input.modules };
       const table = sb.from('module_packages');
-      check(await (id ? table.update(row).eq('id', id) : table.insert(row)).select('id').single());
+      return check(await (id ? table.update(row).eq('id', id) : table.insert(row)).select('id,name,modules').single()) as ModulePackage;
     },
     async deleteModulePackage(id) {
       check(await sb.from('module_packages').delete().eq('id', id).select('id').single());

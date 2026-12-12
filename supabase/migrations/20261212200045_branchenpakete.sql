@@ -38,12 +38,13 @@ begin
 
   insert into public.module_packages (name, modules, created_at)
   select p.name, array(select k from unnest(v_keys) k where k <> all(p.omit)),
-         now() - (4 - p.pos) * interval '1 millisecond'
+         now() - (5 - p.pos) * interval '1 millisecond'
   from (values
     (1, 'Schädlingsbekämpfung', array['maschinen']),
     (2, 'Facility Management', array['biozid','anfragen']),
     (3, 'Transport & Logistik', array['biozid','monitoring','maschinen','vertraege']),
-    (4, 'Handwerk', array['biozid','monitoring'])
+    (4, 'Handwerksbetriebe', array['biozid','monitoring']),
+    (5, 'Sicherheitsdienst', array['maschinen','biozid'])
   ) p(pos, name, omit);
 end $$;
 

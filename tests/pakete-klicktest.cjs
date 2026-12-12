@@ -41,11 +41,22 @@ async function test(browser) {
   await p.getByRole('link', { name: 'Pakete', exact: true }).click();
   await p.setViewportSize(desktop);
   const card = (name) => p.getByRole('article').filter({ has: p.getByRole('heading', { name, exact: true }) });
-  for (const name of ['Schädlingsbekämpfung', 'Facility Management', 'Transport & Logistik', 'Handwerk']) await card(name).waitFor();
+  const industries = ['Schädlingsbekämpfung', 'Facility Management', 'Transport & Logistik', 'Handwerksbetriebe', 'Sicherheitsdienst'];
+  const compose = 'Paket modular zusammensetzen';
+  await card('Sicherheitsdienst').waitFor();
+  assert.deepEqual(await p.locator('.pkg-grid h2, .pkg-grid .pkg-compose').allTextContents(), [...industries, compose]);
   const packageUrl = p.url();
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'pakete-desktop.png'), fullPage: true });
   await mobile('pakete');
-  await button('Neues Paket').click();
+  await nav('Übersicht');
+  await button('Unternehmen').click();
+  const firstPicker = dialog('Neues Unternehmen').getByRole('group', { name: 'Branchenpakete' });
+  await button(compose, firstPicker).waitFor();
+  assert.deepEqual(await firstPicker.getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') || e.innerText)), [...industries, compose]);
+  if (process.env.SHOTS) await firstPicker.screenshot({ path: path.join(process.env.SHOTS, 'auswahl.png') });
+  await closeWith(dialog('Neues Unternehmen'), 'Abbrechen');
+  await nav('Pakete');
+  await button(compose).click();
   const create = dialog('Neues Paket');
   await create.getByLabel(/Paketname/).fill('Schädlingsbekämpfung Basis');
   for (const m of ['Kunden', 'Biozid-Nachweis', 'Einsatzplanung', 'Monitoringpläne & Karten', 'Serviceverträge', 'Zeiterfassung']) {
@@ -67,7 +78,7 @@ async function test(browser) {
   await closeWith(edit, 'Speichern');
   await p.reload();
   await custom.waitFor();
-  console.log('ok  Vier Branchen und eigenes Paket nach Neuladen');
+  console.log('ok  Fünf Branchen und eigenes Paket nach Neuladen');
 
   // Vorlage kopieren, eine Auswahl tauschen und nur die Kopie umbenennen.
   const originals = (await db()).packages;
@@ -102,6 +113,31 @@ async function test(browser) {
   await nav('Übersicht');
   await button('Unternehmen').click();
   const form = dialog('Neues Unternehmen');
+  await button('Sicherheitsdienst', form).click();
+  assert.equal(await form.locator('#c-b').inputValue(), 'Sicherheitsdienst');
+  const modules = form.getByRole('group', { name: 'Module auswählen' });
+  assert.equal(await modules.getByRole('checkbox', { checked: true }).count(), 14);
+  assert.equal(await check(form, 'Maschinenverwaltung').isChecked(), false);
+  assert.equal(await check(form, 'Biozid-Nachweis').isChecked(), false);
+  await button('Handwerksbetriebe', form).click();
+  assert.equal(await form.locator('#c-b').inputValue(), 'Handwerksbetriebe');
+  assert.equal(await check(form, 'Maschinenverwaltung').isChecked(), true);
+  const initialCompanies = (await db()).companies;
+  await form.locator('#c-n').fill('Noch nicht angelegt');
+  await form.locator('#c-an').fill('Test');
+  await form.locator('#c-ae').fill('test-neu@example.org');
+  await button(compose, form).click();
+  await create.waitFor();
+  assert.equal(await create.getByRole('checkbox', { checked: true }).count(), 0);
+  await create.getByLabel(/Paketname/).fill('Werkstatt');
+  await check(create, 'Maschinenverwaltung').check();
+  await closeWith(create, 'Speichern');
+  await button('Werkstatt', form).waitFor();
+  assert.equal(await button('Werkstatt', form).getAttribute('aria-pressed'), 'true');
+  assert.equal(await modules.getByRole('checkbox', { checked: true }).count(), 1);
+  assert.equal(await form.locator('#c-n').inputValue(), 'Noch nicht angelegt');
+  assert.deepEqual((await db()).companies, initialCompanies);
+  console.log('ok  Sechs Optionen und freie Paketwahl ohne vorzeitige Firmenanlage');
   await button('Transport & Logistik', form).click();
   assert.equal(await form.locator('#c-b').inputValue(), 'Transport & Logistik');
   assert.equal(await check(form, 'Fahrzeugverwaltung').isChecked(), true);
@@ -120,6 +156,12 @@ async function test(browser) {
   assert.equal(before.branch, 'Schädlingsbekämpfung');
   assert.ok(!before.modules.includes('kunden') && before.modules.includes('biozid'));
   await p.getByRole('row', { name: /Pakettest AG/ }).getByRole('link', { name: 'Einsehen' }).click();
+  await button(compose).click();
+  await create.getByLabel(/Paketname/).fill('Nur Fahrzeuge');
+  await check(create, 'Fahrzeugverwaltung').check();
+  await closeWith(create, 'Speichern');
+  await closeWith(dialog('Paket anwenden'), 'Abbrechen');
+  assert.deepEqual(await company(name), before);
   await button('Als Paket speichern').click();
   await create.waitFor();
   assert.equal(await create.getByRole('checkbox', { checked: true }).count(), before.modules.length);

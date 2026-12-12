@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AppShell } from '../../components/AppShell';
 import { Icon, PATHS } from '../../components/Icon';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { MODULES, moduleByKey } from '../../lib/modules';
-import { sameModules } from '../../lib/packages';
+import { INDUSTRIES, sameModules } from '../../lib/packages';
 import type { Company, ModuleKey, ModulePackage } from '../../lib/types';
 
 function usePackages() {
@@ -21,10 +22,11 @@ function usePackages() {
 const count = (n: number) => n === 1 ? '1 Modul' : n + ' Module';
 const labels = (keys: ModuleKey[]) => keys.map((k) => moduleByKey(k)?.label ?? k).join(', ');
 const icons = new Map([
-  ['Schädlingsbekämpfung', 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5'],
+  ['Schädlingsbekämpfung', 'M9 6a3 3 0 0 1 6 0M5 4l3 3m11-3-3 3M3 12h4m10 0h4M4 20l4-4m12 4-4-4M7 8h10v7a5 5 0 0 1-10 0zM12 8v12'],
+  ['Sicherheitsdienst', 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5'],
   ['Facility Management', PATHS.building],
   ['Transport & Logistik', 'M2 6h12v11H7M3 17H2V6M14 9h4l4 5v3h-2M14 17h2M7 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0'],
-  ['Handwerk', 'M14 4a6 6 0 0 0-3 7L3 19l2 2 8-8a6 6 0 0 0 7-7l-4 4-3-3 4-4z']
+  ['Handwerksbetriebe', 'M14 4a6 6 0 0 0-3 7L3 19l2 2 8-8a6 6 0 0 0 7-7l-4 4-3-3 4-4z']
 ]);
 
 export function ModuleChecks({ value, onChange, query = '' }: {
@@ -46,6 +48,19 @@ export function ModuleChecks({ value, onChange, query = '' }: {
 }
 
 type PackageDraft = { pkg?: ModulePackage; initialModules?: ModuleKey[]; source?: string };
+
+// Die freie Zusammenstellung bleibt direkt nach den Branchen erreichbar.
+function packageChoices(list: ModulePackage[]) {
+  return [...list.filter((p) => INDUSTRIES.includes(p.name)), null, ...list.filter((p) => !INDUSTRIES.includes(p.name))];
+}
+
+function ComposeButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return (
+    <button className="pkg-compose" type="button" onClick={onClick} disabled={disabled}>
+      <Icon name="plus" size={22} />Paket modular zusammensetzen
+    </button>
+  );
+}
 
 export default function Packages() {
   const { list, err, load } = usePackages();
@@ -70,9 +85,10 @@ export default function Packages() {
       <p className="muted">Mit «Neues Paket» stellen Sie Module frei zusammen. «Als Vorlage nutzen» erstellt eine Kopie unter einem neuen Namen. Unter «Bearbeiten» ändern Sie den Namen oder die Module des Originals.</p>
       <ErrorBox msg={err} />
       {!err && !list && <Spinner />}
-      {list?.length === 0 && <div className="empty">Erstellen Sie Ihr erstes Paket mit «Neues Paket».</div>}
       <div className="pkg-grid">
-        {list?.map((pkg) => (
+        {list && packageChoices(list).map((pkg) => !pkg ? (
+          <ComposeButton key="compose" onClick={() => setEditing({})} />
+        ) : (
           <article className="card pkg-card" key={pkg.id}>
             <header>
               <span className="pkg-icon"><Icon d={icons.get(pkg.name) ?? PATHS.package} size={24} /></span>
@@ -104,7 +120,7 @@ export default function Packages() {
 }
 
 function PackageEditor({ pkg, initialModules, source, onClose, onSaved }: PackageDraft & {
-  onClose: () => void; onSaved: () => void;
+  onClose: () => void; onSaved: (saved: ModulePackage) => void;
 }) {
   const [name, setName] = useState(pkg?.name ?? '');
   const [mods, setMods] = useState<ModuleKey[]>(pkg?.modules ?? initialModules ?? []);
@@ -120,11 +136,13 @@ function PackageEditor({ pkg, initialModules, source, onClose, onSaved }: Packag
     </>}>
       <form id="pkg-edit" className="form" onSubmit={async (e) => {
         e.preventDefault();
+        // Beim Anlegen innerhalb des Firmendialogs nur das Paket speichern.
+        e.stopPropagation();
         setBusy(true); setErr(null);
         try {
           const modules = MODULES.map((m) => m.key).filter((key) => mods.includes(key));
-          await backend.saveModulePackage({ name: name.trim(), modules }, pkg?.id);
-          toast('Paket gespeichert.'); onSaved();
+          const saved = await backend.saveModulePackage({ name: name.trim(), modules }, pkg?.id);
+          toast('Paket gespeichert.'); onSaved(saved);
         } catch (x) { setErr((x as Error).message); }
         finally { setBusy(false); }
       }}>
@@ -155,30 +173,36 @@ export function PackagePicker({ onPick, selected, disabled, current }: {
   onPick: (pkg: ModulePackage) => void; selected?: string; disabled?: boolean; current?: ModuleKey[];
 }) {
   const { list, err, load } = usePackages();
-  const [saveSelection, setSaveSelection] = useState(false);
+  const [editor, setEditor] = useState<'compose' | 'selection' | null>(null);
   if (err) return <ErrorBox msg={'Pakete konnten nicht geladen werden. ' + err} />;
   if (!list) return <Spinner label="Pakete werden geladen …" />;
   return (
     <>
-      {!list.length ? <p className="small muted">Unter «Pakete» können Sie Vorlagen erstellen.</p> : (
-        <div className="pkg-picker" role="group" aria-label="Branchenpakete">
-          {list.map((pkg) => (
-            <button type="button" key={pkg.id} disabled={disabled} aria-label={pkg.name}
-              aria-pressed={selected === undefined ? undefined : selected === pkg.id} onClick={() => onPick(pkg)}>
-              <Icon d={icons.get(pkg.name) ?? PATHS.package} />
-              <span><b>{pkg.name}</b><span className="small muted">{count(pkg.modules.length)}
-                {current && sameModules(current, pkg.modules) && ' · Entspricht der Auswahl'}
-              </span></span>
-            </button>
-          ))}
-        </div>
+      <div className="pkg-picker" role="group" aria-label="Branchenpakete">
+        {packageChoices(list).map((pkg) => !pkg ? (
+          <ComposeButton key="compose" disabled={disabled} onClick={() => setEditor('compose')} />
+        ) : (
+          <button type="button" key={pkg.id} disabled={disabled} aria-label={pkg.name}
+            aria-pressed={selected === undefined ? undefined : selected === pkg.id} onClick={() => onPick(pkg)}>
+            <Icon d={icons.get(pkg.name) ?? PATHS.package} />
+            <span><b>{pkg.name}</b><span className="small muted">{count(pkg.modules.length)}
+              {current && sameModules(current, pkg.modules) && ' · Entspricht der Auswahl'}
+            </span></span>
+          </button>
+        ))}
+      </div>
+      {current && <button type="button" className="btn sm pkg-save" disabled={disabled || !current.length}
+        onClick={() => setEditor('selection')}><Icon name="package" size={16} />Als Paket speichern</button>}
+      {editor && createPortal(
+        <PackageEditor initialModules={editor === 'selection' ? current : undefined}
+          source={editor === 'selection' ? 'den freigeschalteten Firmenmodulen' : undefined}
+          onClose={() => setEditor(null)} onSaved={(saved) => {
+            setEditor(null);
+            void load();
+            if (editor === 'compose') onPick(saved);
+          }} />,
+        document.body
       )}
-      {current && <>
-        <button type="button" className="btn sm pkg-save" disabled={disabled || !current.length}
-          onClick={() => setSaveSelection(true)}><Icon name="package" size={16} />Als Paket speichern</button>
-        {saveSelection && <PackageEditor initialModules={current} source="den freigeschalteten Firmenmodulen"
-          onClose={() => setSaveSelection(false)} onSaved={() => { setSaveSelection(false); void load(); }} />}
-      </>}
     </>
   );
 }

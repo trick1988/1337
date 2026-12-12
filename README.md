@@ -48,18 +48,19 @@ Ein früher Klick-Prototyp liegt in `referenz/klick-prototyp-v0/`.
 
 ## Branchenpakete für den Superadmin
 
-Unter **Pakete → Neues Paket** einen Namen eingeben, mindestens ein Modul auswählen und speichern. Auf dem Handy führt der Knopf **Pakete** in der Übersicht zur Verwaltung. Die vier ersten Vorlagen sind Vorschläge und lassen sich wie eigene Pakete bearbeiten oder löschen.
+Unter **Pakete → Neues Paket** einen Namen eingeben, mindestens ein Modul auswählen und speichern. Auf dem Handy führt der Knopf **Pakete** in der Übersicht zur Verwaltung. Die fünf ersten Vorlagen sind Vorschläge und lassen sich wie eigene Pakete bearbeiten oder löschen.
 
 | Vorlage | Module | Aus dem aktuellen Katalog ausgenommen |
 |---|---:|---|
 | Schädlingsbekämpfung | 15 | Maschinenverwaltung |
 | Facility Management | 14 | Biozid-Nachweis, Anfragen |
 | Transport & Logistik | 12 | Biozid-Nachweis, Monitoringpläne & Karten, Maschinenverwaltung, Serviceverträge |
-| Handwerk | 14 | Biozid-Nachweis, Monitoringpläne & Karten |
+| Handwerksbetriebe | 14 | Biozid-Nachweis, Monitoringpläne & Karten |
+| Sicherheitsdienst | 14 | Biozid-Nachweis, Maschinenverwaltung |
 
-- **Eigene Pakete** – «Neues Paket» startet ohne Vorauswahl. Die Modulsuche filtert nur die Anzeige und erhält bereits gesetzte Häkchen. Über «Bearbeiten» lassen sich Pakete umbenennen und anpassen.
+- **Eigene Pakete** – «Paket modular zusammensetzen» öffnet direkt in der Paketverwaltung oder bei einer Firma ein neues Paket ohne Vorauswahl. Beim Anlegen einer Firma wird das gespeicherte Paket ins Formular übernommen. Bei einer bestehenden Firma öffnet sich zuerst die Vorschau. Die Modulsuche filtert nur die Anzeige und erhält bereits gesetzte Häkchen. Über «Bearbeiten» lassen sich Pakete umbenennen und anpassen.
 - **Kopie anlegen** – «Als Vorlage nutzen» übernimmt die Module eines Pakets, «Als Paket speichern» die Freischaltungen einer bestehenden Firma. Module nach Wunsch ändern, neuen Namen vergeben und speichern. Das Original und die Firma bleiben unverändert.
-- **Neue Firma** – Unter «Unternehmen» ein Paket anklicken. Die Modulauswahl lässt sich vor dem Anlegen anpassen. Bei den vier vorgegebenen Paketnamen setzt die App auch die Branche.
+- **Neue Firma** – Unter «Unternehmen» ein Paket anklicken. Die Modulauswahl lässt sich vor dem Anlegen anpassen. Bei den fünf vorgegebenen Paketnamen setzt die App auch die Branche.
 - **Bestehende Firma** – Unter «Einsehen» bei «Module & Funktionen» ein Paket auswählen, die Vorschau prüfen und «Paket anwenden» drücken. Standardmässig kommen nur fehlende Module dazu. Mit «Weitere Module abschalten» entfällt die angezeigte Zusatzauswahl einschliesslich der dafür vergebenen Mitarbeiterrechte. Die Firmendaten bleiben erhalten.
 - **Spätere Änderungen** – Jede Firma behält ihre eigene Auswahl. Änderungen an der Vorlage wirken erst beim erneuten Anwenden. Lizenzpreis und Anzahl der Lizenzen bleiben unverändert.
 
@@ -67,7 +68,7 @@ Unter **Pakete → Neues Paket** einen Namen eingeben, mindestens ein Modul ausw
 
 1. Nach Migration 0032 die Datei [20261212200045_branchenpakete.sql](supabase/migrations/20261212200045_branchenpakete.sql) im Zielprojekt ausführen. Sie legt die Vorlagen an und ändert keine bestehenden Firmen.
 2. Die Edge Function `trick2-admin` aktualisieren. Die Aktion `create_company_with_modules` bucht bei Einzel- oder Paketwahl die Module vor dem Erstellen des Logins. Mit einer älteren Function scheitert die Anlage mit Auswahl.
-3. Anschliessend die Web-App mit den Einstellungen der Zielumgebung bauen und veröffentlichen. Im Superadmin-Menü die vier Vorlagen prüfen.
+3. Anschliessend die Web-App mit den Einstellungen der Zielumgebung bauen und veröffentlichen. Im Superadmin-Menü die fünf Vorlagen und die freie Zusammenstellung prüfen.
 
 Die lokalen Prüfungen laufen mit `node tests/db-pakete.test.mjs`, `node tests/admin-module.test.mjs` sowie mit Playwright über `npm run build:demo && node tests/pakete-klicktest.cjs`.
 
