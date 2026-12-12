@@ -399,7 +399,16 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 .pkg-card ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
 .pkg-card li { font-size: 13px; color: var(--muted-2); gap: 7px; }
 .pkg-card li .ic, .pkg-picker .ic { color: var(--blue); }
-.pkg-card footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.pkg-card footer { flex-wrap: wrap; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.pkg-card footer .iconbtn { margin-left: auto; }
+.pkg-save { margin-bottom: 14px; }
+#pkg-edit .search input[type=search] { max-width: none; }
+.sheet:has(#pkg-edit) > footer { flex-wrap: wrap; }
+.sheet:has(#pkg-edit) > footer .err { flex-basis: 100%; overflow-wrap: anywhere; }
+#pkg-edit .modlist { gap: 7px; }
+#pkg-edit .modlist label { cursor: pointer; border: 1px solid var(--line); padding: 7px; border-radius: 9px; font-size: 14px; }
+#pkg-edit .modlist label:has(:checked) { background: var(--sky); color: var(--blue-d); border-color: #aac7fa; }
+#pkg-edit .modlist input { flex: none; }
 .pkg-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(222px, 100%), 1fr)); gap: 8px; }
 .card > .pkg-picker { margin: 10px 0 16px; }
 .pkg-picker button { display: flex; align-items: center; gap: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--ground); padding: 10px 12px; text-align: left; font-size: 14px; line-height: 1.35; }

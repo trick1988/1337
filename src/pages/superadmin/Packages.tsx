@@ -27,10 +27,14 @@ const icons = new Map([
   ['Handwerk', 'M14 4a6 6 0 0 0-3 7L3 19l2 2 8-8a6 6 0 0 0 7-7l-4 4-3-3 4-4z']
 ]);
 
-export function ModuleChecks({ value, onChange }: { value: ModuleKey[]; onChange: (keys: ModuleKey[]) => void }) {
+export function ModuleChecks({ value, onChange, query = '' }: {
+  value: ModuleKey[]; onChange: (keys: ModuleKey[]) => void; query?: string;
+}) {
+  const matches = MODULES.filter((m) => m.label.toLowerCase().includes(query.trim().toLowerCase()));
+  if (!matches.length) return <p className="muted small" role="status">Kein passendes Modul gefunden.</p>;
   return (
     <div className="modlist" role="group" aria-label="Module auswählen">
-      {MODULES.map((m) => (
+      {matches.map((m) => (
         <label key={m.key} className="row">
           <input type="checkbox" checked={value.includes(m.key)}
             onChange={(e) => onChange(e.target.checked ? [...value, m.key] : value.filter((k) => k !== m.key))} />
@@ -41,9 +45,11 @@ export function ModuleChecks({ value, onChange }: { value: ModuleKey[]; onChange
   );
 }
 
+type PackageDraft = { pkg?: ModulePackage; initialModules?: ModuleKey[]; source?: string };
+
 export default function Packages() {
   const { list, err, load } = usePackages();
-  const [editing, setEditing] = useState<ModulePackage | 'new' | null>(null);
+  const [editing, setEditing] = useState<PackageDraft | null>(null);
   const [remove, setRemove] = useState<ModulePackage | null>(null);
   const [busy, setBusy] = useState(false);
   async function deletePackage(pkg: ModulePackage) {
@@ -59,9 +65,9 @@ export default function Packages() {
 
   return (
     <AppShell title="Pakete" back="/superadmin" actions={
-      <button className="btn pri" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Neues Paket</button>
+      <button className="btn pri" onClick={() => setEditing({})}><Icon name="plus" size={18} />Neues Paket</button>
     }>
-      <p className="muted">Wählen Sie ein Paket beim Anlegen einer Firma oder unter «Einsehen». Änderungen an Vorlagen wirken sich erst aus, wenn Sie das Paket erneut anwenden.</p>
+      <p className="muted">Mit «Neues Paket» stellen Sie Module frei zusammen. «Als Vorlage nutzen» erstellt eine Kopie unter einem neuen Namen. Unter «Bearbeiten» ändern Sie den Namen oder die Module des Originals.</p>
       <ErrorBox msg={err} />
       {!err && !list && <Spinner />}
       {list?.length === 0 && <div className="empty">Erstellen Sie Ihr erstes Paket mit «Neues Paket».</div>}
@@ -78,13 +84,14 @@ export default function Packages() {
               ))}
             </ul>
             <footer className="row">
-              <button className="btn sm" onClick={() => setEditing(pkg)}>Bearbeiten</button>
-              <button className="btn sm" onClick={() => setRemove(pkg)}><Icon name="trash" size={15} />Löschen</button>
+              <button className="btn sm" onClick={() => setEditing({ pkg })}>Bearbeiten</button>
+              <button className="btn sm" onClick={() => setEditing({ initialModules: pkg.modules, source: 'Vorlage «' + pkg.name + '»' })}>Als Vorlage nutzen</button>
+              <button className="iconbtn" aria-label="Löschen" title="Paket löschen" onClick={() => setRemove(pkg)}><Icon name="trash" size={18} /></button>
             </footer>
           </article>
         ))}
       </div>
-      {editing && <PackageEditor pkg={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)}
+      {editing && <PackageEditor {...editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); void load(); }} />}
       {remove && <Modal title="Paket löschen?" onClose={() => !busy && setRemove(null)} footer={<>
         <button className="btn" disabled={busy} onClick={() => setRemove(null)}>Abbrechen</button>
@@ -96,14 +103,18 @@ export default function Packages() {
   );
 }
 
-function PackageEditor({ pkg, onClose, onSaved }: { pkg?: ModulePackage; onClose: () => void; onSaved: () => void }) {
+function PackageEditor({ pkg, initialModules, source, onClose, onSaved }: PackageDraft & {
+  onClose: () => void; onSaved: () => void;
+}) {
   const [name, setName] = useState(pkg?.name ?? '');
-  const [mods, setMods] = useState<ModuleKey[]>(pkg?.modules ?? []);
+  const [mods, setMods] = useState<ModuleKey[]>(pkg?.modules ?? initialModules ?? []);
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const all = mods.length === MODULES.length;
   return (
     <Modal title={pkg ? 'Paket bearbeiten' : 'Neues Paket'} wide onClose={() => !busy && onClose()} footer={<>
+      <ErrorBox msg={err} />
       <button className="btn" disabled={busy} onClick={onClose}>Abbrechen</button>
       <button className="btn pri" form="pkg-edit" disabled={busy || !name.trim() || !mods.length}>Speichern</button>
     </>}>
@@ -117,16 +128,23 @@ function PackageEditor({ pkg, onClose, onSaved }: { pkg?: ModulePackage; onClose
         } catch (x) { setErr((x as Error).message); }
         finally { setBusy(false); }
       }}>
+        {source && <p className="note pkg-text small">Auswahl aus {source} übernommen. Sie können die Module für das neue Paket frei ändern.</p>}
         <div className="fl"><label htmlFor="pkg-name">Paketname</label>
           <input id="pkg-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Gebäudereinigung" />
         </div>
         <div className="row">
           <b aria-live="polite">{mods.length} von {MODULES.length} gewählt</b><span className="sp" />
-          <button type="button" className="btn sm" onClick={() => setMods(all ? [] : MODULES.map((m) => m.key))}>{all ? 'Alle abwählen' : 'Alle auswählen'}</button>
+          {query.trim() ? <button type="button" className="btn sm" onClick={() => setQuery('')}>Alle anzeigen</button>
+            : <button type="button" className="btn sm" onClick={() => setMods(all ? [] : MODULES.map((m) => m.key))}>{all ? 'Alle abwählen' : 'Alle auswählen'}</button>}
         </div>
-        <ModuleChecks value={mods} onChange={setMods} />
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input type="search" aria-label="Module suchen" placeholder="Module suchen" value={query}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+            onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <ModuleChecks value={mods} onChange={setMods} query={query} />
         <p className="muted small">Wählen Sie mindestens ein Modul. Firmen behalten ihre bisherigen Freischaltungen und Preise.</p>
-        <ErrorBox msg={err} />
       </form>
     </Modal>
   );
@@ -136,22 +154,32 @@ function PackageEditor({ pkg, onClose, onSaved }: { pkg?: ModulePackage; onClose
 export function PackagePicker({ onPick, selected, disabled, current }: {
   onPick: (pkg: ModulePackage) => void; selected?: string; disabled?: boolean; current?: ModuleKey[];
 }) {
-  const { list, err } = usePackages();
+  const { list, err, load } = usePackages();
+  const [saveSelection, setSaveSelection] = useState(false);
   if (err) return <ErrorBox msg={'Pakete konnten nicht geladen werden. ' + err} />;
   if (!list) return <Spinner label="Pakete werden geladen …" />;
-  if (!list.length) return <p className="small muted">Unter «Pakete» können Sie Vorlagen erstellen.</p>;
   return (
-    <div className="pkg-picker" role="group" aria-label="Branchenpakete">
-      {list.map((pkg) => (
-        <button type="button" key={pkg.id} disabled={disabled} aria-label={pkg.name}
-          aria-pressed={selected === undefined ? undefined : selected === pkg.id} onClick={() => onPick(pkg)}>
-          <Icon d={icons.get(pkg.name) ?? PATHS.package} />
-          <span><b>{pkg.name}</b><span className="small muted">{count(pkg.modules.length)}
-            {current && sameModules(current, pkg.modules) && ' · Entspricht der Auswahl'}
-          </span></span>
-        </button>
-      ))}
-    </div>
+    <>
+      {!list.length ? <p className="small muted">Unter «Pakete» können Sie Vorlagen erstellen.</p> : (
+        <div className="pkg-picker" role="group" aria-label="Branchenpakete">
+          {list.map((pkg) => (
+            <button type="button" key={pkg.id} disabled={disabled} aria-label={pkg.name}
+              aria-pressed={selected === undefined ? undefined : selected === pkg.id} onClick={() => onPick(pkg)}>
+              <Icon d={icons.get(pkg.name) ?? PATHS.package} />
+              <span><b>{pkg.name}</b><span className="small muted">{count(pkg.modules.length)}
+                {current && sameModules(current, pkg.modules) && ' · Entspricht der Auswahl'}
+              </span></span>
+            </button>
+          ))}
+        </div>
+      )}
+      {current && <>
+        <button type="button" className="btn sm pkg-save" disabled={disabled || !current.length}
+          onClick={() => setSaveSelection(true)}><Icon name="package" size={16} />Als Paket speichern</button>
+        {saveSelection && <PackageEditor initialModules={current} source="den freigeschalteten Firmenmodulen"
+          onClose={() => setSaveSelection(false)} onSaved={() => { setSaveSelection(false); void load(); }} />}
+      </>}
+    </>
   );
 }
 

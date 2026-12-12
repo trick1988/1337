@@ -57,6 +57,8 @@ Unter **Pakete → Neues Paket** einen Namen eingeben, mindestens ein Modul ausw
 | Transport & Logistik | 12 | Biozid-Nachweis, Monitoringpläne & Karten, Maschinenverwaltung, Serviceverträge |
 | Handwerk | 14 | Biozid-Nachweis, Monitoringpläne & Karten |
 
+- **Eigene Pakete** – «Neues Paket» startet ohne Vorauswahl. Die Modulsuche filtert nur die Anzeige und erhält bereits gesetzte Häkchen. Über «Bearbeiten» lassen sich Pakete umbenennen und anpassen.
+- **Kopie anlegen** – «Als Vorlage nutzen» übernimmt die Module eines Pakets, «Als Paket speichern» die Freischaltungen einer bestehenden Firma. Module nach Wunsch ändern, neuen Namen vergeben und speichern. Das Original und die Firma bleiben unverändert.
 - **Neue Firma** – Unter «Unternehmen» ein Paket anklicken. Die Modulauswahl lässt sich vor dem Anlegen anpassen. Bei den vier vorgegebenen Paketnamen setzt die App auch die Branche.
 - **Bestehende Firma** – Unter «Einsehen» bei «Module & Funktionen» ein Paket auswählen, die Vorschau prüfen und «Paket anwenden» drücken. Standardmässig kommen nur fehlende Module dazu. Mit «Weitere Module abschalten» entfällt die angezeigte Zusatzauswahl einschliesslich der dafür vergebenen Mitarbeiterrechte. Die Firmendaten bleiben erhalten.
 - **Spätere Änderungen** – Jede Firma behält ihre eigene Auswahl. Änderungen an der Vorlage wirken erst beim erneuten Anwenden. Lizenzpreis und Anzahl der Lizenzen bleiben unverändert.

@@ -47,6 +47,14 @@ async function test(browser) {
   await mobile('pakete');
   await button('Neues Paket').click();
   const create = dialog('Neues Paket');
+  await create.getByLabel(/Paketname/).fill('Schädlingsbekämpfung Basis');
+  for (const m of ['Kunden', 'Biozid-Nachweis', 'Einsatzplanung', 'Monitoringpläne & Karten', 'Serviceverträge', 'Zeiterfassung']) {
+    await check(create, m).check();
+  }
+  if (process.env.SHOTS) await create.screenshot({ path: path.join(process.env.SHOTS, 'neues-paket.png') });
+  await closeWith(create, 'Abbrechen');
+  await button('Neues Paket').click();
+  assert.equal(await create.getByRole('checkbox', { checked: true }).count(), 0);
   await create.getByLabel(/Paketname/).fill('Zeit und Kunden');
   assert.equal(await button('Speichern', create).isDisabled(), true);
   await check(create, 'Zeiterfassung').check();
@@ -60,6 +68,36 @@ async function test(browser) {
   await p.reload();
   await custom.waitFor();
   console.log('ok  Vier Branchen und eigenes Paket nach Neuladen');
+
+  // Vorlage kopieren, eine Auswahl tauschen und nur die Kopie umbenennen.
+  const originals = (await db()).packages;
+  await button('Als Vorlage nutzen', custom).click();
+  assert.equal(await create.getByLabel(/Paketname/).inputValue(), '');
+  assert.equal(await create.getByRole('checkbox', { checked: true }).count(), 2);
+  assert.ok(await check(create, 'Zeiterfassung').isChecked());
+  assert.ok(await check(create, 'Kunden').isChecked());
+  await check(create, 'Kunden').uncheck();
+  const search = create.getByRole('searchbox', { name: 'Module suchen' });
+  await search.fill('spes');
+  assert.equal(await create.getByRole('checkbox').count(), 1);
+  await check(create, 'Spesen').check();
+  await button('Alle anzeigen', create).click();
+  assert.ok(await check(create, 'Zeiterfassung').isChecked());
+  assert.ok(await check(create, 'Spesen').isChecked());
+  await create.getByLabel(/Paketname/).fill('Zeit und Kunden');
+  await button('Speichern', create).click();
+  await create.getByRole('alert').filter({ hasText: 'bereits' }).waitFor();
+  await create.getByLabel(/Paketname/).fill('Kopie');
+  await closeWith(create, 'Speichern');
+  await button('Bearbeiten', card('Kopie')).click();
+  await edit.getByLabel(/Paketname/).fill('Zeit und Spesen');
+  await closeWith(edit, 'Speichern');
+  await card('Zeit und Spesen').waitFor();
+  assert.equal(await card('Kopie').count(), 0);
+  const packages = (await db()).packages;
+  assert.deepEqual(packages.filter((pkg) => pkg.name !== 'Zeit und Spesen'), originals);
+  assert.deepEqual(packages.find((pkg) => pkg.name === 'Zeit und Spesen').modules.sort(), ['spesen', 'zeiterfassung']);
+  console.log('ok  Kopieren und Umbenennen lässt alle bisherigen Pakete unverändert');
 
   await nav('Übersicht');
   await button('Unternehmen').click();
@@ -82,6 +120,16 @@ async function test(browser) {
   assert.equal(before.branch, 'Schädlingsbekämpfung');
   assert.ok(!before.modules.includes('kunden') && before.modules.includes('biozid'));
   await p.getByRole('row', { name: /Pakettest AG/ }).getByRole('link', { name: 'Einsehen' }).click();
+  await button('Als Paket speichern').click();
+  await create.waitFor();
+  assert.equal(await create.getByRole('checkbox', { checked: true }).count(), before.modules.length);
+  assert.equal(await check(create, 'Kunden').isChecked(), false);
+  await create.getByLabel(/Paketname/).fill('Firmenauswahl');
+  await closeWith(create, 'Speichern');
+  await button('Firmenauswahl').waitFor();
+  assert.deepEqual(await company(name), before);
+  console.log('ok  Aktuelle Firmenmodule als eigenes Paket gespeichert');
+
   const apply = dialog('Paket anwenden');
   const replace = apply.getByRole('checkbox', { name: /Weitere Module abschalten/ });
   await p.locator('#d-p').fill('51');
@@ -90,6 +138,7 @@ async function test(browser) {
   await closeWith(apply, 'Paket anwenden');
   const after = await company(name);
   assert.deepEqual(after.modules.sort(), [...before.modules, 'kunden'].sort());
+  assert.deepEqual((await db()).packages.find((pkg) => pkg.name === 'Firmenauswahl').modules.sort(), [...before.modules].sort());
   await p.locator('.modbar').getByText(/15 von 16/).waitFor();
   assert.equal(await p.locator('#d-p').inputValue(), '51');
   assert.equal(after.price_per_license, 29);
