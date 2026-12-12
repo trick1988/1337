@@ -206,7 +206,7 @@ export interface Backend {
   /** Links zum letzten Datenbank-Stand und zu allen gesicherten Dateien (für «Alles herunterladen», steht im Protokoll) */
   backupBundle(): Promise<BackupBundle>;
   listModulePackages(): Promise<ModulePackage[]>;
-  saveModulePackage(input: Omit<ModulePackage, 'id'>, id?: string): Promise<ModulePackage>;
+  saveModulePackage(input: Omit<ModulePackage, 'id'>, previous?: ModulePackage): Promise<ModulePackage>;
   deleteModulePackage(id: string): Promise<void>;
   applyModulePackage(company: Company, pkg: ModulePackage, replace: boolean): Promise<void>;
   listCompanies(): Promise<Company[]>;

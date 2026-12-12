@@ -64,6 +64,18 @@ async function test(browser) {
   }
   if (process.env.SHOTS) await create.screenshot({ path: path.join(process.env.SHOTS, 'neues-paket.png') });
   await closeWith(create, 'Abbrechen');
+  const edit = dialog('Paket bearbeiten');
+  await button('Bearbeiten', card('Schädlingsbekämpfung')).click();
+  assert.ok(await button('Speichern', edit).isDisabled());
+  await check(edit, 'Maschinenverwaltung').check();
+  await check(edit, 'Spesen').uncheck();
+  const diff = await edit.locator('.pkg-summary').innerText();
+  assert.match(diff, /Hinzugefügt · Maschinenverwaltung/);
+  assert.match(diff, /Entfernt · Spesen/);
+  if (process.env.SHOTS) await edit.screenshot({ path: path.join(process.env.SHOTS, 'paket-aendern.png') });
+  await mobile('paket-aendern-mobil');
+  await closeWith(edit, 'Abbrechen');
+
   await button('Neues Paket').click();
   assert.equal(await create.getByRole('checkbox', { checked: true }).count(), 0);
   await create.getByLabel(/Paketname/).fill('Zeit und Kunden');
@@ -72,7 +84,6 @@ async function test(browser) {
   await closeWith(create, 'Speichern');
   const custom = card('Zeit und Kunden');
   await button('Bearbeiten', custom).click();
-  const edit = dialog('Paket bearbeiten');
   await check(edit, 'Kunden').check();
   await mobile('pakete-bearbeiten');
   await closeWith(edit, 'Speichern');
@@ -209,6 +220,43 @@ async function test(browser) {
   assert.deepEqual((await company('Muster Schädlingsbekämpfung AG')).modules.sort(), ['kunden', 'zeiterfassung']);
   assert.deepEqual((await company(name)).modules.sort(), after.modules);
   console.log('ok  Abbrechen, Rechte bei Ersetzen und Löschung ohne Rückwirkung');
+
+  const snapshot = await db();
+  const editSelection = () => button('Bearbeiten', card('Firmenauswahl')).click();
+  const bio = check(edit, 'Biozid-Nachweis'), customers = check(edit, 'Kunden');
+  await editSelection();
+  await bio.uncheck();
+  await customers.check();
+  await button('Zurücksetzen', edit).click();
+  assert.ok(await bio.isChecked() && !await customers.isChecked());
+  await button('Alle auswählen', edit).click();
+  await button('Alle abwählen', edit).click();
+  assert.ok(await button('Speichern', edit).isDisabled());
+  await closeWith(edit, 'Abbrechen');
+  assert.deepEqual((await db()).packages, snapshot.packages);
+  await editSelection();
+  await bio.uncheck();
+  await customers.check();
+  await closeWith(edit, 'Speichern');
+  const undo = button('Rückgängig', card('Firmenauswahl'));
+  await undo.click();
+  await undo.waitFor({ state: 'detached' });
+  assert.deepEqual((await db()).packages, snapshot.packages);
+  await editSelection();
+  assert.ok(await bio.isChecked() && !await customers.isChecked());
+  await bio.uncheck();
+  await customers.check();
+  await closeWith(edit, 'Speichern');
+  await undo.waitFor();
+  await p.reload();
+  await editSelection();
+  assert.equal(await undo.count(), 0);
+  assert.ok(!await bio.isChecked() && await customers.isChecked());
+  await closeWith(edit, 'Abbrechen');
+  const saved = await db();
+  assert.deepEqual(saved.companies, snapshot.companies);
+  assert.deepEqual(saved.users.map((u) => u.perms), snapshot.users.map((u) => u.perms));
+  console.log('ok  Vorlage zurücksetzen, abbrechen und speichern ohne Änderungen an Firmen oder Rechten');
 
   await button('Abmelden').click();
   await p.getByRole('button', { name: /^Firmen-Admin/ }).click();

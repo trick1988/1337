@@ -67,11 +67,26 @@ export default function Packages() {
   const [editing, setEditing] = useState<PackageDraft | null>(null);
   const [remove, setRemove] = useState<ModulePackage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState<{ before: ModulePackage; after: ModulePackage } | null>(null);
+
+  async function undoEdit() {
+    if (!undo || busy) return;
+    setBusy(true);
+    try {
+      await backend.saveModulePackage(undo.before, undo.after);
+      setUndo(null);
+      toast('Vorheriger Paketstand wiederhergestellt.');
+      await load();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setBusy(false); }
+  }
+
   async function deletePackage(pkg: ModulePackage) {
     setBusy(true);
     try {
       await backend.deleteModulePackage(pkg.id);
       setRemove(null);
+      if (undo?.after.id === pkg.id) setUndo(null);
       toast('Paket gelöscht. Firmen behalten ihre Module.');
       await load();
     } catch (e) { toast((e as Error).message, true); }
@@ -82,7 +97,7 @@ export default function Packages() {
     <AppShell title="Pakete" back="/superadmin" actions={
       <button className="btn pri" onClick={() => setEditing({})}><Icon name="plus" size={18} />Neues Paket</button>
     }>
-      <p className="muted">Mit «Neues Paket» stellen Sie Module frei zusammen. «Als Vorlage nutzen» erstellt eine Kopie unter einem neuen Namen. Unter «Bearbeiten» ändern Sie den Namen oder die Module des Originals.</p>
+      <p className="muted">Über «Bearbeiten» können Sie jederzeit Module hinzufügen oder entfernen. Die Freischaltungen bestehender Firmen bleiben unverändert.</p>
       <ErrorBox msg={err} />
       {!err && !list && <Spinner />}
       <div className="pkg-grid">
@@ -99,16 +114,26 @@ export default function Packages() {
                 <li key={m.key}><Icon d={m.icon} size={16} />{m.label}</li>
               ))}
             </ul>
+            {undo?.after.id === pkg.id && (
+              <div className="pkg-undo row" role="status">
+                <span>Änderung gespeichert</span>
+                <button className="btn sm" disabled={busy} onClick={() => void undoEdit()}>Rückgängig</button>
+              </div>
+            )}
             <footer className="row">
-              <button className="btn sm" onClick={() => setEditing({ pkg })}>Bearbeiten</button>
+              <button className="btn sm" disabled={busy} onClick={() => setEditing({ pkg })}>Bearbeiten</button>
               <button className="btn sm" onClick={() => setEditing({ initialModules: pkg.modules, source: 'Vorlage «' + pkg.name + '»' })}>Als Vorlage nutzen</button>
-              <button className="iconbtn" aria-label="Löschen" title="Paket löschen" onClick={() => setRemove(pkg)}><Icon name="trash" size={18} /></button>
+              <button className="iconbtn" aria-label="Löschen" title="Paket löschen" disabled={busy} onClick={() => setRemove(pkg)}><Icon name="trash" size={18} /></button>
             </footer>
           </article>
         ))}
       </div>
       {editing && <PackageEditor {...editing} onClose={() => setEditing(null)}
-        onSaved={() => { setEditing(null); void load(); }} />}
+        onSaved={(saved) => {
+          if (editing.pkg) setUndo({ before: editing.pkg, after: saved });
+          setEditing(null);
+          void load();
+        }} />}
       {remove && <Modal title="Paket löschen?" onClose={() => !busy && setRemove(null)} footer={<>
         <button className="btn" disabled={busy} onClick={() => setRemove(null)}>Abbrechen</button>
         <button className="btn danger" disabled={busy} onClick={() => void deletePackage(remove)}>Paket löschen</button>
@@ -128,21 +153,42 @@ function PackageEditor({ pkg, initialModules, source, onClose, onSaved }: Packag
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const all = mods.length === MODULES.length;
+  const added = pkg ? mods.filter((key) => !pkg.modules.includes(key)) : [];
+  const removed = pkg ? pkg.modules.filter((key) => !mods.includes(key)) : [];
+  const changed = !pkg || name.trim() !== pkg.name || added.length > 0 || removed.length > 0;
+  const canSave = !busy && changed && !!name.trim() && mods.length > 0;
+  function reset(original: ModulePackage) {
+    setName(original.name);
+    setMods(original.modules);
+    setQuery('');
+    setErr(null);
+  }
   return (
     <Modal title={pkg ? 'Paket bearbeiten' : 'Neues Paket'} wide onClose={() => !busy && onClose()} footer={<>
+      {pkg && <div className="pkg-summary small">
+        <div aria-live="polite">
+          {added.length > 0 && <div className="pkg-added"><b>Hinzugefügt</b> · {labels(added)}</div>}
+          {removed.length > 0 && <div className="amber"><b>Entfernt</b> · {labels(removed)}</div>}
+          {!mods.length && <b>Mindestens ein Modul muss ausgewählt sein.</b>}
+          <div>Nur das Paket ändert sich. Firmen und Rechte bleiben unverändert.</div>
+        </div>
+        <button type="button" className="linkbtn" onClick={() => reset(pkg)} disabled={busy || !changed}>Zurücksetzen</button>
+      </div>}
       <ErrorBox msg={err} />
       <button className="btn" disabled={busy} onClick={onClose}>Abbrechen</button>
-      <button className="btn pri" form="pkg-edit" disabled={busy || !name.trim() || !mods.length}>Speichern</button>
+      <button className="btn pri" form="pkg-edit" disabled={!canSave}>Speichern</button>
     </>}>
-      <form id="pkg-edit" className="form" onSubmit={async (e) => {
+      <form id="pkg-edit" inert={busy} className="form" onSubmit={async (e) => {
         e.preventDefault();
         // Beim Anlegen innerhalb des Firmendialogs nur das Paket speichern.
         e.stopPropagation();
+        if (!canSave) return;
         setBusy(true); setErr(null);
         try {
           const modules = MODULES.map((m) => m.key).filter((key) => mods.includes(key));
-          const saved = await backend.saveModulePackage({ name: name.trim(), modules }, pkg?.id);
-          toast('Paket gespeichert.'); onSaved(saved);
+          const saved = await backend.saveModulePackage({ name: name.trim(), modules }, pkg);
+          if (!pkg) toast('Paket gespeichert.');
+          onSaved(saved);
         } catch (x) { setErr((x as Error).message); }
         finally { setBusy(false); }
       }}>
@@ -162,7 +208,7 @@ function PackageEditor({ pkg, initialModules, source, onClose, onSaved }: Packag
             onChange={(e) => setQuery(e.target.value)} />
         </div>
         <ModuleChecks value={mods} onChange={setMods} query={query} />
-        <p className="muted small">Wählen Sie mindestens ein Modul. Firmen behalten ihre bisherigen Freischaltungen und Preise.</p>
+        {!pkg && <p className="muted small">Wählen Sie mindestens ein Modul. Firmen behalten ihre bisherigen Freischaltungen und Preise.</p>}
       </form>
     </Modal>
   );

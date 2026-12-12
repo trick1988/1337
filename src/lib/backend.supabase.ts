@@ -184,10 +184,16 @@ export function supabaseBackend(url: string, key: string): Backend {
     async listModulePackages() {
       return check(await sb.from('module_packages').select('id,name,modules').order('created_at').order('id')) as ModulePackage[];
     },
-    async saveModulePackage(input, id) {
+    async saveModulePackage(input, previous) {
       const row = { name: input.name.trim(), modules: input.modules };
       const table = sb.from('module_packages');
-      return check(await (id ? table.update(row).eq('id', id) : table.insert(row)).select('id,name,modules').single()) as ModulePackage;
+      // Auch beim Rückgängigmachen nur den zuletzt angezeigten Stand überschreiben.
+      const write = previous
+        ? table.update(row).eq('id', previous.id).eq('name', previous.name).eq('modules', '{' + previous.modules.join(',') + '}')
+        : table.insert(row);
+      const saved = check(await write.select('id,name,modules').maybeSingle());
+      if (!saved) throw new Error('Das Paket wurde inzwischen geändert oder gelöscht. Bitte die Seite neu laden.');
+      return saved as ModulePackage;
     },
     async deleteModulePackage(id) {
       check(await sb.from('module_packages').delete().eq('id', id).select('id').single());

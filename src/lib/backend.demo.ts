@@ -297,16 +297,17 @@ export function demoBackend(): Backend {
     async listModulePackages() {
       return packages().map((p) => ({ ...p, modules: [...p.modules] }));
     },
-    async saveModulePackage(input, id) {
+    async saveModulePackage(input, previous) {
+      const id = previous?.id;
       const all = packages(), name = input.name.trim();
       if (!name || name.length > 80) fail('Bitte einen Paketnamen mit bis zu 80 Zeichen eingeben.');
       if (all.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) fail('Ein Paket mit diesem Namen gibt es bereits.');
       const modules = ALL.filter((k) => input.modules.includes(k));
       if (!modules.length || modules.length !== input.modules.length) fail('Ungültige Modulauswahl.');
       const saved = { id: id ?? 'pkg-' + ++db.seq, name, modules };
-      if (id) {
-        const index = all.findIndex((p) => p.id === id);
-        if (index < 0) fail('Paket nicht gefunden.');
+      if (previous) {
+        const index = all.findIndex((p) => p.id === id && p.name === previous.name && sameModules(p.modules, previous.modules));
+        if (index < 0) fail('Das Paket wurde inzwischen geändert oder gelöscht. Bitte die Seite neu laden.');
         all[index] = saved;
       } else all.push(saved);
       await done();
