@@ -7,7 +7,8 @@ export type Table =
   | 'plan_articles' | 'plan_item_photos'
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
-  | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox';
+  | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox'
+  | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -292,3 +293,33 @@ export interface Qualification extends Row {
   profile_id: string; kind: QualKind; title: string; number: string | null; issued_on: string | null; valid_until: string | null;
   file_path: string | null; file_name: string | null; note: string | null;
 }
+
+// ---------- Kontrollrundgänge mit QR-Codes (0036_rundgaenge.sql) ----------
+/** Kontrollpunkt: an dieser Stelle hängt ein QR-Code */
+export interface Checkpoint extends Row {
+  customer_id: string | null; name: string; place: string; task: string; active: boolean; created_by: string | null;
+}
+/** Code auf dem Etikett (nur mit «bearbeiten» lesbar) */
+export interface CheckpointCode { checkpoint_id: string; company_id: string; code: string; created_at: string }
+/** Rundgang: Kontrollpunkte in der Reihenfolge des Rundgangs */
+export interface PatrolRoute extends Row {
+  customer_id: string | null; name: string; notes: string; points: string[]; in_order: boolean; minutes: number | null; active: boolean;
+}
+export type RunStatus = 'laeuft' | 'abgeschlossen' | 'abgebrochen';
+export interface PlanPoint { id: string; name: string; place: string; task: string }
+/** Durchführung eines Rundgangs; plan = Kontrollpunkte beim Start */
+export interface PatrolRun extends Row {
+  route_id: string | null; route_name: string; customer_id: string | null; customer_name: string | null; profile_id: string | null; person_name: string;
+  plan: PlanPoint[]; in_order: boolean; minutes: number | null; started_at: string; finished_at: string | null; status: RunStatus; note: string;
+  closed_by: string | null;
+}
+export type ScanMethod = 'qr' | 'code' | 'manuell';
+/** Erfasster Kontrollpunkt; die Zeit setzt die Datenbank */
+export interface PatrolScan extends Row {
+  run_id: string; checkpoint_id: string | null; cp_name: string; cp_place: string; scanned_at: string; method: ScanMethod; reason: string;
+  result: 'ok' | 'mangel'; note: string; photo_path: string | null;
+}
+/** Antwort von patrol_scan */
+export interface ScanReply { scan: string; again: boolean; name: string; place: string; task: string; at: string; done: number; total: number }
+/** Antwort von patrol_lookup */
+export interface CodeLookup { id: string; name: string; place: string; task: string; active: boolean; routes: { id: string; name: string }[] }

@@ -741,10 +741,57 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     qual('e1', 'ausweis', 'Staplerausweis', 'ST-55871', '2023-04-20', plusDaysISO(400))
   ];
 
+
+  // Kontrollrundgänge (0036_rundgaenge.sql): Kontrollpunkte mit Code, zwei Rundgänge und Protokolle (Beispiele, frei erfunden)
+  const cp = (customer_id: string, name: string, place: string, task: string, code: string) => ({ row: r({ customer_id, name, place, task, active: true, created_by: 'a1' }, ts(day(-40))), code });
+  const cpL = [
+    cp(cL, 'Tor 1 Einfahrt', 'Pförtnerhaus, Aussenseite', 'Tor geschlossen, Schranke unten', 'LZNTRA2345'),
+    cp(cL, 'Laderampe 3', 'Rampe Ost, Pfeiler rechts', 'Rolltor zu, keine Ware draussen', 'LZNRMP3456'),
+    cp(cL, 'Halle B', 'Rolltor innen, links', 'Rolltor verriegelt, Licht aus', 'LZNHBL4567'),
+    cp(cL, 'Technikraum', 'Untergeschoss, Türe links', 'Türe verschlossen, keine Störungsmeldung', 'LZNTEC5678'),
+    cp(cL, 'Notausgang West', 'Fluchttüre Halle A', 'Fluchtweg frei, Türe zu', 'LZNWST6789'),
+    cp(cL, 'Abfallplatz Nord', 'Container, Zaun innen', 'Container zu, keine Fremdablagerung', 'LZNCNT7892')
+  ];
+  const cpH = [
+    cp(cH, 'Küche Kühlraum', 'Hauptgebäude, UG', 'Türe zu, Temperaturanzeige unter 5 Grad', 'HTLKCH2345'),
+    cp(cH, 'Lager Keller', 'Hauptgebäude, UG, Gang hinten', 'Türe verschlossen, Fallen kontrollieren', 'HTLKLR3456'),
+    cp(cH, 'Dachterrasse', 'Hauptgebäude, 6. OG', 'Türe zu, Sonnenschirme eingezogen', 'HTLDCH4567')
+  ];
+  const checkpoints = [...cpL, ...cpH].map((x) => x.row);
+  const checkpoint_codes = [...cpL, ...cpH].map((x) => ({ id: x.row.id, checkpoint_id: x.row.id, company_id: C, code: x.code, created_at: x.row.created_at }));
+  const routeL = r({ customer_id: cL, name: 'Nachtrunde Logistikzentrum', notes: 'Schlüssel im Schlüsseltresor beim Pförtner, Code bei der Disposition.', points: cpL.map((x) => x.row.id), in_order: true, minutes: 30, active: true, created_by: 'a1' }, ts(day(-40)));
+  const routeH = r({ customer_id: cH, name: 'Kontrollgang Hotel Seeblick', notes: '', points: cpH.map((x) => x.row.id), in_order: false, minutes: 20, active: true, created_by: 'a1' }, ts(day(-40)));
+  const patrol_routes = [routeL, routeH];
+  const dAgo = (k: number) => { const d = new Date(now); d.setDate(d.getDate() - k); return localISO(d); };
+  const addMin = (iso: string, min: number) => new Date(Date.parse(iso) + min * 60000).toISOString();
+  const planOf = (l: typeof cpL) => l.map((x) => ({ id: x.row.id, name: x.row.name, place: x.row.place, task: x.row.task }));
+  const patrol_runs: Row[] = [], patrol_scans: Row[] = [];
+  /** Rundgang mit Scans: [Minuten nach Start, Punkt, Art, Ergebnis, Bemerkung, Grund, Foto] */
+  const run = (route: Row, l: typeof cpL, who: string, start: string, end: number | null, status: string, note: string,
+    scans: [number, number, string, ('ok' | 'mangel')?, string?, string?, string?][]) => {
+    const x = r({ route_id: route.id, route_name: route.name, customer_id: route.customer_id, customer_name: customers.find((c) => c.id === route.customer_id)!.name,
+      profile_id: who, person_name: who === 'a1' ? 'Reto Meier' : PEOPLE[who], plan: planOf(l), in_order: route.in_order, minutes: route.minutes,
+      started_at: start, finished_at: end === null ? null : addMin(start, end), status, note, closed_by: end === null ? null : who }, start);
+    patrol_runs.push(x);
+    for (const [m, i, method, result = 'ok', n = '', reason = '', photo] of scans) {
+      patrol_scans.push(r({ run_id: x.id, checkpoint_id: l[i].row.id, cp_name: l[i].row.name, cp_place: l[i].row.place, scanned_at: addMin(start, m), method, reason,
+        result, note: n, photo_path: photo ?? null }, addMin(start, m)));
+    }
+  };
+  const rolltor = `${C}/shared/demo-rundgang-rolltor.svg`;
+  run(routeL, cpL, 'e2', ts(dAgo(1), '22:05'), 34, 'abgeschlossen', '', [[0, 0, 'qr'], [6, 1, 'qr'], [11, 2, 'qr', 'mangel', 'Rolltor Halle B war nicht verriegelt. Verriegelt und Disposition informiert.', '', rolltor],
+    [18, 3, 'manuell', 'ok', '', 'Etikett beschädigt, Türe von Hand geprüft'], [25, 4, 'qr'], [33, 5, 'qr']]);
+  run(routeL, cpL, 'e2', ts(dAgo(2), '22:10'), 27, 'abgeschlossen', '', [[0, 0, 'qr'], [5, 1, 'qr'], [10, 2, 'qr'], [15, 3, 'qr'], [21, 4, 'code'], [26, 5, 'qr']]);
+  run(routeH, cpH, 'e1', ts(dAgo(4), '06:40'), 16, 'abgeschlossen', 'Alles in Ordnung.', [[0, 1, 'qr'], [7, 0, 'qr'], [15, 2, 'qr', 'ok', 'Ein Sonnenschirm war offen, eingezogen.']]);
+  run(routeL, cpL, 'a1', ts(dAgo(6), '23:00'), 9, 'abgebrochen', 'Alarm bei einem anderen Kunden, Rundgang abgebrochen.', [[0, 0, 'qr'], [8, 1, 'qr']]);
+  run(routeL, cpL, 'e2', ts(dAgo(9), '22:00'), 29, 'abgeschlossen', '', [[0, 0, 'qr'], [5, 1, 'qr'], [11, 2, 'qr'], [16, 3, 'qr'], [22, 4, 'qr'], [28, 5, 'qr']]);
+  // läuft gerade (Sandra Meier, seit 12 Minuten, 2 von 3 Punkten)
+  run(routeH, cpH, 'e1', new Date(now.getTime() - 12 * 60000).toISOString(), null, 'laeuft', '', [[1, 0, 'qr'], [8, 1, 'qr']]);
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans },
     files: {
-      ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles,
+      ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [`${C}/shared/demo-vorlage-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-vorlage-storen.svg`]: offerSvg('storen'),

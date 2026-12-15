@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { LogoMark } from './components/Logo';
 import { Spinner } from './components/ui';
@@ -68,9 +68,17 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/m/:key/*" element={<ModulePage />} />
+      {/* QR-Code eines Kontrollpunkts (auch mit der normalen Handykamera gescannt) */}
+      <Route path="/k/:code" element={<CodeLink />} />
       {me.profile.role === 'admin' && <Route path="/verwaltung" element={<Team />} />}
       {me.profile.role === 'admin' && <Route path="/einstellungen" element={<Settings />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+/** QR-Code eines Kontrollpunkts (#/k/CODE): weiter zu den Kontrollrundgängen, die den Punkt erfassen oder anzeigen */
+function CodeLink() {
+  const { code = '' } = useParams();
+  return <Navigate to={`/m/rundgaenge?code=${encodeURIComponent(code)}`} replace />;
 }

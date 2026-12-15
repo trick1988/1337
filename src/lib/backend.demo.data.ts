@@ -86,12 +86,15 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   biocides: { approval_no: null, active_substance: null, product_type: null, unit: 'g', stock_item_id: null, sds_path: null, sds_name: null, sds_date: null, notes: null, active: true },
   biocide_uses: { biocide_id: null, approval_no: null, active_substance: null, job_id: null, customer_id: null, site_id: null, place: null, location: null, pest: null, method: null,
     profile_id: null, applicator: null, note: null, stock_move_id: null, created_by: null },
-  qualifications: { kind: 'fachbewilligung', number: null, issued_on: null, valid_until: null, file_path: null, file_name: null, note: null }
+  qualifications: { kind: 'fachbewilligung', number: null, issued_on: null, valid_until: null, file_path: null, file_name: null, note: null },
+  checkpoints: { customer_id: null, place: '', task: '', active: true, created_by: null },
+  patrol_routes: { customer_id: null, notes: '', points: [], in_order: false, minutes: null, active: true, created_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
-  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null']],
+  customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
+    ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
@@ -105,7 +108,11 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
   invoices: [['mail_log', 'invoice_id', 'null'], ['leads', 'invoice_id', 'null'], ['dunnings', 'invoice_id', 'del'], ['payments', 'invoice_id', 'null']],
-  contracts: [['jobs', 'contract_id', 'null'], ['invoices', 'contract_id', 'null']]
+  contracts: [['jobs', 'contract_id', 'null'], ['invoices', 'contract_id', 'null']],
+  // Kontrollrundgänge (wie die Fremdschlüssel in 0036_rundgaenge.sql); aus den Rundgängen entfernt remove()
+  checkpoints: [['checkpoint_codes', 'checkpoint_id', 'del'], ['patrol_scans', 'checkpoint_id', 'null']],
+  patrol_routes: [['patrol_runs', 'route_id', 'null']],
+  patrol_runs: [['patrol_scans', 'run_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -167,7 +174,7 @@ export function demoData(ctx: Ctx): DataApi {
     ['documents', (x, p) => x.file_path === p], ['leads', (x, p) => ids(x.photos).includes(p)], ['invoices', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)],
     ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
-    ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)]
+    ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -178,7 +185,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -289,6 +296,15 @@ export function demoData(ctx: Ctx): DataApi {
       case 'qualifications':
         if (op === 'd') return has('biozid') && (x.profile_id === uid() || hasDel('biozid'));
         return has('biozid') && (x.profile_id === uid() || has('biozid', true));
+      // Kontrollrundgänge (wie die Policies in 0036_rundgaenge.sql): Kontrollpunkte und Rundgänge mit «bearbeiten», Codes nur lesen
+      // mit «bearbeiten», Durchführungen und Scans entstehen nur über die Funktionen (rpc); Protokolle sehen pro Person
+      case 'checkpoints': case 'patrol_routes': return op === 'd' ? hasDel('rundgaenge') : has('rundgaenge', w);
+      case 'checkpoint_codes': return op === 'r' && has('rundgaenge', true);
+      case 'patrol_runs':
+        if (op === 'r') return canPerson('rundgaenge', x.profile_id) || (!x.profile_id && scopeAll('rundgaenge'));
+        if (op === 'd') return x.status !== 'laeuft' && (canPerson('rundgaenge', x.profile_id, 'loeschen') || (!x.profile_id && hasDel('rundgaenge') && scopeAll('rundgaenge')));
+        return false;
+      case 'patrol_scans': return op === 'r' && rowsOf('patrol_runs').some((r) => r.id === x.run_id && allowed('patrol_runs', 'r', r));
     }
     return false;
   }
@@ -846,6 +862,137 @@ export function demoData(ctx: Ctx): DataApi {
     rowsOf('stock_moves').push({ ...DEFAULTS.stock_moves, id: newId(), company_id: m.company_id, item_id: m.item_id, qty: -Number(m.qty), job_id: m.job_id ?? null, note, profile_id: uid() || m.profile_id, created_at: new Date().toISOString() } as Row);
     item.qty = Number(item.qty) - Number(m.qty);
   }
+  // Kontrollrundgänge (wie checkpoints_guard, patrol_routes_guard und die Funktionen in 0036_rundgaenge.sql)
+  const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function newPatrolCode() {
+    for (;;) {
+      const c = Array.from(crypto.getRandomValues(new Uint8Array(10)), (v) => CODE_ABC[v % 32]).join('');
+      if (!rowsOf('checkpoint_codes').some((y) => y.code === c)) return c;
+    }
+  }
+  function patrolGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'checkpoints' && t !== 'patrol_routes') return;
+    if (old) { x.created_by = old.created_by; x.created_at = old.created_at; } else x.created_by = uid();
+    const name = String(x.name ?? '').trim();
+    if (name.length < 2 || name.length > 120) fail('Bitte einen Namen mit 2 bis 120 Zeichen angeben.');
+    x.name = name;
+    if (x.customer_id && !rowsOf('customers').some((c) => c.id === x.customer_id && c.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    if (t === 'checkpoints') {
+      const place = String(x.place ?? '').trim(), task = String(x.task ?? '').trim();
+      if (place.length > 200 || task.length > 1000) fail('Der Text ist zu lang.');
+      x.place = place; x.task = task;
+      return;
+    }
+    const pts = ids(x.points);
+    if (pts.length > 200) fail('Höchstens 200 Kontrollpunkte pro Rundgang.');
+    if (new Set(pts).size !== pts.length) fail('Jeder Kontrollpunkt darf nur einmal im Rundgang vorkommen.');
+    if (pts.some((p) => !rowsOf('checkpoints').some((c) => c.id === p && c.company_id === x.company_id))) fail('Kontrollpunkt nicht gefunden.');
+    if (x.minutes != null && !between(x.minutes, 1, 1440)) fail('Sollzeit zwischen 1 und 1440 Minuten.');
+    if (String(x.notes ?? '').length > 1000) fail('Die Notiz ist zu lang.');
+    x.points = pts;
+  }
+  async function patrolRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
+    const co = myCo();
+    const now = new Date().toISOString();
+    const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const codeOf = (v: unknown) => rowsOf('checkpoint_codes').find((y) => y.company_id === co && y.code === norm(v))?.checkpoint_id;
+    if (fn === 'checkpoint_new_code') {
+      if (!has('rundgaenge', true)) fail('Keine Berechtigung für die Kontrollrundgänge.');
+      if (!rowsOf('checkpoints').some((c) => c.id === a.p_id && c.company_id === co)) fail('Kontrollpunkt nicht gefunden.');
+      const code = newPatrolCode();
+      const row = rowsOf('checkpoint_codes').find((y) => y.checkpoint_id === a.p_id);
+      if (row) Object.assign(row, { code, created_at: now });
+      else rowsOf('checkpoint_codes').push({ id: String(a.p_id), checkpoint_id: a.p_id, company_id: co!, code, created_at: now });
+      await ctx.done();
+      return code;
+    }
+    if (!has('rundgaenge')) fail('Kein Zugriff auf die Kontrollrundgänge.');
+    if (fn === 'patrol_lookup') {
+      const c = rowsOf('checkpoints').find((y) => y.id === codeOf(a.p_code));
+      if (!c) return null;
+      const routes = rowsOf('patrol_routes').filter((r) => r.company_id === co && r.active && ids(r.points).includes(c.id))
+        .map((r) => ({ id: r.id, name: String(r.name) })).sort((x, y) => x.name.localeCompare(y.name, 'de'));
+      return { id: c.id, name: c.name, place: c.place, task: c.task, active: c.active, routes };
+    }
+    if (fn === 'patrol_start') {
+      const r = rowsOf('patrol_routes').find((y) => y.id === a.p_route && y.company_id === co) ?? fail('Rundgang nicht gefunden.');
+      if (!r.active) fail('Dieser Rundgang ist ausgeschaltet.');
+      if (rowsOf('patrol_runs').some((y) => y.profile_id === uid() && y.status === 'laeuft')) fail('Sie haben schon einen Rundgang gestartet. Schliessen Sie ihn zuerst ab.');
+      const plan = ids(r.points).map((id) => rowsOf('checkpoints').find((c) => c.id === id && c.active))
+        .filter((c): c is Row => !!c).map((c) => ({ id: c.id, name: c.name, place: c.place, task: c.task }));
+      if (!plan.length) fail('Dieser Rundgang hat keine aktiven Kontrollpunkte.');
+      const run: Row = {
+        id: newId(), company_id: co!, created_at: now, route_id: r.id, route_name: r.name, customer_id: r.customer_id ?? null,
+        customer_name: rowsOf('customers').find((c) => c.id === r.customer_id)?.name ?? null, profile_id: uid(), person_name: ctx.me()!.full_name ?? '',
+        plan, in_order: !!r.in_order, minutes: r.minutes ?? null, started_at: now, finished_at: null, status: 'laeuft', note: '', closed_by: null
+      };
+      rowsOf('patrol_runs').push(run);
+      await ctx.done();
+      return run.id;
+    }
+    if (fn === 'patrol_scan') {
+      const run = rowsOf('patrol_runs').find((y) => y.id === a.p_run);
+      if (!run || run.profile_id !== uid() || run.company_id !== co) fail('Rundgang nicht gefunden.');
+      if (run!.status !== 'laeuft') fail('Dieser Rundgang ist schon abgeschlossen.');
+      const m = String(a.p_method ?? '');
+      let cp: unknown = null;
+      if (m === 'qr' || m === 'code') {
+        cp = codeOf(a.p_code);
+        if (!cp) fail('Unbekannter Code: Er gehört zu keinem Kontrollpunkt Ihrer Firma.');
+      } else if (m === 'manuell') {
+        cp = a.p_checkpoint;
+        if (String(a.p_reason ?? '').trim().length < 3) fail('Bitte angeben, warum der Code nicht gescannt werden kann.');
+      } else fail('Ungültige Art der Erfassung.');
+      const c = rowsOf('checkpoints').find((y) => y.id === cp && y.company_id === co) ?? fail('Kontrollpunkt nicht gefunden.');
+      const plan = run!.plan as { id: string; name: string }[];
+      if (!plan.some((p) => p.id === c.id)) fail(`«${String(c.name)}» gehört nicht zu diesem Rundgang.`);
+      const scans = rowsOf('patrol_scans').filter((y) => y.run_id === run!.id);
+      let sc = scans.find((y) => y.checkpoint_id === c.id);
+      const again = !!sc;
+      if (!sc) {
+        if (run!.in_order) {
+          const next = plan.find((p) => rowsOf('checkpoints').some((z) => z.id === p.id) && !scans.some((y) => y.checkpoint_id === p.id));
+          if (next && next.id !== c.id) fail(`Bitte die Reihenfolge einhalten: Als Nächstes ist «${next.name}» an der Reihe.`);
+        }
+        sc = {
+          id: newId(), company_id: co!, created_at: now, run_id: run!.id, checkpoint_id: c.id, cp_name: c.name, cp_place: c.place ?? '', scanned_at: now,
+          method: m, reason: m === 'manuell' ? String(a.p_reason).trim().slice(0, 500) : '', result: 'ok', note: '', photo_path: null
+        };
+        rowsOf('patrol_scans').push(sc);
+      }
+      await ctx.done();
+      return { scan: sc.id, again, name: c.name, place: c.place, task: c.task, at: sc.scanned_at, done: rowsOf('patrol_scans').filter((y) => y.run_id === run!.id).length, total: plan.length };
+    }
+    if (fn === 'patrol_scan_set') {
+      const sc = rowsOf('patrol_scans').find((y) => y.id === a.p_scan);
+      const run = sc && rowsOf('patrol_runs').find((y) => y.id === sc.run_id);
+      if (!sc || !run || run.profile_id !== uid() || run.company_id !== co) fail('Scan nicht gefunden.');
+      if (run!.status !== 'laeuft') fail('Dieser Rundgang ist schon abgeschlossen.');
+      const res = String(a.p_result), note = String(a.p_note ?? '');
+      if (res !== 'ok' && res !== 'mangel') fail('Ungültiges Ergebnis.');
+      if (res === 'mangel' && note.trim().length < 3) fail('Bitte den Mangel kurz beschreiben.');
+      if (note.length > 1000) fail('Die Bemerkung ist zu lang (höchstens 1000 Zeichen).');
+      const photo = a.p_photo == null ? null : String(a.p_photo);
+      if (photo && (!photo.startsWith(co + '/') || photo.includes('..'))) fail('Ungültiges Foto.');
+      Object.assign(sc!, { result: res, note: note.trim(), photo_path: photo });
+      await ctx.done();
+      return null;
+    }
+    if (fn === 'patrol_finish') {
+      const run = rowsOf('patrol_runs').find((y) => y.id === a.p_run);
+      const may = !!run && run.company_id === co
+        && (run.profile_id === uid() || (has('rundgaenge', true) && (!run.profile_id || canPerson('rundgaenge', run.profile_id, 'bearbeiten'))));
+      if (!may) fail('Rundgang nicht gefunden.');
+      if (run!.status !== 'laeuft') fail('Dieser Rundgang ist schon abgeschlossen.');
+      const abort = !!a.p_abort, note = String(a.p_note ?? '');
+      if (abort && note.trim().length < 3) fail('Bitte den Grund für den Abbruch angeben.');
+      if (note.length > 2000) fail('Die Bemerkung ist zu lang.');
+      Object.assign(run!, { status: abort ? 'abgebrochen' : 'abgeschlossen', finished_at: now, note: note.trim(), closed_by: uid() });
+      await ctx.done();
+      return null;
+    }
+    return fail('Unbekannte Funktion.');
+  }
   function bioGuard(t: Table, x: Row, old?: Row) {
     if (t === 'biocides') {
       if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
@@ -1305,7 +1452,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -1314,6 +1461,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'dunnings') dunSync(x.invoice_id);
       if (t === 'payments') paySync(x.invoice_id, false);
       if (t === 'payslips') claimSync(x);
+      if (t === 'checkpoints') rowsOf('checkpoint_codes').push({ id: x.id, checkpoint_id: x.id, company_id: co, code: newPatrolCode(), created_at: x.created_at });
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -1324,7 +1472,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -1344,6 +1492,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       if (t === 'payslips') claimFree(id);
       if (t === 'biocide_uses') bioUnbook(x!.stock_move_id, 'Storno Biozid-Nachweis');
+      if (t === 'checkpoints') for (const r of rowsOf('patrol_routes')) if (r.company_id === x!.company_id) r.points = ids(r.points).filter((p) => p !== id);
       pushHook(t, x!, null);
       removeRow(t, id);
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
@@ -1351,6 +1500,7 @@ export function demoData(ctx: Ctx): DataApi {
       await ctx.done();
     },
     async rpc(fn, args) {
+      if (fn.startsWith('patrol_') || fn === 'checkpoint_new_code') return (await patrolRpc(fn, args)) as never;
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();

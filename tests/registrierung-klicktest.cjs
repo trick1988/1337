@@ -9,7 +9,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4974);
 const URL = 'http://localhost:4974/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v21';
+const KEY = 'trick2-demo-v22';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -101,7 +101,7 @@ async function register(p, o) {
   ok(await dlg.locator('#c-n').inputValue() === 'Claude-Test Wache GmbH' && await dlg.locator('#c-ae').inputValue() === 'claude-test-wache@example.ch' && await dlg.locator('#c-l').inputValue() === '7', 'Angaben übernommen (Name, E-Mail, 7 Lizenzen)');
   ok(await dlg.getByRole('radio', { name: /Sicherheitsdienst/ }).isChecked(), 'Maske Sicherheitsdienst vorgewählt');
   ok(await dlg.locator('#c-b').inputValue() === 'Sicherheitsdienst', 'Branche Sicherheitsdienst');
-  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 13 von 16 Modulen'), 'Module der Maske: 13 von 16');
+  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 14 von 17 Modulen'), 'Module der Maske: 14 von 17');
   ok(await dlg.getByRole('checkbox', { name: /eigenes Passwort festlegen/ }).isChecked(), 'E-Mail «Passwort festlegen» ist angehakt');
   const ov2 = await overflow(p);
   ok(!ov2.length, 'Superadmin-Dialog: keine Schrift ragt aus einer Kachel (' + ov2.join(', ') + ')');
@@ -111,7 +111,7 @@ async function register(p, o) {
   await dlg.waitFor({ state: 'detached' });
   let d = await db(p);
   const co = d.companies.find((c) => c.name === 'Claude-Test Wache GmbH');
-  ok(!!co && co.modules.length === 14 && co.modules.includes('lager') && !co.modules.includes('biozid'), 'Firma angelegt: 13 Module der Maske + Lager (' + co?.modules.length + ')');
+  ok(!!co && co.modules.length === 15 && co.modules.includes('lager') && !co.modules.includes('biozid'), 'Firma angelegt: 14 Module der Maske + Lager (' + co?.modules.length + ')');
   ok(co && co.branch === 'Sicherheitsdienst' && co.license_count === 7, 'Branche und Lizenzen aus der Anmeldung');
   ok(d.users.some((u) => u.email === 'claude-test-wache@example.ch' && u.role === 'admin' && u.company_id === co?.id), 'Admin-Login für Wanda angelegt');
   ok(d.reg.find((r) => r.admin_email === 'claude-test-wache@example.ch').status === 'angelegt' && d.reg.find((r) => r.admin_email === 'claude-test-wache@example.ch').company_id === co?.id, 'Anmeldung: angelegt, mit Firma');
