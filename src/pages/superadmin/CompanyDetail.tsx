@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { ErrorBox, Modal, Spinner, Toggle, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { MODULES } from '../../lib/modules';
+import { MASKS, maskModules, type MaskDef } from '../../lib/masks';
+import { MaskPicker } from '../../components/MaskPicker';
 import { chf, dateCH } from '../../lib/format';
 import { LICENSE_PRICE, type AuditEntry, type Company } from '../../lib/types';
 import { AuditList, TeamManager } from '../admin/Team';
@@ -20,6 +22,7 @@ export default function CompanyDetail() {
   const [form, setForm] = useState({ status: 'aktiv' as Company['status'], license_count: 1, subscription_until: '', price_per_license: LICENSE_PRICE });
   const [k, setK] = useState(0); // lädt Mitarbeiterliste neu
   const [askOff, setAskOff] = useState(false);
+  const [askMask, setAskMask] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -86,6 +89,7 @@ export default function CompanyDetail() {
                 <span>{c.modules.length === MODULES.length ? <><b>Alle {MODULES.length}</b> Module freigeschaltet</> : <><b>{c.modules.length} von {MODULES.length}</b> Modulen freigeschaltet</>}</span>
                 <button className="btn sm" disabled={busy || c.modules.length === MODULES.length} onClick={() => void allMods(true)}>Alle freischalten</button>
                 <button className="btn sm" disabled={busy || c.modules.length === 0} onClick={() => setAskOff(true)}>Alle abschalten</button>
+                <button className="btn sm" disabled={busy} onClick={() => setAskMask(true)}>Maske übernehmen</button>
               </div>
               <div className="modlist">
                 {MODULES.map((m) => (
@@ -101,6 +105,7 @@ export default function CompanyDetail() {
               <p className="muted small">Danach schalten Sie die gewünschten Module einzeln ein, zum Beispiel nur die Zeiterfassung.</p>
             </Modal>
           )}
+          {askMask && <MaskDialog company={c} onClose={() => setAskMask(false)} onDone={() => { setAskMask(false); void load(); setK((x) => x + 1); }} />}
           <T2CompanyCard company={c} />
           <h2 className="sec">Mitarbeiter &amp; Rechte</h2>
           <TeamManager key={k} companyId={c.id} />
@@ -111,5 +116,36 @@ export default function CompanyDetail() {
         </>
       )}
     </AppShell>
+  );
+}
+
+/** Module einer Maske übernehmen: zeigt, was dazukommt und was wegfällt. Einzelne Module bleiben danach frei schaltbar. */
+function MaskDialog({ company, onClose, onDone }: { company: Company; onClose: () => void; onDone: () => void }) {
+  const [mask, setMask] = useState<MaskDef | null>(null);
+  const [busy, setBusy] = useState(false);
+  const masks = MASKS.filter((m) => m.modules.length);
+  const target = mask ? maskModules(mask) : [];
+  const on = MODULES.filter((m) => target.includes(m.key) && !company.modules.includes(m.key));
+  const off = MODULES.filter((m) => !target.includes(m.key) && company.modules.includes(m.key));
+  async function apply() {
+    if (!mask) return;
+    setBusy(true);
+    try {
+      await backend.setCompanyModules(company.id, target);
+      toast(`${company.name} hat jetzt die Module der Maske ${mask.label}.`); onDone();
+    } catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Maske übernehmen" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn pri" disabled={!mask || busy || (!on.length && !off.length)} onClick={() => void apply()}>{busy ? 'Wird übernommen …' : 'Übernehmen'}</button></>}>
+      <p className="muted small">{company.name} erhält genau die Module der gewählten Maske. Danach schalten Sie einzelne Module weiterhin frei ein und aus.</p>
+      <MaskPicker name="d-mask" masks={masks} value={mask?.key ?? null} onChange={setMask} />
+      {mask && (!on.length && !off.length
+        ? <p className="note">{company.name} hat bereits genau diese Module.</p>
+        : <div className="note">
+            {on.length > 0 && <p><b>Kommt dazu:</b> {on.map((m) => m.label).join(', ')}</p>}
+            {off.length > 0 && <p><b>Wird abgeschaltet:</b> {off.map((m) => m.label).join(', ')}. Die Rechte der Mitarbeitenden in diesen Modulen werden entfernt, die Daten bleiben erhalten.</p>}
+          </div>)}
+    </Modal>
   );
 }

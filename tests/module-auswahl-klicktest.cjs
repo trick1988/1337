@@ -1,5 +1,5 @@
 // Klicktest: Module pro Firma, alle oder einzeln (0024_module_auswahl.sql). Der Superadmin legt eine Firma mit
-// «Einzeln auswählen» (nur Zeiterfassung) und eigenem Preis an, schaltet im Firmenprofil alle frei, alle ab (mit Rückfrage)
+// Maske «Anderes» (nur Zeiterfassung) und eigenem Preis an, schaltet im Firmenprofil alle frei, alle ab (mit Rückfrage)
 // und einzeln wieder ein. Die Firma mit nur Zeiterfassung sieht nur dieses Modul, vergibt nur dafür Rechte und sieht in den
 // Einstellungen nur die passenden Bereiche.
 // Start: npm run build:demo && node tests/module-auswahl-klicktest.cjs   (Screenshots: SHOTS=<ordner>)
@@ -32,18 +32,41 @@ const ALL = 16;
   await p.getByRole('button', { name: 'Unternehmen' }).click();
   const dlg = p.getByRole('dialog', { name: 'Neues Unternehmen' });
   await dlg.waitFor();
-  ok(await dlg.getByRole('radio', { name: `Alle Module (${ALL})` }).isChecked(), 'Neue Firma: «Alle Module (16)» ist vorgewählt');
-  ok(await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).count() === 0, 'Bei «Alle Module» keine Einzelauswahl sichtbar');
-  ok((await text(dlg)).includes('alle 16 Module'), 'Zusammenfassung: «alle 16 Module»');
+  ok(await dlg.getByRole('radio').count() === 6, 'Neue Firma: 6 Masken zur Wahl');
+  ok(!(await dlg.getByRole('radio').first().isChecked()), 'Keine Maske vorgewählt');
+  ok(await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).count() === 0, 'Ohne Maske keine Modulauswahl sichtbar');
+  ok((await text(dlg)).includes('noch keine Maske gewählt'), 'Zusammenfassung: «noch keine Maske gewählt»');
   ok(await dlg.locator('#c-p').inputValue() === '35', 'Preis pro Lizenz vorgefüllt mit 35');
   await dlg.locator('#c-n').fill('Claude-Test Zeit AG');
   await dlg.locator('#c-l').fill('4');
   await dlg.locator('#c-an').fill('Zora Zeit');
   await dlg.locator('#c-ae').fill('claude-test-zeit@example.ch');
   await dlg.locator('#c-ap').fill('ZeitTest2026!');
-  await dlg.getByRole('radio', { name: /Einzeln auswählen/ }).check();
-  ok(await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).isVisible(), 'Einzelauswahl erscheint');
+  // ohne Maske: Hinweis, nichts angelegt
+  await p.getByRole('button', { name: 'Anlegen', exact: true }).click();
+  ok(await seen(dlg.getByText('Bitte eine Maske wählen'), 3000), 'Ohne Maske: Hinweis «Bitte eine Maske wählen»');
+  ok(!(await db(p)).companies.some((c) => c.name === 'Claude-Test Zeit AG'), 'Ohne Maske wird nichts angelegt');
+  // Maske Sicherheitsdienst: passende Module vorgewählt, Branche gesetzt
+  await dlg.getByRole('radio', { name: /Sicherheitsdienst/ }).check();
+  ok(await dlg.locator('#c-b').inputValue() === 'Sicherheitsdienst', 'Maske setzt die Branche «Sicherheitsdienst»');
+  ok(await dlg.getByRole('checkbox', { name: 'Personalplanung' }).isChecked() && await dlg.getByRole('checkbox', { name: 'Monitoringpläne & Karten' }).isChecked(), 'Sicherheitsdienst: Personalplanung und Karten vorgewählt');
+  ok(!(await dlg.getByRole('checkbox', { name: 'Biozid-Nachweis' }).isChecked()) && !(await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).isChecked()), 'Sicherheitsdienst: ohne Biozid-Nachweis und Lager');
+  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 13 von 16 Modulen'), 'Zusammenfassung: Maske Sicherheitsdienst, 13 von 16 Modulen');
+  // ein Modul dazunehmen: «1 Änderung zur Maske», «Wie Maske» setzt zurück
+  await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).check();
+  ok((await text(dlg.locator('.modbar'))).includes('1 Änderung zur Maske'), 'Lager dazugenommen: «1 Änderung zur Maske»');
+  await dlg.getByRole('button', { name: 'Wie Maske' }).click();
+  ok(!(await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).isChecked()), '«Wie Maske» nimmt das Lager wieder weg');
+  // Maske Schädlingsbekämpfung = alle Module
+  await dlg.getByRole('radio', { name: /Schädlingsbekämpfung/ }).check();
+  ok((await text(dlg)).includes('alle 16 Module'), 'Schädlingsbekämpfung: alle 16 Module');
+  await p.screenshot({ path: S + 'm0-masken.png' });
+  // Anderes: von Hand, startet leer, Branche bleibt wählbar
+  await dlg.getByRole('radio', { name: /Anderes/ }).check();
+  ok(await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).isVisible(), 'Anderes: Einzelauswahl erscheint');
   ok(await dlg.getByRole('checkbox').count() >= ALL + 1, 'Alle 16 Module stehen zur Auswahl');
+  ok(await dlg.locator('#c-b').inputValue() === 'Andere', 'Anderes: Branche «Andere»');
+  await dlg.locator('#c-b').selectOption('Gemeindeverwaltung');
   // ohne Auswahl: Hinweis, nichts angelegt
   await p.getByRole('button', { name: 'Anlegen', exact: true }).click();
   ok(await seen(dlg.getByText('Bitte mindestens ein Modul auswählen'), 3000), 'Ohne Modul: Hinweis «Bitte mindestens ein Modul auswählen»');
@@ -59,6 +82,7 @@ const ALL = 16;
   ok(co && JSON.stringify(co.modules) === '["zeiterfassung"]', 'Neue Firma hat nur die Zeiterfassung (' + JSON.stringify(co?.modules) + ')');
   ok(co && co.price_per_license === 15, 'Neue Firma hat den Preis Fr. 15 pro Lizenz');
   ok(co && co.license_count === 4, 'Neue Firma hat 4 Lizenzen');
+  ok(co && co.branch === 'Gemeindeverwaltung', 'Bei «Anderes» bleibt die gewählte Branche (' + co?.branch + ')');
 
   // ---------- Firmenprofil: Zähler, alle frei, alle ab, einzeln ----------
   await p.getByRole('row', { name: /Claude-Test Zeit AG/ }).getByRole('link', { name: 'Einsehen' }).click();
@@ -151,6 +175,24 @@ const ALL = 16;
   ok(over <= 1, 'Handy: Firmenprofil ohne seitliches Scrollen (' + over + ' px)');
   await h.locator('.modbar').scrollIntoViewIfNeeded();
   await h.screenshot({ path: S + 'm6-handy.png' });
+
+  // ---------- Firmenprofil: Maske übernehmen (Handwerk) ----------
+  await h.locator('.modbar').getByRole('button', { name: 'Maske übernehmen' }).click();
+  const md = h.getByRole('dialog', { name: 'Maske übernehmen' });
+  ok(await seen(md, 3000), 'Dialog «Maske übernehmen» öffnet');
+  ok(await md.getByRole('radio', { name: /Anderes/ }).count() === 0, 'Im Profil nur echte Masken (ohne «Anderes»)');
+  ok(await md.getByRole('button', { name: 'Übernehmen' }).isDisabled(), 'Ohne gewählte Maske: «Übernehmen» ausgegraut');
+  await md.getByRole('radio', { name: /Handwerk/ }).check();
+  const diff = await text(md);
+  ok(/Kommt dazu: Anfragen, Einsatzplanung, Kunden/.test(diff) && !/Wird abgeschaltet/.test(diff), 'Vorschau zeigt, was dazukommt (Zeiterfassung bleibt)');
+  await h.screenshot({ path: S + 'm8-maske-uebernehmen.png' });
+  await md.getByRole('button', { name: 'Übernehmen' }).click();
+  await md.waitFor({ state: 'detached' });
+  const hw = (await db(h)).companies.find((c) => c.name === 'Claude-Test Zeit AG').modules;
+  ok(hw.length === 14 && !hw.includes('monitoring') && !hw.includes('biozid') && hw.includes('lager'), 'Firma hat jetzt die 14 Module der Maske Handwerk (' + hw.length + ')');
+  ok(await seen(h.locator('.modbar').getByText('14 von 16 Modulen freigeschaltet'), 4000), 'Profil zeigt «14 von 16 Modulen»');
+  await h.getByRole('switch', { name: 'Biozid-Nachweis' }).click();
+  ok(await seen(h.locator('.modbar').getByText('15 von 16 Modulen freigeschaltet'), 4000), 'Danach einzeln weiter schaltbar: Biozid-Nachweis dazu');
 
   await b.close(); srv.close();
   console.log(errors.length ? '\nERRORS:\n' + errors.join('\n') : '\nERRORS:\nkeine');

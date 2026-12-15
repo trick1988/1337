@@ -19,6 +19,10 @@ const plural = (n: number, one: string, many: string) => `${intCH(n)} ${n === 1 
 const scope = (r: BackupRun) => [r.tables != null ? plural(r.tables, 'Tabelle', 'Tabellen') : '', r.rows != null ? plural(r.rows, 'Eintrag', 'Einträge') : '',
   r.files_total != null ? `${plural(r.files_total, 'Datei', 'Dateien')} (${fmtBytes(r.files_bytes)})` : ''].filter(Boolean).join(' · ');
 const who = (r: BackupRun) => (r.kind === 'auto' ? 'automatisch' : `manuell${r.by_name ? ' von ' + r.by_name : ''}`);
+/** fertige ZIP-Datei zum Speichern */
+interface Ready { url: string; name: string; size: number; files: number; file: File; share: boolean }
+/** Gerät mit Finger statt Maus (Handy, Tablet) */
+const touch = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 /** Inhalt eines kurz gültigen Links laden */
 const fetchBytes = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return new Uint8Array(await r.arrayBuffer()); };
 
@@ -33,6 +37,9 @@ export default function Backup() {
   const [q, setQ] = useState('');
   /** «Alles herunterladen» läuft: geladen / gesamt */
   const [pack, setPack] = useState<[number, number] | null>(null);
+  /** fertig gepackte ZIP-Datei: bleibt zum (nochmaligen) Speichern stehen */
+  const [ready, setReady] = useState<Ready | null>(null);
+  useEffect(() => () => { if (ready) URL.revokeObjectURL(ready.url); }, [ready]);
   const { confirm, dialog } = useConfirm();
 
   const load = useCallback(async () => {
@@ -53,7 +60,7 @@ export default function Backup() {
 
   async function start() {
     setBusy('run');
-    try { await backend.runBackup(); await load(); toast('Sicherung gestartet. Sie läuft im Hintergrund weiter.'); }
+    try { await backend.runBackup(); await load(); toast('Sicherung gestartet. Sie läuft im Hintergrund weiter und landet im geschützten Speicher bei Supabase. Für eine Kopie auf Ihrem Computer: «Alles herunterladen».'); }
     catch (e) { toast((e as Error).message, true); }
     finally { setBusy(null); }
   }
@@ -69,21 +76,32 @@ export default function Backup() {
   }
   /** Letzter Datenbank-Stand und alle gesicherten Dateien als eine ZIP-Datei (im Browser gepackt) */
   async function downloadAll() {
-    setPack([0, 1]);
+    setPack([0, 1]); setReady(null);
     try {
       const b = await backend.backupBundle();
       setPack([0, b.files.length + 1]);
       const cos = companies.length ? companies : await backend.listCompanies().catch(() => [] as Company[]);
       const r = await buildBundle(b, { get: fetchBytes, zip, companies: cos.map((c) => ({ id: c.id, name: c.name })), onProgress: (d, t) => setPack([d, t]) });
       const url = URL.createObjectURL(r.blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = r.name; a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      const file = new File([r.blob], r.name, { type: 'application/zip' });
+      // Handy und Tablet (v. a. iPhone, auch als App auf dem Home-Bildschirm): über «Teilen» → «In Dateien sichern»,
+      // dort speichert ein Download-Link oft nichts. Am Computer gleich in den Ordner «Downloads».
+      const share = touch() && !!navigator.canShare?.({ files: [file] });
+      setReady({ url, name: r.name, size: r.blob.size, files: r.files, file, share });
+      if (!share) {
+        const a = document.createElement('a');
+        a.href = url; a.download = r.name; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); a.remove();
+      }
       if (r.missing.length) toast(`ZIP-Datei erstellt, aber ${plural(r.missing.length, 'Datei liess', 'Dateien liessen')} sich nicht laden (Liste in LIESMICH.txt). Bitte später nochmals herunterladen.`, true);
+      else if (share) toast('ZIP-Datei ist bereit. Tippen Sie auf «Speichern» und wählen Sie «In Dateien sichern».');
       else toast(`ZIP-Datei mit Datenbank-Stand und ${plural(r.files, 'Datei', 'Dateien')} (${fmtBytes(r.bytes)}) heruntergeladen.`);
     } catch (e) { toast((e as Error).message, true); }
     finally { setPack(null); }
+  }
+  async function shareZip(r: Ready) {
+    try { await navigator.share({ files: [r.file], title: r.name }); }
+    catch (e) { if ((e as Error).name !== 'AbortError') toast('Teilen ist hier nicht möglich. Bitte «Herunterladen» verwenden.', true); }
   }
   async function restore(f: BackupFile) {
     const name = fileLabel(f.path);
@@ -133,6 +151,35 @@ export default function Backup() {
                 <Icon d="M12 4v11M7 10l5 5 5-5M5 20h14" size={18} /><span>{pack ? `Wird gepackt … ${intCH(pack[0])} von ${intCH(pack[1])}` : 'Alles herunterladen'}</span>
               </button>
             </div>
+            {ready && (
+              <div className="bkready" id="bk-ready" role="status">
+                <span className="bkric" aria-hidden="true"><Icon name="check" size={18} /></span>
+                <div className="bkrtx">
+                  <b>ZIP-Datei bereit</b>
+                  <span className="bkname">{ready.name}</span>
+                  <span className="muted small">{fmtBytes(ready.size)} · Datenbank-Stand und {plural(ready.files, 'Datei', 'Dateien')}</span>
+                  <span className="small">{ready.share
+                    ? <>Tippen Sie auf «Speichern» und wählen Sie «In Dateien sichern», z. B. «Auf meinem iPhone» oder «iCloud Drive». Danach liegt die Datei in der App «Dateien».</>
+                    : <>Die Datei liegt im Ordner «Downloads» Ihres Computers (oder dort, wo Ihr Browser Downloads ablegt). Ist dort nichts angekommen: «Nochmals speichern».</>}</span>
+                </div>
+                <div className="bkracts">
+                  {ready.share && <button className="btn pri" onClick={() => void shareZip(ready)}>Speichern</button>}
+                  <a className={'btn' + (ready.share ? '' : ' pri')} href={ready.url} download={ready.name}>{ready.share ? 'Herunterladen' : 'Nochmals speichern'}</a>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="card" id="bk-wo">
+            <div className="sechead"><h2>Wo Ihre Daten gesichert sind</h2></div>
+            <ul className="bkwo">
+              <li><b>Supabase (Pro-Abo)</b><span>Jeden Tag ein Backup der ganzen Datenbank, 7 Tage lang. Läuft automatisch und ist im Pro-Abo enthalten.
+                Hochgeladene Dateien (Pläne, Fotos, Dokumente) sind darin nicht enthalten.</span></li>
+              <li><b>Trick2-Sicherung</b><span>Jede Nacht die ganze Datenbank und alle Dateien, in einen eigenen, geschützten Speicher bei Supabase (Zürich).
+                «Jetzt sichern» macht dasselbe sofort. Diese Sicherung liegt nicht auf Ihrem Computer.</span></li>
+              <li><b>Ihr Computer</b><span>Nur mit «Alles herunterladen». Die ZIP-Datei landet im Ordner «Downloads», auf dem iPhone in der App «Dateien».
+                Am besten einmal pro Woche, und zusätzlich auf eine externe Festplatte kopieren.</span></li>
+            </ul>
           </section>
 
           <section className="card">

@@ -2,7 +2,7 @@
 // Liste aller Fallen und (auf Wunsch) die Fotos der letzten Kontrolle. jsPDF wird erst hier geladen.
 import type { jsPDF as JsPDF } from 'jspdf';
 import { backend } from '../../lib/backend';
-import type { ArticleLook, Customer, Plan, PlanArea, PlanItem, PlanPhoto, Site } from '../../lib/data';
+import { isAssetKey, itemLabel, type ArticleLook, type Customer, type Plan, type PlanArea, type PlanItem, type PlanPhoto, type Site } from '../../lib/data';
 import { imageForPdf } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { drawLogo, type Logo } from '../../lib/logo';
@@ -25,10 +25,12 @@ const OPEN = '#94a3b8';
 /** Nur Zeichen, die die PDF-Standardschrift kennt */
 const t = (s: string | null | undefined) => (s ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”„]/g, '"').replace(/…/g, '...').replace(/[^\x20-\xff€•]/g, '');
 const natural = (a: PlanItem, b: PlanItem) => a.code.localeCompare(b.code, 'de', { numeric: true });
-const label = (i: PlanItem, of: PlanPdfInput['of']) => t(`${of(i.article).name} (${i.code})`);
+const label = (i: PlanItem, of: PlanPdfInput['of']) => t(itemLabel(i, of));
+/** Name in der Liste: Artikel, bei Fahrzeug und Maschine ihr Name (0035_plan_objekte.sql) */
+const nameOf = (i: PlanItem, of: PlanPdfInput['of']) => (isAssetKey(i.article) ? i.ref_name || of(i.article).name : of(i.article).name);
 
 // Beschriftung im Plan: feste Grösse in mm, egal wie gross der Plan ist
-const FS = 6.6, BH = 4.4, PADL = 2.2, PADR = 1.6, MK = 1.45;
+const FS = 6.6, BH = 4.4, PADL = 2.2, PADR = 1.6, MK = 1.15;
 
 function poly(doc: JsPDF, pts: [number, number][], style: 'F' | 'S' | 'FD') {
   const segs = pts.slice(1).map(([x, y], i) => [x - pts[i][0], y - pts[i][1]]);
@@ -37,7 +39,12 @@ function poly(doc: JsPDF, pts: [number, number][], style: 'F' | 'S' | 'FD') {
 function marker(doc: JsPDF, a: ArticleLook, x: number, y: number, s: number, stroke = true) {
   doc.setFillColor(a.color); doc.setDrawColor(255, 255, 255); doc.setLineWidth(stroke ? 0.3 : 0);
   const style = stroke ? 'FD' : 'F';
-  if (a.shape === 'square') { doc.roundedRect(x - s, y - s, 2 * s, 2 * s, s * 0.28, s * 0.28, style); return; }
+  if (a.shape === 'square') {
+    doc.roundedRect(x - s, y - s, 2 * s, 2 * s, s * 0.28, s * 0.28, style);
+    // Fahrzeug und Maschine: weisser Punkt in der Mitte, damit sie sich von quadratischen Artikeln abheben
+    if (isAssetKey(a.key)) { doc.setFillColor(255, 255, 255); doc.circle(x, y, s * 0.38, 'F'); }
+    return;
+  }
   const p = shapePoints(a.shape, s);
   if (!p) doc.circle(x, y, s * 1.1, style);
   else poly(doc, p.map(([u, v]) => [x + u, y + v]), style);
@@ -143,7 +150,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   for (const b of boxes) {
     marker(doc, o.of(b.i.article), b.mx, b.my, MK);
     doc.setFillColor(b.i.status ? STATUS[b.i.status][1] : OPEN); doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.25);
-    if (b.i.status) doc.circle(b.mx + MK, b.my - MK, 0.75, 'FD');
+    if (b.i.status) doc.circle(b.mx + MK, b.my - MK, 0.62, 'FD');
   }
 
   // ---------- Legende ----------
@@ -152,7 +159,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...NAVY);
   const cnt = (s: string | null) => items.filter((i) => i.status === s).length;
   const entries: [(x: number, y: number) => void, string][] = !items.length ? [] : [
-    ...used.map((a) => [(x: number, y: number) => marker(doc, a, x, y, 1.3, false), `${t(a.name)} (${items.filter((i) => i.article === a.key).length})`] as [(x: number, y: number) => void, string]),
+    ...used.map((a) => [(x: number, y: number) => marker(doc, a, x, y, 1.3, false), `${t(a.key === '_fz' ? 'Fahrzeuge' : a.key === '_ma' ? 'Maschinen' : a.name)} (${items.filter((i) => i.article === a.key).length})`] as [(x: number, y: number) => void, string]),
     ...(['ok', 'befall', 'defekt'] as const).map((s) => [(x: number, y: number) => { doc.setFillColor(STATUS[s][1]); doc.circle(x, y, 1.1, 'F'); }, `${STATUS[s][0]} (${cnt(s)})`] as [(x: number, y: number) => void, string]),
     [(x: number, y: number) => { doc.setFillColor(OPEN); doc.circle(x, y, 1.1, 'F'); }, `Nicht kontrolliert (${cnt(null)})`]
   ];
@@ -172,7 +179,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
   o.photos.forEach((p) => pcount.set(p.item_id, (pcount.get(p.item_id) ?? 0) + 1));
   if (o.withList && items.length) {
     doc.addPage('a4', 'portrait');
-    const R = 198, cols: [string, number, 'left' | 'right'][] = [['Nr.', 12, 'left'], ['Artikel', 30, 'left'], ['Status', 66, 'left'], ['Kontrolliert', 86, 'left'], ['Fotos', 120, 'right'], ['Bemerkung', 124, 'left']];
+    const R = 198, cols: [string, number, 'left' | 'right'][] = [['Nr.', 12, 'left'], [items.some((i) => isAssetKey(i.article)) ? 'Objekt' : 'Artikel', 30, 'left'], ['Status', 66, 'left'], ['Kontrolliert', 86, 'left'], ['Fotos', 120, 'right'], ['Bemerkung', 124, 'left']];
     let y = 20;
     const title = () => { doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...NAVY); doc.text(`Fallen im Plan: ${t(o.plan.name)}`, 12, y); y += 8; };
     const head = () => {
@@ -184,7 +191,7 @@ export async function buildPlanPdf(o: PlanPdfInput): Promise<Blob> {
     title(); head();
     for (const i of items) {
       const note = doc.splitTextToSize(t(i.note), R - 126) as string[];
-      const art = doc.splitTextToSize(t(o.of(i.article).name), 34) as string[];
+      const art = doc.splitTextToSize(t(nameOf(i, o.of)), 34) as string[];
       const h = Math.max(1, note.length, art.length) * 4.1 + 1.6;
       if (y + h > 282) { doc.addPage('a4', 'portrait'); y = 20; head(); }
       doc.setTextColor(...NAVY); doc.setFont('helvetica', 'bold'); doc.text(i.code, 13, y); doc.setFont('helvetica', 'normal');

@@ -285,6 +285,24 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 .lreq { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #FFF8EB; border: 1px solid #F3D9AA; border-radius: 12px; }
 .lreq-main { display: grid; gap: 2px; min-width: 0; }
 .lreq-done { display: grid; gap: 6px; margin: 4px 0 0; }
+.regs .lreq { justify-content: flex-start; background: var(--white); border-color: var(--line); }
+.regs .lreq-main { flex: 1; }
+.regs .lreq-main b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.regacts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* Firma registrieren (öffentlich) */
+.lform > .card.regcard { width: min(660px, 100%); }
+.regcard h2 { font-size: 16px; margin-top: 6px; }
+.regcard .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.regdone { text-align: center; display: grid; justify-items: center; gap: 10px; }
+.regdone .tic { width: 52px; height: 52px; }
+.lreg { margin: 0; text-align: center; color: var(--muted); }
+.lreg .lfree { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--blue-d); }
+.regfree { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--sky); border: 1px solid #c9dcfb; border-radius: var(--r); }
+.regfree .rfic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--blue); color: #fff; }
+.regfree .rftx { display: grid; gap: 1px; min-width: 0; }
+.regfree b { font: 600 16px/1.3 var(--head); color: var(--navy); }
+.regfree .rftx > span { font-size: 13.5px; color: var(--muted-2); }
+.regfree-s { margin: 0; font-weight: 600; color: var(--blue-d); }
 .licreq { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0 0; }
 .licreq > span { flex: 1; min-width: 220px; }
 @media (max-width: 640px) { .licreq > span { flex-basis: 100%; } }
@@ -317,10 +335,27 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 .modbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 4px 0 14px; }
 .modbar > span { margin-right: auto; }
 .modpick { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+/* Maske (Branchenpaket): Kacheln mit Symbol, Name und kurzer Beschreibung */
+.maskpick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mask { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 40px 12px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--white); cursor: pointer; transition: border-color .15s, background-color .15s, box-shadow .15s; }
+.mask:hover { border-color: #b7cbef; box-shadow: var(--shadow); }
+.mask .mrad { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.mask:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.mask .mic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--sky); color: var(--blue); }
+/* Nur der Name, senkrecht in der Mitte der Kachel */
+.mask .mtx { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 40px; }
+.mask b { min-width: 0; font-size: 15px; line-height: 1.3; hyphens: manual; overflow-wrap: break-word; }
+.mask .mck { position: absolute; top: 50%; right: 12px; display: grid; place-items: center; width: 20px; height: 20px; margin-top: -10px; border: 1.5px solid var(--line); border-radius: 50%; background: var(--white); color: #fff; }
+.mask.on { border-color: var(--blue); background: var(--sky); box-shadow: inset 0 0 0 1px var(--blue); }
+.mask.on .mic { background: var(--blue); color: #fff; }
+.mask.on .mck { border-color: var(--blue); background: var(--blue); }
 .modhint { align-self: end; margin: 0 0 10px; }
 .modlist { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .modlist .ic { color: var(--blue); }
 .sec { margin-top: 8px; }
+.note.closed { margin: 0 0 12px; }
+.closelist { margin: 4px 0 10px; padding-left: 20px; }
+.closelist li { margin-bottom: 6px; }
 
 /* ---------- Tablet ---------- */
 @media (max-width: 1200px) {
@@ -368,6 +403,7 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
   .kpi { padding: 12px 14px; }
   .kpi b { font-size: 22px; }
   .modlist { grid-template-columns: 1fr; }
+  .maskpick { grid-template-columns: 1fr; }
   .rrow { grid-template-columns: 54px minmax(0, 1fr) 70px 54px; gap: 6px 8px; }
   .rrow.rh span { font-size: 11px; }
   .teamhead .licm { flex-basis: 100%; }

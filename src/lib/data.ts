@@ -47,7 +47,9 @@ export const onJob = (j: Pick<Job, 'assignee_id' | 'team_ids'>, id: string) => (
 export type CustomerDocKind = 'rapport' | 'vertrag' | 'offerte' | 'rechnung' | 'andere';
 export interface CustomerDoc extends Row { customer_id: string; site_id: string | null; job_id: string | null; kind: CustomerDocKind; title: string; file_path: string; file_name: string; created_by: string | null }
 export interface Plan extends Row { customer_id: string | null; site_id: string | null; name: string; kind: 'plan' | 'karte'; file_path: string; width: number; height: number }
-export interface PlanItem extends Row { plan_id: string; article: string; code: string; x: number; y: number; lx: number; ly: number; note: string | null; status: 'ok' | 'befall' | 'defekt' | null; checked_at: string | null }
+/** Punkt im Plan: ein eigener Artikel oder (article '_fz' / '_ma') ein Fahrzeug bzw. eine Maschine (0035_plan_objekte.sql).
+ *  ref_name: Name für die Beschriftung, setzt die Datenbank selbst (bleibt, wenn das Fahrzeug gelöscht wird) */
+export interface PlanItem extends Row { plan_id: string; article: string; code: string; x: number; y: number; lx: number; ly: number; note: string | null; status: 'ok' | 'befall' | 'defekt' | null; checked_at: string | null; vehicle_id?: string | null; machine_id?: string | null; ref_name?: string | null }
 /** Artikel, die sich im Plan setzen lassen (0007_monitoring_artikel_fotos.sql), pro Firma frei erweiterbar */
 export type ArticleShape = 'square' | 'circle' | 'diamond' | 'triangle' | 'hexagon' | 'star' | 'cross';
 export interface PlanArticle extends Row { key: string; name: string; prefix: string; color: string; shape: ArticleShape; sort: number; active: boolean }
@@ -164,6 +166,17 @@ export const sortRates = (list: FlatRate[]) => [...list].sort((a, b) => a.sort -
 // Artikel im Monitoringplan: jede Firma legt ihre eigenen an (0007, 0032), es gibt keinen vorgegebenen Grundbestand.
 /** Unbekannter Artikel (z. B. gelöscht oder noch nicht geladen): grau, damit die Falle sichtbar bleibt */
 export const articleFallback = (key: string): ArticleLook => ({ key, name: 'Artikel', prefix: '', color: '#64748b', shape: 'square' });
+/** Fahrzeuge und Maschinen im Monitoringplan (0035_plan_objekte.sql): eigene Schlüssel statt eines Artikels */
+export type AssetKey = '_fz' | '_ma';
+export const isAssetKey = (k: string): k is AssetKey => k === '_fz' || k === '_ma';
+export const ASSET_LOOKS: Record<AssetKey, ArticleLook> = {
+  _fz: { key: '_fz', name: 'Fahrzeug', prefix: 'FZ', color: '#12294A', shape: 'square' },
+  _ma: { key: '_ma', name: 'Maschine', prefix: 'MA', color: '#475569', shape: 'square' }
+};
+export const assetLook = (k: AssetKey) => ASSET_LOOKS[k];
+/** Beschriftung eines Punkts im Plan, z. B. «Köderbox klein (KBK001)» oder «ZH 123 456 · VW Caddy (FZ001)» */
+export const itemLabel = (i: Pick<PlanItem, 'article' | 'code' | 'ref_name'>, of: (k: string) => ArticleLook) =>
+  `${isAssetKey(i.article) ? i.ref_name || ASSET_LOOKS[i.article].name : of(i.article).name} (${i.code})`;
 
 // Alle Dokumente sind freiwillig. card: eigene Karte unter «Meine Dokumente» zum schnellen Hochladen
 export const DOC_KINDS: { key: DocKind; label: string; card: boolean; validMonths?: number; auto?: boolean }[] = [

@@ -94,6 +94,7 @@ async function login(p, label) {
   await login(p, 'Superadmin');
   await p.getByRole('button', { name: /Unternehmen/ }).click();
   await p.fill('#c-n', 'Neue Firma AG'); await p.fill('#c-an', 'Petra Neu'); await p.fill('#c-ae', 'petra@neu.ch');
+  await p.getByRole('radio', { name: /Handwerk/ }).check();
   await p.getByRole('button', { name: 'Anlegen', exact: true }).click(); await p.waitForTimeout(600);
   ok(await p.locator('tr', { hasText: 'Neue Firma AG' }).count() === 1, 'Neue Firma angelegt');
   await p.goto('http://localhost:4999/index.html#/superadmin/benutzer'); await p.waitForSelector('.t');

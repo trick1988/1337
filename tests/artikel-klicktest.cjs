@@ -17,7 +17,17 @@ const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() =>
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const patchDb = (p, fn) => p.evaluate(([k, src]) => { const d = JSON.parse(localStorage.getItem(k)); new Function('d', src)(d); localStorage.setItem(k, JSON.stringify(d)); }, [KEY, fn]);
 const DEFAULTS = /Köderbox|Tunnelfalle|T-Rex/;
-const tools = async (p) => (await p.locator('.etools .tool').allInnerTexts()).map((t) => t.trim());
+/** Werkzeugleiste und Einträge im Menü «Hinzufügen» (Artikel, Fahrzeuge, Maschinen) */
+const tools = async (p) => {
+  const bar = (await p.locator('.etools .tool').allInnerTexts()).map((t) => t.trim());
+  if (!(await p.locator('#mon-add').count())) return bar;
+  await p.locator('#mon-add').click(); await p.waitForSelector('.addmenu');
+  const opts = (await p.locator('.addmenu [role=option] .addtx b').allInnerTexts()).map((t) => t.trim());
+  await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+  return [...bar, ...opts];
+};
+/** Im Menü «Hinzufügen» wählen, was beim nächsten Klick in den Plan kommt */
+const pick = async (p, name) => { await p.locator('#mon-add').click(); await p.locator('.addmenu [role=option]', { hasText: name }).first().click(); };
 
 async function png(p, text) {
   const b64 = await p.evaluate((t) => { const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 800; const g = cv.getContext('2d'); g.fillStyle = '#dfe7f1'; g.fillRect(0, 0, 1200, 800); g.strokeStyle = '#12294A'; g.lineWidth = 8; g.strokeRect(60, 60, 1080, 680); g.fillStyle = '#12294A'; g.font = 'bold 60px sans-serif'; g.fillText(t, 120, 420); return cv.toDataURL('image/png').split(',')[1]; }, text);
@@ -48,6 +58,7 @@ async function png(p, text) {
     await dlg.locator('#c-an').fill('Wanda Wache');
     await dlg.locator('#c-ae').fill('claude-test-wache@example.ch');
     await dlg.locator('#c-ap').fill('WacheTest2026!');
+    await dlg.getByRole('radio', { name: /Schädlingsbekämpfung/ }).check(); // mit Monitoring, trotzdem ohne Artikel
     await p.getByRole('button', { name: 'Anlegen', exact: true }).click();
     await dlg.waitFor({ state: 'detached' });
     d = await db(p);
@@ -91,11 +102,11 @@ async function png(p, text) {
     await p.locator('.modal footer').getByRole('button', { name: 'Schliessen' }).click();
     await p.waitForTimeout(300);
     t = await tools(p);
-    ok(t.includes('Kontrollpunkt') && t.includes('Artikel') && !t.includes('Artikel anlegen'), 'Werkzeugleiste: Kontrollpunkt und «Artikel»');
+    ok(t.includes('Kontrollpunkt') && t.includes('Artikel') && !t.includes('Artikel anlegen'), 'Menü «Hinzufügen»: Kontrollpunkt, Werkzeugleiste: «Artikel»');
     ok(await p.locator('#art-start').count() === 0, 'Hinweis in der Übersicht ist weg');
 
     // ---------- 5. Artikel im Plan setzen: Nummer KP001 ----------
-    await p.locator('.etools .tool', { hasText: 'Kontrollpunkt' }).click();
+    await pick(p, 'Kontrollpunkt');
     const box = await p.locator('.canvas svg image').boundingBox();
     await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
     ok(await seen(p.locator('.epanel h2', { hasText: 'KP001' })), 'Kontrollpunkt im Plan gesetzt: KP001');
@@ -115,7 +126,7 @@ async function png(p, text) {
     await p.waitForTimeout(300);
     if (await p.locator('.epanel h2', { hasText: 'Übersicht' }).count() === 0) { await p.mouse.click(box.x + box.width * 0.9, box.y + box.height * 0.1); await p.waitForTimeout(200); }
     ok(await seen(p.locator('#art-start', { hasText: 'Alle Artikel sind ausgeblendet' })), 'Nur ausgeblendete Artikel: Hinweis «Alle Artikel sind ausgeblendet» mit «Artikel verwalten»');
-    ok(!(await tools(p)).includes('Kontrollpunkt'), 'Ausgeblendeter Artikel nicht mehr in der Werkzeugleiste');
+    ok(!(await tools(p)).includes('Kontrollpunkt'), 'Ausgeblendeter Artikel nicht mehr im Menü «Hinzufügen»');
 
     // ---------- 7. Demo-Firma (Schädlingsbekämpfung) unverändert ----------
     await p.goto(URL); await p.evaluate(() => localStorage.clear()); await p.reload();
@@ -124,7 +135,7 @@ async function png(p, text) {
     await p.locator('a.plan', { hasText: 'Bäckerei Frischknecht' }).click();
     await p.waitForSelector('.canvas svg image'); await p.waitForTimeout(400);
     t = await tools(p);
-    ok(t.includes('Köderbox klein') && t.includes('Insektenmonitor') && t.includes('Artikel'), 'Demo-Schädlingsbekämpfung: eigene Artikel wie bisher in der Werkzeugleiste');
+    ok(t.includes('Köderbox klein') && t.includes('Insektenmonitor') && t.includes('Artikel'), 'Demo-Schädlingsbekämpfung: eigene Artikel wie bisher im Menü «Hinzufügen»');
     ok(await p.locator('#art-start').count() === 0, 'Demo-Schädlingsbekämpfung: kein Hinweis auf fehlende Artikel');
   } catch (e) {
     errors.push('Abbruch: ' + e.message);

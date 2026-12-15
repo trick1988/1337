@@ -48,6 +48,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     uid.current = userId; setLoading(true); void refresh();
   }), [refresh]);
   useEffect(() => backend.onRecovery(() => { storeRecovery(true); setRecovery(true); }), []);
+  // Alle 5 Minuten still nachsehen, solange die App offen ist: Ein geschlossenes Konto oder eine gesperrte Firma
+  // sieht so bald den Hinweis statt leerer Listen (die Daten sperrt die Datenbank ohnehin sofort).
+  const signedIn = !!me;
+  useEffect(() => {
+    if (!signedIn) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void refresh(true); }, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [signedIn, refresh]);
   const endRecovery = useCallback(() => { storeRecovery(false); setRecovery(false); }, []);
 
   const signOut = useCallback(async () => {

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
+import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company, CompanyRegistration, Employee, LicenseRequest, ModuleKey, PermMap, Profile, Scope, Trick2Billing, Trick2Contact, Trick2Invoice } from './types';
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
@@ -187,7 +187,8 @@ export function supabaseBackend(url: string, key: string): Backend {
     async createCompany(input) {
       const { modules, price_per_license, ...rest } = input;
       const res = await invoke({ action: 'create_company', ...rest }) as { id?: string } | null;
-      if (!res?.id || (!modules && price_per_license === undefined)) return;
+      if (!res?.id) throw new Error('Die Firma konnte nicht angelegt werden.');
+      if (!modules && price_per_license === undefined) return res.id;
       // Auswahl der Module und eigener Preis (die Firma ist schon angelegt, mit allen Modulen)
       try {
         if (modules) check(await sb.rpc('set_company_modules', { p_company: res.id, p_modules: modules }));
@@ -195,6 +196,17 @@ export function supabaseBackend(url: string, key: string): Backend {
       } catch (x) {
         throw new Error(`Die Firma ist angelegt, aber Module oder Preis konnten nicht gespeichert werden (${(x as Error).message}). Bitte unter «Einsehen» anpassen.`);
       }
+      return res.id;
+    },
+    async registerCompany(i) {
+      check(await sb.rpc('register_company', { p_company: i.company_name, p_address: i.address, p_phone: i.phone, p_mask: i.mask, p_licenses: i.licenses,
+        p_admin_name: i.admin_name, p_admin_email: i.admin_email, p_note: i.note, p_website: i.website }));
+    },
+    async listRegistrations() {
+      return check(await sb.from('company_registrations').select('*').order('created_at', { ascending: false }).limit(200)) as CompanyRegistration[];
+    },
+    async handleRegistration(id, companyId, answer = '') {
+      check(await sb.rpc('handle_registration', { p_id: id, p_company: companyId, p_answer: answer }));
     },
     async updateCompany(id, patch) { check(await sb.from('companies').update(patch).eq('id', id)); },
     async setCompanyModule(id, module, on) {

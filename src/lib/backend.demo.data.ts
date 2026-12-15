@@ -45,7 +45,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
   jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
-  plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null },
+  plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null, vehicle_id: null, machine_id: null, ref_name: null },
   plan_areas: { color: '#2563EB', note: null, assignee_id: null },
   time_entries: { end_time: null, break_min: 0, job_id: null, note: null },
   stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
@@ -99,8 +99,8 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
   stock_moves: [['biocide_uses', 'stock_move_id', 'null']],
   biocides: [['biocide_uses', 'biocide_id', 'null']],
-  vehicles: [['service_logs', 'vehicle_id', 'del'], ['vehicle_receipts', 'vehicle_id', 'null']],
-  machines: [['service_logs', 'machine_id', 'del']],
+  vehicles: [['service_logs', 'vehicle_id', 'del'], ['vehicle_receipts', 'vehicle_id', 'null'], ['plan_items', 'vehicle_id', 'null']],
+  machines: [['service_logs', 'machine_id', 'del'], ['plan_items', 'machine_id', 'null']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
@@ -443,6 +443,14 @@ export function demoData(ctx: Ctx): DataApi {
     }
   }
   const pushHook = (t: Table, o: Row | null, n: Row | null) => { if (t === 'jobs') jobPush(o, n); if (t === 'shifts') shiftPush(o, n); };
+  // Name eines Fahrzeugs oder einer Maschine im Plan (wie vehicle_label / machine_label in 0035_plan_objekte.sql)
+  const vehicleLabel = (v: Row) => { const mm = [v.make, v.model].map((q) => String(q ?? '').trim()).filter(Boolean).join(' '); return (String(v.plate ?? '').trim() + (mm ? ' · ' + mm : '')).slice(0, 120); };
+  const machineLabel = (m: Row) => String(m.name ?? '').trim().slice(0, 120);
+  /** Umbenannt: Beschriftung in allen Plänen nachführen (wie plan_ref_sync) */
+  function planRefSync(t: Table, x: Row) {
+    if (t === 'vehicles') rowsOf('plan_items').filter((y) => y.vehicle_id === x.id).forEach((y) => { y.ref_name = vehicleLabel(x); });
+    if (t === 'machines') rowsOf('plan_items').filter((y) => y.machine_id === x.id).forEach((y) => { y.ref_name = machineLabel(x); });
+  }
   function monGuard(t: Table, x: Row, old?: Row) {
     // Fläche einer Person zuweisen: nur aktive Personen der eigenen Firma (wie plan_area_assignee_guard)
     if (t === 'plan_areas' && x.assignee_id && (!old || x.assignee_id !== old.assignee_id) && !activeHere(x.assignee_id)) fail('Diese Person ist nicht aktiv in Ihrer Firma.');
@@ -464,8 +472,31 @@ export function demoData(ctx: Ctx): DataApi {
       if (same.some((y) => y.key === x.key)) fail('Diesen Artikel gibt es schon.');
     }
     if (t === 'plan_items') {
+      // wie plan_items_guard in 0035_plan_objekte.sql: Artikel, Fahrzeug (_fz) oder Maschine (_ma)
+      const asset = (k: unknown) => k === '_fz' || k === '_ma';
+      x.vehicle_id ??= null; x.machine_id ??= null;
       if ((!old || x.plan_id !== old.plan_id) && !rowsOf('plans').some((y) => y.id === x.plan_id && y.company_id === x.company_id)) fail('Plan nicht gefunden.');
-      if ((!old || x.article !== old.article) && !rowsOf('plan_articles').some((y) => y.key === x.article && y.company_id === x.company_id)) fail('Unbekannter Artikel.');
+      if (!old || x.article !== old.article) {
+        if (old && (asset(x.article) || asset(old.article))) fail('Fahrzeuge und Maschinen lassen sich nicht in einen Artikel umwandeln. Entfernen Sie den Punkt und setzen Sie ihn neu.');
+        else if (x.article === '_fz') { if (!x.vehicle_id) fail('Bitte ein Fahrzeug wählen.'); }
+        else if (x.article === '_ma') { if (!x.machine_id) fail('Bitte eine Maschine wählen.'); }
+        else if (!rowsOf('plan_articles').some((y) => y.key === x.article && y.company_id === x.company_id)) fail('Unbekannter Artikel.');
+      }
+      if (x.vehicle_id && x.machine_id) fail('Ein Punkt ist entweder ein Fahrzeug oder eine Maschine.');
+      if (x.vehicle_id && x.article !== '_fz') fail('Bitte ein Fahrzeug wählen.');
+      if (x.machine_id && x.article !== '_ma') fail('Bitte eine Maschine wählen.');
+      if (x.vehicle_id) {
+        const v = rowsOf('vehicles').find((y) => y.id === x.vehicle_id && y.company_id === x.company_id) ?? fail('Fahrzeug nicht gefunden.');
+        if ((!old || x.vehicle_id !== old.vehicle_id) && !(has('fahrzeuge') && assetVisible('fahrzeuge', v))) fail('Fahrzeug nicht gefunden.');
+        if (rowsOf('plan_items').some((y) => y.id !== x.id && y.plan_id === x.plan_id && y.vehicle_id === x.vehicle_id)) fail('Dieses Fahrzeug ist schon in diesem Plan.');
+        x.ref_name = vehicleLabel(v);
+      } else if (x.machine_id) {
+        const m = rowsOf('machines').find((y) => y.id === x.machine_id && y.company_id === x.company_id) ?? fail('Maschine nicht gefunden.');
+        if ((!old || x.machine_id !== old.machine_id) && !(has('maschinen') && assetVisible('maschinen', m))) fail('Maschine nicht gefunden.');
+        if (rowsOf('plan_items').some((y) => y.id !== x.id && y.plan_id === x.plan_id && y.machine_id === x.machine_id)) fail('Diese Maschine ist schon in diesem Plan.');
+        x.ref_name = machineLabel(m);
+      } else x.ref_name = old && asset(x.article) ? old.ref_name ?? null : null;
+      if (asset(x.article) && x.status === 'befall') fail('Bei Fahrzeugen und Maschinen gibt es OK oder Defekt, keinen Befall.');
       if (Math.abs(Number(x.lx)) > 20000 || Math.abs(Number(x.ly)) > 20000) fail('Die Beschriftung liegt zu weit vom Plan entfernt.');
     }
     if (t === 'plan_item_photos') {
@@ -1304,6 +1335,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'invoices') leadsFromInvoice(x!);
       if (t === 'jobs') leadsFromJob(x!, before);
       if (t === 'payslips') claimSync(x!);
+      planRefSync(t, x!);
       await ctx.done();
     },
     async remove(t, id) {

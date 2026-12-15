@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import { addr, FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend, isDemo } from '../../lib/backend';
-import { articleFallback, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove, type BiocideUse } from '../../lib/data';
+import { articleFallback, assetLook, isAssetKey, crewOf, sortRates, type CompanySettings, type Customer, type FlatRate, type Job, type Plan, type PlanArticle, type PlanItem, type Site, type StockItem, type StockMove, type BiocideUse } from '../../lib/data';
 import { imageForPdf, reportPhoto } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { companyLogo, type Logo } from '../../lib/logo';
@@ -47,9 +47,10 @@ async function loadCtx(job: Job, me: ReturnType<typeof useMe>): Promise<Ctx> {
       const items = lists.flat();
       const artName = (k: string) => arts.find((a) => a.key === k)?.name ?? articleFallback(k).name;
       checks = {
-        total: items.length,
+        // Fahrzeuge und Maschinen im Plan (0035_plan_objekte.sql) zählen nicht als Fallen, ein Defekt erscheint aber im Rapport
+        total: items.filter((i) => !isAssetKey(i.article)).length,
         bad: items.filter((i) => i.status === 'befall' || i.status === 'defekt')
-          .map((i) => ({ code: i.code, label: artName(i.article), status: i.status === 'befall' ? 'Befall' : 'Defekt', note: i.note }))
+          .map((i) => ({ code: i.code, label: isAssetKey(i.article) ? i.ref_name || assetLook(i.article).name : artName(i.article), status: i.status === 'befall' ? 'Befall' : 'Defekt', note: i.note }))
       };
     }
   }

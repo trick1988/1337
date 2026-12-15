@@ -58,6 +58,15 @@ async function pdfText(buf) {
   return { pages: doc.numPages, text: out };
 }
 
+/** Im Menü «Hinzufügen» wählen, was beim nächsten Klick in den Plan kommt */
+const pick = async (p, name) => { await p.locator('#mon-add').click(); await p.locator('.addmenu [role=option]', { hasText: name }).first().click(); };
+/** Einträge im Menü «Hinzufügen» (Menü danach wieder zu) */
+const menuOpts = async (p) => {
+  await p.locator('#mon-add').click(); await p.waitForSelector('.addmenu');
+  const o = (await p.locator('.addmenu [role=option] .addtx b').allInnerTexts()).map((t) => t.trim());
+  await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+  return o;
+};
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'de-CH' });
@@ -68,9 +77,9 @@ async function pdfText(buf) {
   await p.screenshot({ path: S + 'mon-1-start.png' });
 
   // ---------- 1. Beschriftung frei ziehen, Punkt bleibt ----------
-  ok(await seen(p.locator('.etools .tool', { hasText: 'Insektenmonitor' })), 'Eigener Artikel «Insektenmonitor» steht in der Werkzeugleiste');
+  ok((await menuOpts(p)).includes('Insektenmonitor'), 'Eigener Artikel «Insektenmonitor» steht im Menü «Hinzufügen»');
   ok(await seen(lbl(p, 'Insektenmonitor (IM001)')), 'Falle IM001 mit eigenem Artikel ist im Plan');
-  await p.locator('.etools .tool', { hasText: 'Köderbox mittel' }).click();
+  await pick(p, 'Köderbox mittel');
   const n0 = (await db(p)).data.plan_items.length;
   const before = await item(p, 'KBM001');
   const cv = await p.locator('.canvas').boundingBox();
@@ -127,8 +136,8 @@ async function pdfText(buf) {
   ok(await seen(p.locator('.artrow.off', { hasText: 'Insektenmonitor' })), 'Insektenmonitor ausgeblendet');
   await p.locator('.modal footer').getByRole('button', { name: 'Schliessen' }).click();
   await p.waitForTimeout(300);
-  ok(await p.locator('.etools .tool', { hasText: 'Insektenmonitor' }).count() === 0 && await lbl(p, 'Insektenmonitor (IM001)').count() === 1, 'Ausgeblendet: nicht mehr in der Werkzeugleiste, bestehende Falle bleibt');
-  await p.locator('.etools .tool', { hasText: 'Fliegenlampe' }).click();
+  ok(!(await menuOpts(p)).includes('Insektenmonitor') && await lbl(p, 'Insektenmonitor (IM001)').count() === 1, 'Ausgeblendet: nicht mehr im Menü «Hinzufügen», bestehende Falle bleibt');
+  await pick(p, 'Fliegenlampe');
   const img3 = await p.locator('.canvas svg image').boundingBox();
   await p.mouse.click(img3.x + img3.width * 0.3, img3.y + img3.height * 0.45);
   ok(await seen(lbl(p, 'Fliegenlampe (FL001)')), 'Fliegenlampe gesetzt: Nummer FL001');
@@ -204,7 +213,7 @@ async function pdfText(buf) {
   await r.evaluate(() => { const d = JSON.parse(localStorage.getItem('trick2-demo-v21')); d.session = null; localStorage.setItem('trick2-demo-v21', JSON.stringify(d)); });
   await loginMail(r, 'daniel.steiner@muster-sb.ch');
   await openPlan(r);
-  ok(await r.locator('.etools .tool', { hasText: 'Fliegenlampe' }).count() === 0 && await r.locator('.etools .tool', { hasText: /^Artikel$/ }).count() === 0, 'Daniel (nur lesen): keine Artikel-Werkzeuge');
+  ok(await r.locator('#mon-add').count() === 0 && await r.locator('.etools .tool', { hasText: /^Artikel$/ }).count() === 0, 'Daniel (nur lesen): kein Menü «Hinzufügen», keine Artikel-Werkzeuge');
   const kb = await (async () => { const d = await db(r); return d.data.plan_items.find((i) => i.code === 'KBM001' && i.plan_id === PLAN); })();
   await drag(r, lbl(r, 'Köderbox mittel (KBM001)'), 300, 300);
   const kb2 = (await db(r)).data.plan_items.find((i) => i.id === kb.id);

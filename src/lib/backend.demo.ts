@@ -1,6 +1,6 @@
 // Demo-Modus: dieselben Regeln wie in der Datenbank, aber nur im Browser.
 // Wird verwendet, wenn keine Supabase-Zugangsdaten gesetzt sind.
-import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type Employee, type LicenseRequest, type ModuleKey, type Perm, type PermMap, type Profile } from './types';
+import { LICENSE_PRICE, type AuditEntry, type Backend, type Company, type CompanyRegistration, type Employee, type LicenseRequest, type ModuleKey, type Perm, type PermMap, type Profile } from './types';
 import { MODULES, isPersonModule } from './modules';
 import { localISO } from './format';
 import type { Row } from './data';
@@ -11,7 +11,7 @@ import { demoBackup, type BackupStore } from './backend.demo.backup';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; reg?: CompanyRegistration[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string> }
 
 export const DEMO_PASSWORD = 'demo1234';
 const KEY = 'trick2-demo-v21';  // v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
@@ -203,6 +203,8 @@ export function demoBackend(): Backend {
       // früherer Schalter: stellt wie fleet_all_sync in 0018 die Auswahl bei den Fahrzeugen um
       if (patch.fleet_all !== undefined && !!patch.fleet_all !== !!x.fleet_all && x.perms.fahrzeuge) x.perms.fahrzeuge = { ...x.perms.fahrzeuge, scope: patch.fleet_all ? 'alle' : 'eigene', people: [] };
       if (patch.price_free !== undefined && !!patch.price_free !== !!x.price_free) log(x.company_id, `Preise selbst eintragen ${x.full_name}: ${patch.price_free ? 'erlaubt' : 'nicht mehr erlaubt'}`);
+      // wie profile_closed (0033): Datum «geschlossen seit» setzt nur das Schliessen
+      if (patch.active !== undefined && patch.active !== x.active) x.closed_at = patch.active ? null : nowISO();
       Object.assign(x, patch);
       await done();
     },
@@ -301,6 +303,37 @@ export function demoBackend(): Backend {
       db.users.push({ id: 'u' + ++db.seq, company_id: id, role: 'admin', full_name: input.admin_name, email, job_title: 'Administration', active: true, created_at: nowISO(), password: input.admin_password, perms: {} });
       log(id, `Firma ${input.name} mit Admin ${input.admin_name} angelegt`);
       if (input.modules) setModules(id, input.modules);
+      await done();
+      return id;
+    },
+    // wie register_company und handle_registration (0034_registrierung.sql)
+    async registerCompany(i) {
+      await wait();
+      if (i.website.trim()) return;
+      const email = i.admin_email.trim().toLowerCase();
+      if (i.company_name.trim().length < 2) fail('Bitte den Namen der Firma angeben.');
+      if (!['schaedling', 'facility', 'sicherheit', 'handwerk', 'transport', 'anderes'].includes(i.mask)) fail('Bitte eine Maske wählen.');
+      if (i.admin_name.trim().length < 2) fail('Bitte Vor- und Nachname der Person angeben, die Trick2 verwaltet.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) fail('Bitte eine gültige E-Mail-Adresse angeben.');
+      if (!Number.isInteger(i.licenses) || i.licenses < 1 || i.licenses > 500) fail('Bitte 1 bis 500 Mitarbeitende angeben.');
+      if (i.address.length > 200 || i.phone.length > 40 || i.note.length > 1000) fail('Eine Angabe ist zu lang.');
+      db.reg ??= [];
+      if (db.reg.some((r) => r.admin_email === email && r.status === 'offen')) fail('Für diese E-Mail ist bereits eine Anmeldung bei Trick2 in Bearbeitung. Wir melden uns bei Ihnen.');
+      db.reg.unshift({ id: 'r' + ++db.seq, company_name: i.company_name.trim().replace(/\s+/g, ' '), address: i.address.trim(), phone: i.phone.trim(), mask: i.mask, licenses: i.licenses,
+        admin_name: i.admin_name.trim().replace(/\s+/g, ' '), admin_email: email, note: i.note.trim(), status: 'offen', company_id: null, answer: '', created_at: nowISO(), handled_at: null, handled_by_name: null });
+      save();
+    },
+    async listRegistrations() {
+      await wait();
+      if (!isSuper()) fail('Nicht erlaubt.');
+      return [...(db.reg ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async handleRegistration(id, companyId, answer = '') {
+      if (!isSuper()) fail('Nur Trick2 bearbeitet Anmeldungen.');
+      const r = (db.reg ?? []).find((x) => x.id === id) ?? fail('Anmeldung nicht gefunden.');
+      if (r.status !== 'offen') fail('Diese Anmeldung ist bereits bearbeitet.');
+      if (companyId && !db.companies.some((c) => c.id === companyId)) fail('Firma nicht gefunden.');
+      Object.assign(r, { status: companyId ? 'angelegt' : 'abgelehnt', company_id: companyId, answer: answer.trim(), handled_at: nowISO(), handled_by_name: me()?.full_name ?? null });
       await done();
     },
     async updateCompany(id, patch) {

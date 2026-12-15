@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { backend } from '../lib/backend';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../lib/backend.demo';
 import { LogoMark } from '../components/Logo';
@@ -106,6 +107,7 @@ export default function Login({ authError }: { authError: string | null }) {
           <button className="btn pri" disabled={busy}>{busy ? 'Anmelden …' : 'Anmelden'}</button>
           <button type="button" className="linkbtn" onClick={() => void forgot()}>Passwort vergessen?</button>
         </form>
+        <p className="lreg">Neu bei Trick2? <Link to="/registrieren">Firma registrieren</Link><span className="lfree">30 Tage kostenlos testen</span></p>
         {demo && (
           <div className="card demo-acc">
             <h2>Demo-Zugänge</h2>

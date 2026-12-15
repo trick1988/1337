@@ -197,6 +197,13 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntraile
   // Im Auftrag erfassen und am ersten Tag wieder löschen
   d = await db(p);
   const job = d.data.jobs.find((j) => j.title === 'Monitoring-Kontrolle Köderboxen');
+  // Der erfasste Einsatz im Auftrag ist älter als ein Tag, an jedem Wochentag (die Demo legt ihn auf den Montag 16 Uhr)
+  await p.evaluate(({ k, jid }) => {
+    const s = JSON.parse(localStorage.getItem(k));
+    s.data.biocide_uses.filter((u) => u.job_id === jid).forEach((u) => { u.created_at = new Date(Date.now() - 3 * 864e5).toISOString(); });
+    localStorage.setItem(k, JSON.stringify(s));
+  }, { k: KEY, jid: job.id });
+  await p.reload(); await p.waitForSelector('.tiles, .content');
   await go(p, `/m/einsatzplanung/auftrag/${job.id}`, 'text=Eingesetzte Mittel (Biozide)');
   const card = p.locator('section.card', { hasText: 'Eingesetzte Mittel (Biozide)' });
   ok(await seen(card.getByText('150 g Köderblock Difenacoum 25 ppm')), 'Auftrag zeigt das eingesetzte Mittel');

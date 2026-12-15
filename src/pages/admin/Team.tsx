@@ -34,7 +34,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
   const [company, setCompany] = useState<Company | null>(null);
   const [emps, setEmps] = useState<Employee[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
-  const [dlg, setDlg] = useState<null | 'new' | 'lic' | 'req' | 'pw' | 'log'>(null);
+  const [dlg, setDlg] = useState<null | 'new' | 'lic' | 'req' | 'pw' | 'log' | 'close'>(null);
   const [reqs, setReqs] = useState<LicenseRequest[]>([]);
   // Lizenzen ändert nur der Superadmin; der Firmen-Admin fordert weitere bei Trick2 an
   const superView = me.profile.role === 'superadmin';
@@ -126,7 +126,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
           {emps.map((e) => (
             <button key={e.id} role="option" aria-selected={e.id === sel} className={'emp' + (e.id === sel ? ' on' : '') + (e.active ? '' : ' off')} onClick={() => setSel(e.id)}>
               <Avatar name={e.full_name} />
-              <span className="who"><b>{e.full_name}</b><span>{e.job_title ?? ''}{e.role === 'admin' ? ' · Admin' : ''}{e.active ? '' : ' · deaktiviert'}</span></span>
+              <span className="who"><b>{e.full_name}</b><span>{e.job_title ?? ''}{e.role === 'admin' ? ' · Admin' : ''}{e.active ? '' : ' · Konto geschlossen'}</span></span>
             </button>
           ))}
         </div>
@@ -142,7 +142,7 @@ export function TeamManager({ companyId }: { companyId: string }) {
             </div>
             <div className="rsettings">
               <label className="row"><Toggle on={cur.active} label="Zugang aktiv" disabled={cur.id === me.profile.id}
-                onChange={(v) => void run(() => backend.updateEmployee(cur.id, { active: v }), v ? `${cur.full_name} ist wieder aktiv.` : `${cur.full_name} ist deaktiviert und braucht keine Lizenz mehr.`)} />Zugang aktiv</label>
+                onChange={(v) => { if (!v) { setDlg('close'); return; } void run(() => backend.updateEmployee(cur.id, { active: true }), `Das Konto von ${cur.full_name} ist wieder offen und belegt eine Lizenz.`); }} />Zugang aktiv</label>
               <label className="row"><Toggle on={cur.role === 'admin'} label="Administrator" disabled={cur.id === me.profile.id}
                 onChange={(v) => void run(() => backend.updateEmployee(cur.id, { role: v ? 'admin' : 'mitarbeiter' }), v ? `${firstName(cur.full_name)} ist jetzt Admin.` : `${firstName(cur.full_name)} ist jetzt Mitarbeiter/in.`)} />Administrator</label>
               {cur.role !== 'admin' && company.modules.includes('buchhaltung') && (
@@ -156,6 +156,10 @@ export function TeamManager({ companyId }: { companyId: string }) {
                     onChange={(v) => { setEmps((list) => list!.map((e) => (e.id === cur.id ? { ...e, price_free: v } : e))); void run(() => backend.updateEmployee(cur.id, { price_free: v }), v ? `${firstName(cur.full_name)} darf jetzt beim Abschliessen Preise selbst eintragen.` : `${firstName(cur.full_name)} übernimmt nur noch die Pauschalen mit festem Preis.`); }} />Preise selbst eintragen</label>
               )}
             </div>
+            {!cur.active && (
+              <p className="note closed"><b>Konto geschlossen{cur.closed_at ? ` seit ${dateCH(cur.closed_at)}` : ''}.</b> {firstName(cur.full_name)} kann sich nicht mehr anmelden und belegt keine Lizenz.
+                Zeiten, Rapporte, Spesen und Dokumente bleiben gespeichert. Mit «Zugang aktiv» öffnen Sie das Konto wieder, sofern eine Lizenz frei ist.</p>
+            )}
             {cur.role === 'admin' ? (
               <p className="note">Administratoren sehen alle gebuchten Module und verwalten Mitarbeitende, Rechte und Lizenzen.</p>
             ) : (
@@ -230,6 +234,19 @@ export function TeamManager({ companyId }: { companyId: string }) {
       {dlg === 'pw' && cur && <PasswordDialog name={cur.full_name} onClose={() => setDlg(null)}
         onSave={(pw) => run(async () => { await backend.setEmployeePassword(cur.id, pw); setDlg(null); }, 'Neues Passwort gespeichert.')} />}
       {dlg === 'log' && <AuditDialog companyId={company.id} onClose={() => setDlg(null)} />}
+      {dlg === 'close' && cur && (
+        <Modal title="Konto schliessen?" onClose={() => setDlg(null)} footer={<><button className="btn" onClick={() => setDlg(null)}>Abbrechen</button>
+          <button className="btn pri" onClick={() => void run(async () => { await backend.updateEmployee(cur.id, { active: false }); setDlg(null); },
+            `Das Konto von ${cur.full_name} ist geschlossen. Die Lizenz ist frei für eine neue Person.`)}>Konto schliessen</button></>}>
+          <p>Arbeitet {cur.full_name} nicht mehr bei {superView ? company.name : 'Ihnen'}? Nach dem Schliessen:</p>
+          <ul className="closelist">
+            <li><b>Kein Zugriff mehr:</b> {firstName(cur.full_name)} wird auf allen Geräten abgemeldet und kann sich nicht mehr anmelden.</li>
+            <li><b>Lizenz frei:</b> Sie können damit sofort eine neue Person anlegen.</li>
+            <li><b>Alles bleibt gespeichert:</b> Zeiten, Rapporte, Spesen, Lohnbelege und Dokumente. Das Konto wird nicht gelöscht.</li>
+          </ul>
+          <p className="muted small">Kommt {firstName(cur.full_name)} zurück, öffnen Sie das Konto mit «Zugang aktiv» wieder.</p>
+        </Modal>
+      )}
       {pick && 'mod' in pick && cur && cur.perms[pick.mod] && (
         <PeopleDialog who={cur.full_name} module={MODULES.find((x) => x.key === pick.mod)!.label} people={others}
           initial={cur.perms[pick.mod]!.scope === 'personen' ? cur.perms[pick.mod]!.people : []} onClose={() => setPick(null)}
@@ -254,7 +271,8 @@ function NewEmployeeDialog({ company, free, superView, pending, onClose, onSave,
     return (
       <Modal title="Alle Lizenzen vergeben" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Abbrechen</button>
         <button className="btn pri" onClick={onLicense}>{superView ? 'Lizenzen anpassen' : pending ? 'Anfrage ändern' : 'Lizenzen anfordern'}</button></>}>
-        <p>{superView ? 'Die Firma nutzt' : 'Sie nutzen'} {company.used} von {company.license_count} Lizenzen. Für eine weitere Person braucht es eine zusätzliche Lizenz ({chf(company.price_per_license)} pro Monat). Deaktivierte Zugänge belegen keine Lizenz.</p>
+        <p>{superView ? 'Die Firma nutzt' : 'Sie nutzen'} {company.used} von {company.license_count} Lizenzen. Für eine weitere Person braucht es eine zusätzliche Lizenz ({chf(company.price_per_license)} pro Monat). Geschlossene Konten belegen keine Lizenz.</p>
+        <p className="note">Arbeitet jemand nicht mehr {superView ? 'in der Firma' : 'bei Ihnen'}? Schliessen Sie das Konto dieser Person (Schalter «Zugang aktiv»). Die Lizenz wird frei für die neue Person, alle Daten bleiben gespeichert.</p>
         {!superView && <p className="muted small">{pending ? `Ihre Anfrage über ${pending} weitere ${pending === 1 ? 'Lizenz' : 'Lizenzen'} ist bei Trick2 in Bearbeitung.` : 'Weitere Lizenzen fordern Sie bei Trick2 an. Nach der Bezahlung schaltet Trick2 sie frei.'}</p>}
       </Modal>
     );

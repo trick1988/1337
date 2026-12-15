@@ -34,6 +34,8 @@ export interface Profile {
   email: string;
   job_title: string | null;
   active: boolean;
+  /** seit wann das Konto geschlossen ist (nur bei active = false, 0033_konten_schliessen.sql) */
+  closed_at?: string | null;
   created_at: string;
   /** darf Löhne verwalten (vom Admin vergeben, 0008_loehne_lager.sql) */
   payroll?: boolean;
@@ -52,6 +54,32 @@ export type PermMap = Partial<Record<ModuleKey, Perm>>;
 export interface Employee extends Profile { perms: PermMap }
 
 export interface Me { profile: Profile; company: Company | null; perms: PermMap }
+
+/** Selbst-Registrierung einer Firma mit Maske (0034_registrierung.sql); anlegen oder ablehnen kann nur der Superadmin */
+export interface CompanyRegistration {
+  id: string;
+  company_name: string;
+  address: string;
+  phone: string;
+  /** Schlüssel der Maske (src/lib/masks.ts) */
+  mask: string;
+  licenses: number;
+  admin_name: string;
+  admin_email: string;
+  note: string;
+  status: 'offen' | 'angelegt' | 'abgelehnt';
+  company_id: string | null;
+  answer: string;
+  created_at: string;
+  handled_at: string | null;
+  handled_by_name: string | null;
+}
+export interface NewRegistration {
+  company_name: string; address: string; phone: string; mask: string; licenses: number;
+  admin_name: string; admin_email: string; note: string;
+  /** verstecktes Feld gegen Formular-Roboter: bleibt leer */
+  website: string;
+}
 
 /** Anfrage einer Firma für weitere Lizenzen; freischalten oder ablehnen kann nur der Superadmin (0019) */
 export interface LicenseRequest {
@@ -204,7 +232,14 @@ export interface Backend {
   backupBundle(): Promise<BackupBundle>;
   listCompanies(): Promise<Company[]>;
   getCompany(id: string): Promise<Company>;
-  createCompany(input: NewCompany): Promise<void>;
+  /** legt Firma und Admin an, gibt die ID der neuen Firma zurück */
+  createCompany(input: NewCompany): Promise<string>;
+  /** ohne Login: Firma meldet sich an (nur Anmeldung, keine Firma, kein Login) */
+  registerCompany(input: NewRegistration): Promise<void>;
+  /** Superadmin: Anmeldungen, neueste zuerst */
+  listRegistrations(): Promise<CompanyRegistration[]>;
+  /** Superadmin: Anmeldung abschliessen; companyId = angelegte Firma, null = abgelehnt */
+  handleRegistration(id: string, companyId: string | null, answer?: string): Promise<void>;
   updateCompany(id: string, patch: CompanyPatch): Promise<void>;
   setCompanyModule(id: string, module: ModuleKey, on: boolean): Promise<void>;
   /** Superadmin: Module der Firma auf einmal setzen (alle oder eine Auswahl), 0024_module_auswahl.sql */

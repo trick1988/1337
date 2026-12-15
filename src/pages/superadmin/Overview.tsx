@@ -5,8 +5,11 @@ import { Icon } from '../../components/Icon';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import { chf, dateCH, daysUntil, localISO, randomPassword } from '../../lib/format';
-import { LICENSE_PRICE, type Company, type ModuleKey } from '../../lib/types';
+import { LICENSE_PRICE, type Company, type CompanyRegistration, type ModuleKey } from '../../lib/types';
 import { MODULES } from '../../lib/modules';
+import { BRANCHES, MASKS, maskByKey, maskModules, type MaskDef } from '../../lib/masks';
+import { MaskPicker } from '../../components/MaskPicker';
+import { Registrations } from './Registrations';
 import { LicenseRequests } from './LicenseRequests';
 import { BackupAlert } from './Backup';
 
@@ -19,6 +22,8 @@ export default function Overview() {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [add, setAdd] = useState(false);
+  const [fromReg, setFromReg] = useState<CompanyRegistration | null>(null); // Firma aus einer Anmeldung anlegen
+  const [regKey, setRegKey] = useState(0);
   const load = () => backend.listCompanies().then(setList).catch((x) => setErr((x as Error).message));
   useEffect(() => { void load(); }, []);
 
@@ -49,6 +54,7 @@ export default function Overview() {
             <div className="kpi"><span>Lizenzumsatz pro Monat ({lic} Lizenzen)</span><b>{chf(revenue)}</b></div>
             <div className="kpi"><span>Abos zur Verlängerung (30 Tage)</span><b className={renew ? 'amber' : ''}>{renew}</b></div>
           </div>
+          <Registrations key={regKey} onCreate={(r) => setFromReg(r)} />
           <LicenseRequests companies={list} onChanged={() => void load()} />
           <div className="search"><Icon name="search" size={18} /><label htmlFor="sa-q" className="sr">Suche</label><input id="sa-q" placeholder="Firma, Branche oder Admin suchen" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="tw">
@@ -77,54 +83,82 @@ export default function Overview() {
         </>
       )}
       {add && <NewCompanyDialog onClose={() => setAdd(false)} onDone={() => { setAdd(false); void load(); }} />}
+      {fromReg && <NewCompanyDialog reg={fromReg} onClose={() => setFromReg(null)} onDone={() => { setFromReg(null); setRegKey((k) => k + 1); void load(); }} />}
     </AppShell>
   );
 }
 
-function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function NewCompanyDialog({ reg, onClose, onDone }: { reg?: CompanyRegistration; onClose: () => void; onDone: () => void }) {
   const inYear = new Date(); inYear.setFullYear(inYear.getFullYear() + 1);
-  const [f, setF] = useState({ name: '', branch: 'Schädlingsbekämpfung', address: '', license_count: 5, trial: true, admin_name: '', admin_email: '', admin_password: randomPassword() });
-  const [pick, setPick] = useState(false); // false = alle Module, true = einzeln auswählen
-  const [mods, setMods] = useState<ModuleKey[]>([]);
+  const regMask = reg ? maskByKey(reg.mask) ?? null : null;
+  const [f, setF] = useState({ name: reg?.company_name ?? '', branch: regMask ? regMask.branch || 'Andere' : '', address: reg?.address ?? '', license_count: reg?.licenses ?? 5, trial: true,
+    admin_name: reg?.admin_name ?? '', admin_email: reg?.admin_email ?? '', admin_password: randomPassword() });
+  const [mask, setMask] = useState<MaskDef | null>(regMask); // Pflicht: Branchenpaket mit passenden Modulen
+  const [mods, setMods] = useState<ModuleKey[]>(regMask ? maskModules(regMask) : []);
+  const [link, setLink] = useState(!!reg); // E-Mail «Passwort festlegen» an den Admin senden
   const [price, setPrice] = useState(LICENSE_PRICE);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const toggleMod = (k: ModuleKey, on: boolean) => setMods(on ? [...mods, k] : mods.filter((m) => m !== k));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'license_count' ? Number(e.target.value) : e.target.value });
   const until = (() => { const d = new Date(); d.setDate(d.getDate() + 30); return localISO(f.trial ? d : inYear); })();
+  function pickMask(m: MaskDef) {
+    setMask(m); setMods(maskModules(m)); setErr(null);
+    // Die Maske setzt die Branche; bei «Anderes» bleibt eine frei gewählte Branche stehen
+    const own = f.branch && !MASKS.some((x) => x.branch === f.branch);
+    setF({ ...f, branch: m.branch || (own ? f.branch : 'Andere') });
+  }
+  const fromMask = mask && mask.key !== 'anderes' ? maskModules(mask) : null;
+  const changed = fromMask ? MODULES.filter((m) => fromMask.includes(m.key) !== mods.includes(m.key)).length : 0;
   return (
-    <Modal title="Neues Unternehmen" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="newco" disabled={busy}>{busy ? 'Wird angelegt …' : 'Anlegen'}</button></>}>
+    <Modal title={reg ? 'Firma aus Anmeldung anlegen' : 'Neues Unternehmen'} onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn pri" form="newco" disabled={busy}>{busy ? 'Wird angelegt …' : 'Anlegen'}</button></>}>
       <form id="newco" className="form" onSubmit={async (e) => {
         e.preventDefault(); setErr(null);
-        if (pick && !mods.length) { setErr('Bitte mindestens ein Modul auswählen oder «Alle Module» wählen.'); return; }
+        if (!mask) { setErr('Bitte eine Maske wählen: Sie bestimmt die Module der Firma.'); document.getElementById('c-mask')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+        if (!mods.length) { setErr('Bitte mindestens ein Modul auswählen.'); return; }
+        if (!f.branch) { setErr('Bitte eine Branche wählen.'); return; }
         if (!(price >= 0)) { setErr('Bitte einen gültigen Preis pro Lizenz eingeben.'); return; }
         setBusy(true);
         try {
-          await backend.createCompany({ ...f, subscription_until: until, ...(pick ? { modules: MODULES.map((m) => m.key).filter((k) => mods.includes(k)) } : {}), ...(price !== LICENSE_PRICE ? { price_per_license: price } : {}) });
-          toast(`${f.name} ist angelegt. Zugang für ${f.admin_name}: ${f.admin_email}`); onDone();
+          const cid = await backend.createCompany({ ...f, subscription_until: until, ...(mods.length === MODULES.length ? {} : { modules: MODULES.map((m) => m.key).filter((k) => mods.includes(k)) }), ...(price !== LICENSE_PRICE ? { price_per_license: price } : {}) });
+          if (reg) await backend.handleRegistration(reg.id, cid);
+          let sent = '';
+          if (link) {
+            try { await backend.resetPassword(f.admin_email); sent = ` Die E-Mail zum Festlegen des Passworts ist an ${f.admin_email} unterwegs.`; }
+            catch { sent = ' Die E-Mail zum Festlegen des Passworts konnte nicht gesendet werden: bitte das Startpasswort mitteilen.'; }
+          }
+          toast(`${f.name} ist angelegt (Maske ${mask.label}). Zugang für ${f.admin_name}: ${f.admin_email}.${sent}`); onDone();
         }
         catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
       }}>
         <div className="row2">
           <div className="fl"><label htmlFor="c-n">Firmenname *</label><input id="c-n" required value={f.name} onChange={set('name')} /></div>
-          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>{['Schädlingsbekämpfung', 'Sicherheit', 'Gemeindeverwaltung', 'Werkhof', 'Hauswartung', 'Facility Management', 'Reinigung', 'Gartenbau', 'Andere'].map((b) => <option key={b}>{b}</option>)}</select></div>
+          <div className="fl"><label htmlFor="c-b">Branche</label><select id="c-b" value={f.branch} onChange={set('branch')}>
+            {!f.branch && <option value="">Zuerst Maske wählen</option>}
+            {[...BRANCHES, ...(f.branch && !BRANCHES.includes(f.branch) ? [f.branch] : [])].map((b) => <option key={b}>{b}</option>)}</select></div>
         </div>
         <div className="row2">
           <div className="fl"><label htmlFor="c-a">Adresse</label><input id="c-a" value={f.address} onChange={set('address')} placeholder="Strasse Nr., PLZ Ort" /></div>
           <div className="fl"><label htmlFor="c-l">Lizenzen</label><input id="c-l" type="number" min={1} max={500} value={f.license_count} onChange={set('license_count')} /></div>
         </div>
         <label className="row"><input type="checkbox" checked={f.trial} onChange={(e) => setF({ ...f, trial: e.target.checked })} />30 Tage Testphase (sonst Abo für 1 Jahr)</label>
-        <h3>Module &amp; Preis</h3>
-        <div className="modpick" role="radiogroup" aria-label="Module">
-          <label className="row"><input type="radio" name="c-mods" checked={!pick} onChange={() => setPick(false)} />Alle Module ({MODULES.length})</label>
-          <label className="row"><input type="radio" name="c-mods" checked={pick} onChange={() => setPick(true)} />Einzeln auswählen{pick ? ` (${mods.length} gewählt)` : ''}</label>
-        </div>
-        {pick && (
-          <div className="modlist" aria-label="Module auswählen">
-            {MODULES.map((m) => (
-              <label key={m.key} className="row"><input type="checkbox" checked={mods.includes(m.key)} onChange={(e) => toggleMod(m.key, e.target.checked)} /><Icon d={m.icon} size={18} />{m.label}</label>
-            ))}
-          </div>
+        <h3>Maske *</h3>
+        <p className="muted small">{reg ? `Die Firma hat bei der Anmeldung die Maske «${regMask?.label ?? reg.mask}» gewählt. ` : ''}Die Maske gibt der Firma die passenden Module. Einzelne Module nehmen Sie unten dazu oder weg, auch später jederzeit unter «Einsehen».</p>
+        <MaskPicker id="c-mask" name="c-mask" value={mask?.key ?? null} onChange={pickMask} />
+        {mask && (
+          <>
+            <div className="modbar">
+              <span><b>{mods.length} von {MODULES.length}</b> Modulen{fromMask ? (changed ? ` · ${changed} ${changed === 1 ? 'Änderung' : 'Änderungen'} zur Maske` : ' · wie die Maske') : ''}</span>
+              {fromMask && changed > 0 && <button type="button" className="btn sm" onClick={() => setMods(fromMask)}>Wie Maske</button>}
+              <button type="button" className="btn sm" disabled={mods.length === MODULES.length} onClick={() => setMods(MODULES.map((m) => m.key))}>Alle</button>
+              <button type="button" className="btn sm" disabled={!mods.length} onClick={() => setMods([])}>Keine</button>
+            </div>
+            <div className="modlist" aria-label="Module auswählen">
+              {MODULES.map((m) => (
+                <label key={m.key} className="row"><input type="checkbox" checked={mods.includes(m.key)} onChange={(e) => toggleMod(m.key, e.target.checked)} /><Icon d={m.icon} size={18} />{m.label}</label>
+              ))}
+            </div>
+          </>
         )}
         <div className="row2">
           <div className="fl"><label htmlFor="c-p">Preis pro Lizenz und Monat (Fr.)</label><input id="c-p" type="number" min={0} step={1} value={price} onChange={(e) => setPrice(e.target.value === '' ? NaN : Number(e.target.value))} /></div>
@@ -136,7 +170,8 @@ function NewCompanyDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
           <div className="fl"><label htmlFor="c-ae">E-Mail (Login) *</label><input id="c-ae" type="email" required value={f.admin_email} onChange={set('admin_email')} /></div>
         </div>
         <div className="fl"><label htmlFor="c-ap">Startpasswort *</label><input id="c-ap" required minLength={8} value={f.admin_password} onChange={set('admin_password')} /></div>
-        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * (price >= 0 ? price : 0))} pro Monat · {pick ? `${mods.length} von ${MODULES.length} Modulen` : `alle ${MODULES.length} Module`}. Anpassen jederzeit unter «Einsehen».</p>
+        <label className="row"><input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} />E-Mail an {f.admin_email || 'den Admin'} senden: eigenes Passwort festlegen</label>
+        <p className="muted small">Abo bis {dateCH(until)} · {chf(f.license_count * (price >= 0 ? price : 0))} pro Monat · {mask ? `Maske ${mask.label}, ${mods.length === MODULES.length ? `alle ${MODULES.length} Module` : `${mods.length} von ${MODULES.length} Modulen`}` : 'noch keine Maske gewählt'}. Anpassen jederzeit unter «Einsehen».</p>
         <ErrorBox msg={err} />
       </form>
     </Modal>

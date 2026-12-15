@@ -5,10 +5,13 @@ import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
 import { Check, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { ArticleLook, Plan, PlanArea, PlanItem, PlanPhoto } from '../../lib/data';
+import { isAssetKey, itemLabel, type ArticleLook, type Machine, type Plan, type PlanArea, type PlanItem, type PlanPhoto, type Vehicle } from '../../lib/data';
 import { dateTimeCH } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
+import { canUse } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
+import { AddPicker, type AddGroup } from './AddPicker';
+import { AssetInfo, machineName, vehicleName } from './assets';
 import { ArtIcon, ArticleManager, ShapeSvg, STATUS, useArticles } from './articles';
 import { PdfDialog } from './PdfDialog';
 import { PhotoSection } from './photos';
@@ -16,25 +19,31 @@ import { deliverZonePlan, zoneMessage, type ZonePush } from './zones';
 
 export { STATUS };
 type VB = { x: number; y: number; w: number; h: number };
-type Tool = 'select' | 'area' | `art:${string}`;
+// art: eigener Artikel · veh: Fahrzeug · mach: Maschine (0035_plan_objekte.sql)
+type Tool = 'select' | 'area' | `art:${string}` | `veh:${string}` | `mach:${string}`;
+const placing = (t: Tool) => t.startsWith('art:') || t.startsWith('veh:') || t.startsWith('mach:');
 type Sel = { t: 'item' | 'area'; id: string } | null;
 const COLORS = ['#2563EB', '#16a34a', '#c2410c', '#9333ea', '#dc2626', '#0e7490'];
 
+/** Punkt im Plan: fein gezeichnet (am Bildschirm etwa 12 px), mit leichtem Schatten; die Trefferfläche ist grösser als der Punkt */
 function Marker({ i, a, k, sel }: { i: PlanItem; a: ArticleLook; k: number; sel: boolean }) {
-  const s = 9 * k;
+  const s = 6 * k;
   const st = i.status ? STATUS[i.status][1] : null;
+  const asset = isAssetKey(i.article);
   return (
     <g data-k="item" data-id={i.id} className="mk">
-      {sel && <circle cx={i.x} cy={i.y} r={s * 2.1} fill="none" stroke="#2563EB" strokeWidth={2.5 * k} />}
-      <ShapeSvg a={a} cx={i.x} cy={i.y} s={s} stroke="#fff" sw={2 * k} />
-      {st && <circle cx={i.x + s} cy={i.y - s} r={4 * k} fill={st} stroke="#fff" strokeWidth={1.5 * k} />}
+      <circle cx={i.x} cy={i.y} r={14 * k} fill="transparent" />
+      {sel && <circle cx={i.x} cy={i.y} r={s * 2.3} fill="#2563EB" fillOpacity={0.14} stroke="#2563EB" strokeWidth={1.6 * k} />}
+      <ShapeSvg a={a} cx={i.x} cy={i.y + 0.8 * k} s={s + 1.1 * k} fill="rgba(18, 41, 74, .22)" />
+      <ShapeSvg a={a} cx={i.x} cy={i.y} s={asset ? s * 1.15 : s} stroke="#fff" sw={1.4 * k} />
+      {st && <circle cx={i.x + s * (asset ? 1.25 : 1.05)} cy={i.y - s * (asset ? 1.25 : 1.05)} r={2.7 * k} fill={st} stroke="#fff" strokeWidth={1 * k} />}
     </g>
   );
 }
 
 /** Rechteck der Beschriftung in Bildpunkten (Grösse hängt vom Zoom ab, damit sie am Bildschirm gleich gross bleibt) */
 function labelBox(i: PlanItem, text: string, k: number) {
-  const fs = 12 * k, tw = text.length * fs * 0.56 + 14 * k, th = 22 * k;
+  const fs = 11 * k, tw = text.length * fs * 0.56 + 13 * k, th = 19 * k;
   const bx = i.x + i.lx, by = i.y + i.ly;
   return { fs, tw, th, bx, by, rx: i.lx < 0 ? bx - tw : bx };
 }
@@ -49,10 +58,15 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   const [areas, setAreas] = useState<PlanArea[]>([]);
   const [photos, setPhotos] = useState<PlanPhoto[]>([]);
   const [manage, setManage] = useState(false);
+  // Fahrzeuge und Maschinen, die die Person sieht (0035_plan_objekte.sql): zum Setzen und für die Angaben im Plan
+  const me = useMe();
+  const canVeh = canUse(me, 'fahrzeuge'), canMach = canUse(me, 'maschinen');
+  const vehQ = useRows<Vehicle>('vehicles', { order: ['plate', 'asc'] }, canVeh);
+  const machQ = useRows<Machine>('machines', { order: ['name', 'asc'] }, canMach);
   useEffect(() => { if (itemsQ.rows) setItems(itemsQ.rows); }, [itemsQ.rows]);
   useEffect(() => { if (areasQ.rows) setAreas(areasQ.rows); }, [areasQ.rows]);
   useEffect(() => { if (photosQ.rows) setPhotos(photosQ.rows); }, [photosQ.rows]);
-  const label = useCallback((i: PlanItem) => `${arts.of(i.article).name} (${i.code})`, [arts]);
+  const label = useCallback((i: PlanItem) => itemLabel(i, arts.of), [arts]);
 
   const W = plan.width, H = plan.height;
   const svg = useRef<SVGSVGElement>(null);
@@ -74,7 +88,6 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   const [naming, setNaming] = useState<[number, number][] | null>(null);
   const { confirm, dialog } = useConfirm();
   // Zuständige Personen der Flächen (0030_zonen_zuweisen.sql): sie erhalten den Plan als PDF unter «Dokumente»
-  const me = useMe();
   const { active: staff, byId } = usePeople();
   const personOf = useCallback((id: string | null | undefined) => (id ? byId.get(id)?.full_name ?? null : null), [byId]);
   const zoneWho = (a: PlanArea) => { const p = personOf(a.assignee_id); return p && p !== a.name ? p : null; };
@@ -278,26 +291,41 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
       setDraft((d) => [...d, [Math.round(p.x), Math.round(p.y)]]);
       return;
     }
-    if (tool.startsWith('art:') && edit && tk !== 'item' && tk !== 'label') { void place(tool.slice(4), p); return; }
+    if (placing(tool) && edit && tk !== 'item' && tk !== 'label') { void place(tool, p); return; }
     if (tk === 'item' || tk === 'label') setSel({ t: 'item', id: tid! });
     else if (tk === 'area' || tk === 'vertex') setSel({ t: 'area', id: tid! });
     else setSel(null);
   }
 
-  async function place(article: string, p: { x: number; y: number }) {
+  async function place(t: Tool, p: { x: number; y: number }) {
+    const ref = t.slice(t.indexOf(':') + 1);
+    const kind = t.startsWith('veh:') ? 'veh' : t.startsWith('mach:') ? 'mach' : 'art';
+    const article = kind === 'veh' ? '_fz' : kind === 'mach' ? '_ma' : ref;
     const a = arts.of(article);
-    const n = Math.max(0, ...items.filter((i) => i.article === article).map((i) => parseInt(i.code.replace(/\D/g, ''), 10) || 0)) + 1;
-    const code = a.prefix + String(n).padStart(3, '0');
+    // Fahrzeuge und Maschinen: FZ001, MA001 … (fortlaufend über alle Punkte mit diesem Kürzel), Artikel wie bisher pro Artikel
+    const nums = kind === 'art'
+      ? items.filter((i) => i.article === article).map((i) => parseInt(i.code.replace(/\D/g, ''), 10) || 0)
+      : items.map((i) => new RegExp(`^${a.prefix}(\\d+)$`).exec(i.code)).map((m) => (m ? parseInt(m[1], 10) : 0));
+    const code = a.prefix + String(Math.max(0, ...nums) + 1).padStart(3, '0');
+    const veh = kind === 'veh' ? vehQ.rows?.find((v) => v.id === ref) : undefined;
+    const mach = kind === 'mach' ? machQ.rows?.find((m) => m.id === ref) : undefined;
+    if (kind !== 'art') setTool('select'); // jedes Fahrzeug und jede Maschine nur einmal pro Plan
     // Beschriftung nach aussen versetzen
     const lx = p.x > W * 0.7 ? -150 : 40, ly = p.y < H * 0.2 ? 50 : -45;
-    const tmp = { id: 'tmp' + Date.now(), company_id: '', created_at: '', plan_id: plan.id, article, code, x: Math.round(p.x), y: Math.round(p.y), lx, ly, note: null, status: null, checked_at: null } as PlanItem;
+    const link = kind === 'veh' ? { vehicle_id: ref } : kind === 'mach' ? { machine_id: ref } : {};
+    const ref_name = veh ? vehicleName(veh) : mach ? machineName(mach) : null;
+    const tmp = { id: 'tmp' + Date.now(), company_id: '', created_at: '', plan_id: plan.id, article, code, x: Math.round(p.x), y: Math.round(p.y), lx, ly, note: null, status: null, checked_at: null, ref_name, ...link } as PlanItem;
     setItems((l) => [...l, tmp]);
     try {
-      const row = await backend.insert<PlanItem>('plan_items', { plan_id: plan.id, article, code, x: tmp.x, y: tmp.y, lx, ly });
+      const row = await backend.insert<PlanItem>('plan_items', { plan_id: plan.id, article, code, x: tmp.x, y: tmp.y, lx, ly, ...link });
       setItems((l) => l.map((x) => (x.id === tmp.id ? row : x)));
       // Nur auswählen, wenn inzwischen nichts anderes angetippt wurde
       setSel((cur) => (cur === null || cur.id === tmp.id ? { t: 'item', id: row.id } : cur));
-    } catch (err) { setItems((l) => l.filter((x) => x.id !== tmp.id)); toast((err as Error).message, true); }
+    } catch (err) {
+      setItems((l) => l.filter((x) => x.id !== tmp.id));
+      const m = (err as Error).message;
+      toast(/plan_items_vehicle_uq/.test(m) ? 'Dieses Fahrzeug ist schon in diesem Plan.' : /plan_items_machine_uq/.test(m) ? 'Diese Maschine ist schon in diesem Plan.' : m, true);
+    }
   }
 
   const onWheel = (e: RWE<SVGSVGElement>) => { zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015)); };
@@ -329,7 +357,8 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     await save('plan_items', i.id, { status, checked_at });
   }
   async function allOk() {
-    const open = items.filter((i) => !i.status || i.status === 'ok');
+    // Nur Fallen und Artikel; Fahrzeuge und Maschinen kontrolliert man einzeln
+    const open = items.filter((i) => !isAssetKey(i.article) && (!i.status || i.status === 'ok'));
     if (!(await confirm(`${open.length} Fallen ohne Befund als «OK – kontrolliert» erfassen? Fallen mit Befall oder Defekt bleiben unverändert.`, 'Erfassen'))) return;
     const checked_at = new Date().toISOString();
     setItems((l) => l.map((x) => (open.some((o) => o.id === x.id) ? { ...x, status: 'ok', checked_at } : x)));
@@ -340,7 +369,8 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
     // Frisch laden: auch Fotos, die eine Kollegin inzwischen hochgeladen hat, samt Datei entfernen
     const mine = await backend.list<PlanPhoto>('plan_item_photos', { eq: { item_id: i.id } }).catch(() => photos.filter((p) => p.item_id === i.id));
     const note = mine.length === 1 ? ' Das Foto dieser Falle wird ebenfalls gelöscht.' : mine.length ? ` Die ${mine.length} Fotos dieser Falle werden ebenfalls gelöscht.` : '';
-    if (!(await confirm(`${label(i)} aus dem Plan entfernen?${note}`, 'Entfernen'))) return;
+    const keep = i.article === '_fz' ? ' Das Fahrzeug bleibt in der Fahrzeugverwaltung.' : i.article === '_ma' ? ' Die Maschine bleibt in der Maschinenverwaltung.' : '';
+    if (!(await confirm(`${label(i)} aus dem Plan entfernen?${note}${keep}`, 'Entfernen'))) return;
     setItems((l) => l.filter((x) => x.id !== i.id)); setSel(null);
     try {
       await backend.remove('plan_items', i.id);
@@ -363,6 +393,35 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   // Ein ausgeblendeter Artikel lässt sich nicht mehr setzen
   useEffect(() => { if (tool.startsWith('art:') && arts.loaded && !arts.active.some((a) => 'art:' + a.key === tool)) setTool('select'); }, [arts, tool]);
 
+  // Auswahl «Hinzufügen»: eigene Artikel, Fahrzeuge und Maschinen (schon gesetzte sind ausgegraut)
+  const onPlan = useMemo(() => new Set(items.flatMap((i) => [i.vehicle_id, i.machine_id]).filter(Boolean) as string[]), [items]);
+  const addGroups = useMemo<AddGroup[]>(() => {
+    const g: AddGroup[] = [{
+      title: 'Artikel',
+      opts: arts.active.map((a) => ({ tool: `art:${a.key}`, look: a, name: a.name, sub: `${a.prefix}001, ${a.prefix}002 …` })),
+      empty: arts.rows.length ? 'Alle Artikel sind ausgeblendet.' : 'Noch keine Artikel angelegt.'
+    }];
+    if (canVeh) g.push({
+      title: 'Fahrzeuge',
+      opts: (vehQ.rows ?? []).map((v) => ({ tool: `veh:${v.id}`, look: arts.of('_fz'), name: v.plate, sub: [[v.make, v.model].filter(Boolean).join(' '), personOf(v.driver_id)].filter(Boolean).join(' · '), off: onPlan.has(v.id) ? 'Schon in diesem Plan' : undefined })),
+      empty: 'Keine Fahrzeuge in der Fahrzeugverwaltung.'
+    });
+    if (canMach) g.push({
+      title: 'Maschinen',
+      opts: (machQ.rows ?? []).map((m) => ({ tool: `mach:${m.id}`, look: arts.of('_ma'), name: m.name, sub: [m.kind, m.location, m.serial].filter(Boolean).join(' · '), off: onPlan.has(m.id) ? 'Schon in diesem Plan' : undefined })),
+      empty: 'Keine Maschinen in der Maschinenverwaltung.'
+    });
+    return g;
+  }, [arts, canVeh, canMach, vehQ.rows, machQ.rows, onPlan, personOf]);
+  // Gewähltes Fahrzeug bzw. gewählte Maschine steht inzwischen im Plan oder ist weg: wieder «Auswählen»
+  useEffect(() => {
+    if (tool.startsWith('veh:') || tool.startsWith('mach:')) {
+      const ref = tool.slice(tool.indexOf(':') + 1);
+      const list: { id: string }[] = (tool.startsWith('veh:') ? vehQ.rows : machQ.rows) ?? [];
+      if (onPlan.has(ref) || !list.some((x) => x.id === ref)) setTool('select');
+    }
+  }, [tool, onPlan, vehQ.rows, machQ.rows]);
+
   if (itemsQ.err || areasQ.err) return <ErrorBox msg={itemsQ.err ?? areasQ.err} />;
 
   return (
@@ -370,10 +429,7 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
       <div className="etools" role="toolbar" aria-label="Werkzeuge">
         <button className={'tool' + (tool === 'select' ? ' on' : '')} onClick={() => { setTool('select'); setDraft([]); }} aria-pressed={tool === 'select'} title="Auswählen und verschieben">
           <Icon d="M5 3l14 8-6 1.5L10 19z" size={18} /><span>Auswählen</span></button>
-        {edit && arts.active.map((a) => (
-          <button key={a.key} className={'tool' + (tool === 'art:' + a.key ? ' on' : '')} onClick={() => { setTool(`art:${a.key}`); setDraft([]); }} aria-pressed={tool === 'art:' + a.key} title={a.name}>
-            <ArtIcon a={a} /><span>{a.name}</span></button>
-        ))}
+        {edit && <AddPicker groups={addGroups} tool={tool} onPick={(t) => { setTool(t as Tool); setDraft([]); setSel(null); }} onManage={() => setManage(true)} />}
         {edit && <button className="tool" onClick={() => setManage(true)} title="Eigene Artikel anlegen, ändern oder ausblenden">
           <Icon name="plus" size={18} /><span>{noArts && !arts.rows.length ? 'Artikel anlegen' : 'Artikel'}</span></button>}
         {edit && <button className={'tool' + (tool === 'area' ? ' on' : '')} onClick={() => { setTool('area'); setSel(null); }} aria-pressed={tool === 'area'} title="Fläche zeichnen">
@@ -410,11 +466,12 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               const nx = Math.max(rx, Math.min(i.x, rx + tw)), ny = Math.max(by - th / 2, Math.min(i.y, by + th / 2));
               return (
                 <g key={i.id}>
-                  <line x1={i.x} y1={i.y} x2={nx} y2={ny} stroke="#12294A" strokeWidth={1.2 * k} />
+                  <line x1={i.x} y1={i.y} x2={nx} y2={ny} stroke="#12294A" strokeOpacity={0.7} strokeWidth={0.9 * k} />
                   <g data-k="label" data-id={i.id} className="lbl">
-                    <rect x={rx} y={by - th / 2} width={tw} height={th} rx={4 * k} fill="#fff" stroke={on ? '#2563EB' : '#12294A'} strokeWidth={(on ? 2 : 1) * k} />
-                    {st && <rect x={rx} y={by - th / 2} width={4 * k} height={th} rx={2 * k} fill={st} />}
-                    <text x={rx + 8 * k} y={by + fs * 0.36} fontSize={fs} fill="#12294A">{t}</text>
+                    <rect x={rx} y={by - th / 2 + 0.8 * k} width={tw} height={th} rx={3.5 * k} fill="rgba(18, 41, 74, .12)" />
+                    <rect x={rx} y={by - th / 2} width={tw} height={th} rx={3.5 * k} fill="#fff" stroke={on ? '#2563EB' : 'rgba(18, 41, 74, .45)'} strokeWidth={(on ? 1.6 : 0.8) * k} />
+                    {st && <rect x={rx + 0.8 * k} y={by - th / 2 + 0.8 * k} width={3 * k} height={th - 1.6 * k} rx={1.5 * k} fill={st} />}
+                    <text x={rx + 7 * k} y={by + fs * 0.36} fontSize={fs} fill="#12294A">{t}</text>
                   </g>
                   <Marker i={i} a={arts.of(i.article)} k={k} sel={on} />
                 </g>
@@ -434,10 +491,13 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
           {selItem ? (
             <div className="form">
               <div className="row"><ArtIcon a={arts.of(selItem.article)} size={22} /><h2>{label(selItem)}</h2></div>
+              {isAssetKey(selItem.article) && <AssetInfo item={selItem} person={personOf}
+                vehicle={selItem.vehicle_id ? vehQ.rows?.find((v) => v.id === selItem.vehicle_id) : undefined}
+                machine={selItem.machine_id ? machQ.rows?.find((m) => m.id === selItem.machine_id) : undefined} />}
               <div>
                 <span className="muted small">Kontrolle erfassen</span>
-                <div className="stbtns">
-                  {Object.entries(STATUS).map(([key, [txt, col]]) => (
+                <div className={'stbtns' + (isAssetKey(selItem.article) ? ' two' : '')}>
+                  {Object.entries(STATUS).filter(([key]) => !isAssetKey(selItem.article) || key !== 'befall').map(([key, [txt, col]]) => (
                     <button key={key} className={'stb' + (selItem.status === key ? ' on' : '')} style={{ ['--c' as string]: col }} disabled={!edit} onClick={() => void setStatus(selItem, key as PlanItem['status'])}>{txt}</button>
                   ))}
                 </div>
@@ -470,15 +530,15 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               <h2>Übersicht</h2>
               {noArts ? <div id="art-start"><p className="muted">{arts.rows.length ? 'Alle Artikel sind ausgeblendet. Blenden Sie unter «Artikel» wieder einen ein oder legen Sie einen neuen an.' : 'Ihre Firma hat noch keine Artikel. Legen Sie zuerst an, was Sie im Plan markieren möchten (z. B. Köderbox, Kontrollpunkt, Feuerlöscher).'}</p>
                 <button className="btn pri" onClick={() => setManage(true)}>{arts.rows.length ? 'Artikel verwalten' : 'Artikel anlegen'}</button></div>
-              : !items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben einen Artikel und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
-              <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.name}</span><b>{n}</b></div>)}</div>
+              : !items.length && !areas.length && <p className="muted">{edit ? 'Wählen Sie oben unter «Hinzufügen» einen Artikel, ein Fahrzeug oder eine Maschine und klicken Sie in den Plan.' : 'Noch keine Fallen eingetragen.'}</p>}
+              <div className="legend">{counts.map(({ a, n }) => <div key={a.key}><ArtIcon a={a} /><span>{a.key === '_fz' ? 'Fahrzeuge' : a.key === '_ma' ? 'Maschinen' : a.name}</span><b>{n}</b></div>)}</div>
               {flagged.length > 0 && <div><h3>Befunde</h3>{flagged.map((i) => <button key={i.id} className="flag" onClick={() => setSel({ t: 'item', id: i.id })}><span className="sdot" style={{ background: STATUS[i.status!][1] }} /><b>{i.code}</b> {STATUS[i.status!][0]}{i.note ? ` – ${i.note}` : ''}</button>)}</div>}
               {areas.length > 0 && <div><h3>Flächen</h3>{areas.map((a) => <button key={a.id} className="flag" onClick={() => setSel({ t: 'area', id: a.id })}><span className="sdot" style={{ background: a.color }} />{a.name}{zoneWho(a) ? ` · ${zoneWho(a)}` : ''}</button>)}</div>}
               {edit && areas.some((a) => a.assignee_id) && <div>
                 <label className="ckrow"><Check on={resendPush} onChange={setResendPush} label="Mit Push-Nachricht an alle Zuständigen" /><span>Mit Push-Nachricht an alle Zuständigen</span></label>
                 <button className="btn" disabled={sendingZones} onClick={() => sendZones(areas, resendPush ? 'all' : 'none')}>{sendingZones ? 'Zonenplan wird gesendet …' : 'Zonenplan an Zuständige senden'}</button>
                 <p className="muted small">Nach Änderungen am Plan erneut senden, damit alle Zuständigen den neuesten Stand unter «Dokumente» haben.</p></div>}
-              {edit && items.length > 0 && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
+              {edit && items.some((i) => !isAssetKey(i.article)) && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
               {(items.length > 0 || areas.length > 0) && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
             </div>
           )}
@@ -486,10 +546,10 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
       </div>
 
       <details className="card itemtable">
-        <summary>Alle Fallen als Liste ({items.length})</summary>
+        <summary>{items.some((i) => isAssetKey(i.article)) ? 'Alles im Plan als Liste' : 'Alle Fallen als Liste'} ({items.length})</summary>
         <div className="tw"><table className="t stack">
           <thead><tr><th>Nr.</th><th>Artikel</th><th>Status</th><th>Kontrolliert</th><th>Fotos</th><th>Bemerkung</th></tr></thead>
-          <tbody>{items.map((i) => <tr key={i.id} onClick={() => setSel({ t: 'item', id: i.id })}><td data-l="Nr."><b>{i.code}</b></td><td data-l="Artikel">{arts.of(i.article).name}</td><td data-l="Status">{i.status ? <span className="sdot" style={{ background: STATUS[i.status][1] }} /> : null}{i.status ? STATUS[i.status][0] : '–'}</td><td data-l="Kontrolliert">{i.checked_at ? dateTimeCH(i.checked_at) : '–'}</td><td data-l="Fotos">{pcount.get(i.id) ?? 0}</td><td data-l="Bemerkung">{i.note ?? ''}</td></tr>)}</tbody>
+          <tbody>{items.map((i) => <tr key={i.id} onClick={() => setSel({ t: 'item', id: i.id })}><td data-l="Nr."><b>{i.code}</b></td><td data-l="Artikel">{isAssetKey(i.article) ? i.ref_name || arts.of(i.article).name : arts.of(i.article).name}</td><td data-l="Status">{i.status ? <span className="sdot" style={{ background: STATUS[i.status][1] }} /> : null}{i.status ? STATUS[i.status][0] : '–'}</td><td data-l="Kontrolliert">{i.checked_at ? dateTimeCH(i.checked_at) : '–'}</td><td data-l="Fotos">{pcount.get(i.id) ?? 0}</td><td data-l="Bemerkung">{i.note ?? ''}</td></tr>)}</tbody>
         </table></div>
       </details>
 

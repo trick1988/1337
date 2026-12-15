@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { articleFallback, type ArticleLook, type ArticleShape, type PlanArticle } from '../../lib/data';
+import { ASSET_LOOKS, articleFallback, isAssetKey, type ArticleLook, type ArticleShape, type PlanArticle } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
 
 /** Kontrollstatus einer Falle: Text und Farbe */
@@ -28,18 +28,40 @@ export function shapePoints(shape: ArticleShape, s: number): [number, number][] 
   }
 }
 
-/** Form als SVG an der Stelle (cx, cy) */
-export function ShapeSvg({ a, cx, cy, s, stroke, sw }: { a: ArticleLook; cx: number; cy: number; s: number; stroke?: string; sw?: number }) {
-  if (a.shape === 'square') return <rect x={cx - s} y={cy - s} width={2 * s} height={2 * s} rx={s * 0.28} fill={a.color} stroke={stroke} strokeWidth={sw} />;
+/** Symbole für Fahrzeuge und Maschinen im Plan (0035_plan_objekte.sql), im Raster 24 × 24 */
+export const GLYPHS: Record<string, string> = {
+  // Lieferwagen von der Seite (Ladefläche, Kabine, zwei Räder), gefüllt: bleibt auch klein gut erkennbar
+  _fz: 'M1.5 6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v9.5h-12zM14.5 8.5h4.3l3.7 3.8v3.2h-8zM6 20.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM18 20.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z',
+  // Zahnrad mit Loch (evenodd)
+  _ma: 'M19.18 9.51 L22.16 9.77 L22.16 14.23 L19.18 14.49 L18.84 15.32 L20.76 17.61 L17.61 20.76 L15.32 18.84 L14.49 19.18 L14.23 22.16 L9.77 22.16 L9.51 19.18 L8.68 18.84 L6.39 20.76 L3.24 17.61 L5.16 15.32 L4.82 14.49 L1.84 14.23 L1.84 9.77 L4.82 9.51 L5.16 8.68 L3.24 6.39 L6.39 3.24 L8.68 5.16 L9.51 4.82 L9.77 1.84 L14.23 1.84 L14.49 4.82 L15.32 5.16 L17.61 3.24 L20.76 6.39 L18.84 8.68Z M15.1 12a3.1 3.1 0 1 0 -6.2 0a3.1 3.1 0 1 0 6.2 0Z'
+};
+
+/** Form als SVG an der Stelle (cx, cy). fill: andere Füllung (z. B. für den Schatten) */
+export function ShapeSvg({ a, cx, cy, s, stroke, sw, fill }: { a: ArticleLook; cx: number; cy: number; s: number; stroke?: string; sw?: number; fill?: string }) {
+  const f = fill ?? a.color;
+  const glyph = !fill && GLYPHS[a.key];
+  if (glyph) {
+    // Fahrzeug oder Maschine: abgerundetes Quadrat mit weissem Symbol
+    const r = s * 1.12, k = (r * 1.5) / 24;
+    return (
+      <g>
+        <rect x={cx - r} y={cy - r} width={2 * r} height={2 * r} rx={r * 0.32} fill={f} stroke={stroke} strokeWidth={sw} />
+        <path d={glyph} transform={`translate(${cx - 12 * k} ${cy - 12 * k}) scale(${k})`} fill="#fff" fillRule="evenodd" stroke={f} strokeWidth={1.1} strokeLinejoin="round" />
+      </g>
+    );
+  }
+  if (GLYPHS[a.key]) { const r = s * 1.12; return <rect x={cx - r} y={cy - r} width={2 * r} height={2 * r} rx={r * 0.32} fill={f} stroke={stroke} strokeWidth={sw} />; }
+  if (a.shape === 'square') return <rect x={cx - s} y={cy - s} width={2 * s} height={2 * s} rx={s * 0.28} fill={f} stroke={stroke} strokeWidth={sw} />;
   const p = shapePoints(a.shape, s);
-  if (!p) return <circle cx={cx} cy={cy} r={s * 1.1} fill={a.color} stroke={stroke} strokeWidth={sw} />;
-  return <polygon points={p.map(([x, y]) => `${cx + x},${cy + y}`).join(' ')} fill={a.color} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
+  if (!p) return <circle cx={cx} cy={cy} r={s * 1.1} fill={f} stroke={stroke} strokeWidth={sw} />;
+  return <polygon points={p.map(([x, y]) => `${cx + x},${cy + y}`).join(' ')} fill={f} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
 }
 
 export function ArtIcon({ a, size = 18 }: { a: ArticleLook; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="-10 -10 20 20" aria-hidden="true" className="ai">
-      {a.shape === 'square' ? <rect x="-7" y="-7" width="14" height="14" rx="2" fill={a.color} /> : a.shape === 'circle' ? <circle r="7.5" fill={a.color} /> : <ShapeSvg a={a} cx={0} cy={0} s={6.5} />}
+      {GLYPHS[a.key] ? <ShapeSvg a={a} cx={0} cy={0} s={7.6} />
+        : a.shape === 'square' ? <rect x="-7" y="-7" width="14" height="14" rx="2" fill={a.color} /> : a.shape === 'circle' ? <circle r="7.5" fill={a.color} /> : <ShapeSvg a={a} cx={0} cy={0} s={6.5} />}
     </svg>
   );
 }
@@ -50,7 +72,8 @@ export function useArticles() {
   const rows = useMemo(() => (q.rows ? [...q.rows].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de')) : []), [q.rows]);
   const all: ArticleLook[] = rows;
   const byKey = useMemo(() => new Map(all.map((a) => [a.key, a])), [all]);
-  const of = useCallback((k: string) => byKey.get(k) ?? articleFallback(k), [byKey]);
+  // Fahrzeuge und Maschinen (0035_plan_objekte.sql) haben ein festes Aussehen
+  const of = useCallback((k: string) => byKey.get(k) ?? (isAssetKey(k) ? ASSET_LOOKS[k] : articleFallback(k)), [byKey]);
   const active = useMemo(() => rows.filter((a) => a.active), [rows]);
   return { all, rows, active, of, loaded: !!q.rows || !!q.err, err: q.err, reload: q.reload };
 }

@@ -114,6 +114,42 @@ async function switchTo(p, who) {
   ok(lies.includes('Stand der Sicherung:') && lies.includes(`${stored.length} Dateien`) && lies.includes('c1: Muster Schädlingsbekämpfung AG'), 'LIESMICH: Stand, Anzahl Dateien, Ordner der Firmen mit Namen');
   ok(await toast(p, 'ZIP-Datei mit Datenbank-Stand und'), 'Meldung nach dem Herunterladen');
   ok(await seen(allCard.getByRole('button', { name: 'Alles herunterladen' })), 'Knopf danach wieder bereit');
+  const rdy = p.locator('#bk-ready');
+  ok(await seen(rdy) && /ZIP-Datei bereit.*trick2-alles-.*\.zip.*Downloads/.test(await text(rdy)), 'Feld «ZIP-Datei bereit» mit Dateiname und Ort («Downloads»)');
+  const [dz2] = await Promise.all([p.waitForEvent('download'), rdy.getByRole('link', { name: 'Nochmals speichern' }).click()]);
+  ok(dz2.suggestedFilename() === dz.suggestedFilename() && fs.readFileSync(await dz2.path()).length === fs.readFileSync(await dz.path()).length, '«Nochmals speichern» speichert dieselbe ZIP-Datei');
+  const wo = await text(p.locator('#bk-wo'));
+  ok(['Supabase (Pro-Abo)', 'Trick2-Sicherung', 'Ihr Computer', 'nicht auf Ihrem Computer', 'Downloads'].every((w) => wo.includes(w)), 'Erklärung «Wo Ihre Daten gesichert sind»: Supabase, Trick2-Sicherung, Computer');
+  await rdy.scrollIntoViewIfNeeded();
+  await p.screenshot({ path: S + 'sicherung-bereit.png' });
+
+  // iPhone: kein Download-Link, sondern «Speichern» über Teilen («In Dateien sichern»)
+  {
+    const mctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce', locale: 'de-CH', acceptDownloads: true });
+    await mctx.addInitScript(() => {
+      window.__shared = [];
+      navigator.canShare = (d) => !!(d && d.files && d.files.length);
+      navigator.share = async (d) => { window.__shared.push(...d.files.map((f) => ({ name: f.name, type: f.type, size: f.size }))); };
+    });
+    const m = await mctx.newPage(); watch(m);
+    let auto = 0; m.on('download', () => auto++);
+    await m.goto(URL); await m.evaluate((x) => localStorage.setItem(x.k, x.v), { k: KEY, v: JSON.stringify(await db(p)) }); await m.goto(URL + '#/superadmin/sicherung'); await m.reload(); await m.waitForSelector('.bkstat');
+    await m.locator('#bk-alles').getByRole('button', { name: 'Alles herunterladen' }).click();
+    const mr = m.locator('#bk-ready');
+    ok(await seen(mr, 30000) && (await text(mr)).includes('In Dateien sichern'), 'iPhone: Feld nennt «In Dateien sichern»');
+    await m.waitForTimeout(400);
+    ok(auto === 0, 'iPhone: kein automatischer Download');
+    await mr.getByRole('button', { name: 'Speichern' }).click();
+    await m.waitForTimeout(300);
+    const sh = await m.evaluate(() => window.__shared);
+    ok(sh.length === 1 && /^trick2-alles-.*\.zip$/.test(sh[0].name) && sh[0].type === 'application/zip' && sh[0].size > 1000, '«Speichern» übergibt die ZIP-Datei an «Teilen» (' + JSON.stringify(sh) + ')');
+    ok(await mr.getByRole('link', { name: 'Herunterladen' }).count() === 1, 'iPhone: zusätzlich «Herunterladen»');
+    const mover = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(mover <= 1, `iPhone: kein seitliches Scrollen (${mover})`);
+    await mr.scrollIntoViewIfNeeded();
+    await m.screenshot({ path: S + 'sicherung-iphone.png' });
+    await mctx.close();
+  }
   await go(p, '/superadmin/protokoll');
   ok(await seen(p.getByText(/Alles heruntergeladen: trick2-sicherung-.* und \d+ Dateien/)), '«Alles heruntergeladen» steht im Protokoll');
 

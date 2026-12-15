@@ -87,7 +87,7 @@ async function login(p, label, reset = true) {
   ok(await p.locator('.lbl').count() === 10, '10 Fallen mit Beschriftung im Bäckereiplan');
   await p.screenshot({ path: S + '6-plan.png' });
   // Artikel setzen
-  await p.getByRole('button', { name: 'Köderbox klein' }).click();
+  await p.locator('#mon-add').click(); await p.locator('.addmenu [role=option]', { hasText: 'Köderbox klein' }).click();
   const box = await p.locator('.canvas svg').boundingBox();
   await p.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.5);
   await p.waitForTimeout(400);
