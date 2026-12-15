@@ -2,6 +2,7 @@
 // Legt Logins an und setzt Passwörter. Das geht nur mit der Service-Rolle,
 // deshalb läuft es hier auf dem Server und nie im Browser.
 // Aktionen: create_employee · set_password · create_company · create_superadmin
+// Kundenportal (0038_kundenportal.sql): portal_create · portal_password · portal_remove
 // Deploy: supabase functions deploy trick2-admin
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -159,6 +160,87 @@ Deno.serve(async (req) => {
     }
     await log(null, `Superadmin angelegt: ${full_name}`);
     return json({ id });
+  }
+
+  // ---------- Kundenportal: Zugänge für Kundinnen und Kunden (0038_kundenportal.sql) ----------
+  // Nur Admin oder Kundenportal «bearbeiten» der eigenen Firma (nicht der Superadmin). Logins des Portals haben kein Profil
+  // und zählen nicht als Lizenz. Ein Login gehört immer nur zu einer Firma.
+  if (action === 'portal_create' || action === 'portal_password' || action === 'portal_remove') {
+    const companyId = me.company_id as string | null;
+    if (isSuper || !companyId) return fail('Nicht erlaubt.', 403);
+    const { data: co } = await admin.from('companies').select('id, status').eq('id', companyId).single();
+    if (!co || co.status === 'gesperrt') return fail('Die Firma ist gesperrt.', 403);
+    const { data: mod } = await admin.from('company_modules').select('module_key').eq('company_id', companyId).eq('module_key', 'kundenportal').maybeSingle();
+    if (!mod) return fail('Das Kundenportal ist für Ihre Firma nicht freigeschaltet.', 403);
+    if (me.role !== 'admin') {
+      const { data: pe } = await admin.from('permissions').select('can_edit').eq('profile_id', me.id).eq('module_key', 'kundenportal').maybeSingle();
+      if (!pe?.can_edit) return fail('Zugänge zum Kundenportal verwalten nur Admins oder wer das Kundenportal bearbeiten darf.', 403);
+    }
+
+    if (action === 'portal_create') {
+      const customerId = String(body.customer_id ?? '');
+      const name = String(body.name ?? '').trim().replace(/\s+/g, ' ');
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const password = String(body.password ?? '');
+      if (name.length < 2 || name.length > 120) return fail('Bitte den Namen der Person angeben.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) return fail('Bitte eine gültige E-Mail-Adresse angeben.');
+      const { data: cu } = await admin.from('customers').select('id, name').eq('id', customerId).eq('company_id', companyId).maybeSingle();
+      if (!cu) return fail('Kunde nicht gefunden.', 404);
+
+      const { data: existing } = await admin.rpc('auth_user_by_email', { p_email: email });
+      if (existing) {
+        const uid = String(existing);
+        const { data: prof } = await admin.from('profiles').select('id').eq('id', uid).maybeSingle();
+        if (prof) return fail('Diese E-Mail gehört zu einem Login von Mitarbeitenden. Bitte eine andere E-Mail-Adresse verwenden.', 409);
+        const { data: rows } = await admin.from('portal_users').select('company_id, customer_id').eq('user_id', uid);
+        if ((rows ?? []).some((r) => r.company_id !== companyId)) return fail('Diese E-Mail wird schon für das Kundenportal einer anderen Firma verwendet. Bitte eine andere E-Mail-Adresse verwenden.', 409);
+        if ((rows ?? []).some((r) => r.customer_id === customerId)) return fail('Diese Person hat schon einen Zugang für diesen Kunden.', 409);
+        if (!(rows ?? []).length) return fail('Diese E-Mail hat bereits einen Zugang. Bitte eine andere E-Mail-Adresse verwenden.', 409);
+        // Dasselbe Login sieht nun auch diesen Kunden derselben Firma; das Passwort bleibt
+        const ins = await admin.from('portal_users').insert({ company_id: companyId, customer_id: customerId, user_id: uid, name, email, must_change: false, created_by: me.id }).select('id').single();
+        if (ins.error) return fail(ins.error.message);
+        await log(companyId, `Kundenportal: Zugang für ${name} (${cu.name}) eingerichtet`);
+        return json({ id: ins.data.id, existing: true });
+      }
+
+      if (password.length < 8) return fail('Das Startpasswort braucht mindestens 8 Zeichen.');
+      const created = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: name, portal: true } });
+      if (created.error || !created.data.user) {
+        const m = created.error?.message ?? '';
+        return fail(/already|registered|exists/i.test(m) ? 'Diese E-Mail hat bereits einen Zugang.' : 'Login konnte nicht angelegt werden: ' + m);
+      }
+      const uid = created.data.user.id;
+      const ins = await admin.from('portal_users').insert({ company_id: companyId, customer_id: customerId, user_id: uid, name, email, must_change: true, created_by: me.id }).select('id').single();
+      if (ins.error) {
+        await admin.auth.admin.deleteUser(uid); // zurückrollen
+        return fail(ins.error.message);
+      }
+      await log(companyId, `Kundenportal: Zugang für ${name} (${cu.name}) eingerichtet`);
+      return json({ id: ins.data.id, existing: false });
+    }
+
+    const { data: pu } = await admin.from('portal_users').select('id, user_id, name, customer_id, customers(name)').eq('id', String(body.id ?? '')).eq('company_id', companyId).maybeSingle();
+    if (!pu) return fail('Zugang nicht gefunden.', 404);
+    const cname = (pu.customers as { name?: string } | null)?.name ?? '';
+
+    if (action === 'portal_password') {
+      const password = String(body.password ?? '');
+      if (password.length < 8) return fail('Das Passwort braucht mindestens 8 Zeichen.');
+      const r = await admin.auth.admin.updateUserById(pu.user_id, { password });
+      if (r.error) return fail(r.error.message);
+      await admin.from('portal_users').update({ must_change: true }).eq('user_id', pu.user_id);
+      await log(companyId, `Kundenportal: neues Startpasswort für ${pu.name} (${cname})`);
+      return json({ ok: true });
+    }
+
+    // portal_remove: Zugang löschen; das Login selbst nur, wenn es keinen weiteren Zugang mehr hat
+    const del = await admin.from('portal_users').delete().eq('id', pu.id);
+    if (del.error) return fail(del.error.message);
+    const { count } = await admin.from('portal_users').select('id', { count: 'exact', head: true }).eq('user_id', pu.user_id);
+    const { data: prof } = await admin.from('profiles').select('id').eq('id', pu.user_id).maybeSingle();
+    if (!count && !prof) await admin.auth.admin.deleteUser(pu.user_id);
+    await log(companyId, `Kundenportal: Zugang für ${pu.name} (${cname}) gelöscht`);
+    return json({ ok: true });
   }
 
   return fail('Unbekannte Aktion.');
