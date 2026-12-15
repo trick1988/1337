@@ -121,7 +121,7 @@ async function register(p, o) {
   // Anderes: Superadmin wählt von Hand
   await box.locator('.lreq').filter({ hasText: 'Claude-Test Gemeinde' }).getByRole('button', { name: 'Firma anlegen' }).click();
   ok(await dlg.getByRole('radio', { name: /Anderes/ }).isChecked(), 'Maske Anderes vorgewählt');
-  ok((await text(dlg)).includes('0 von 16'), 'Anderes: noch keine Module');
+  ok((await text(dlg)).includes('0 von 17'), 'Anderes: noch keine Module');
   await dlg.getByRole('button', { name: 'Anlegen', exact: true }).click();
   ok(await seen(dlg.getByText('Bitte mindestens ein Modul auswählen'), 3000), 'Anderes ohne Module: Hinweis');
   await dlg.locator('#c-b').selectOption('Gemeindeverwaltung');

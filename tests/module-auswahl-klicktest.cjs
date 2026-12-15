@@ -16,7 +16,7 @@ const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  '
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ');
-const ALL = 16;
+const ALL = 17;
 
 (async () => {
   const b = await chromium.launch();
