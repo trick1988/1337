@@ -6,7 +6,7 @@ export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
 export type ModuleKey =
   | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'vertraege' | 'zeiterfassung' | 'personalplanung' | 'lager'
-  | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung' | 'cockpit' | 'spesen' | 'biozid' | 'rundgaenge' | 'maengel' | 'wachbuch';
+  | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung' | 'cockpit' | 'spesen' | 'biozid' | 'rundgaenge' | 'maengel' | 'wachbuch' | 'schluessel';
 
 /** Preis pro Lizenz und Monat in Franken (Standard für neue Firmen, gleich wie in der Datenbank: 0023_lizenzpreis.sql) */
 export const LICENSE_PRICE = 35;
@@ -265,7 +265,8 @@ export interface Backend {
     | 'push_public_key' | 'push_subscribe' | 'push_unsubscribe' | 'push_test'
     | 'patrol_start' | 'patrol_scan' | 'patrol_scan_set' | 'patrol_finish' | 'patrol_lookup' | 'checkpoint_new_code'
     | 'defect_status' | 'defect_comment' | 'defect_from_scan'
-    | 'guard_note' | 'guard_void' | 'guard_visible' | 'guard_read' | 'guard_order_ack', args: Record<string, unknown>): Promise<T>;
+    | 'guard_note' | 'guard_void' | 'guard_visible' | 'guard_read' | 'guard_order_ack'
+    | 'key_out' | 'key_back' | 'key_pass' | 'key_lost' | 'key_found' | 'key_customer' | 'key_check', args: Record<string, unknown>): Promise<T>;
   /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
   /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;

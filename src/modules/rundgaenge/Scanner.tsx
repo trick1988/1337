@@ -1,4 +1,4 @@
-// QR-Code eines Kontrollpunkts mit der Handykamera scannen. Erkennung über den BarcodeDetector des Browsers (Android, Chrome),
+// QR-Code mit der Handykamera scannen (Kontrollpunkt eines Rundgangs, Schlüssel-Etikett). Erkennung über den BarcodeDetector des Browsers (Android, Chrome),
 // sonst mit jsQR (kostenlos, läuft im Browser, wird erst hier geladen). Ohne Kamera: den Code vom Etikett eintippen.
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -33,9 +33,12 @@ async function detector(): Promise<Detect> {
 }
 
 /** onCode: gültiger Code (ohne Bindestrich) und wie er erfasst wurde. Liefert eine Fehlermeldung (dann wird weiter gescannt)
- *  oder null, wenn der Code erledigt ist (die aufrufende Seite schliesst den Scanner). */
-export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose }: {
+ *  oder null, wenn der Code erledigt ist (die aufrufende Seite schliesst den Scanner).
+ *  read und die Texte sind ohne Angabe die eines Kontrollpunkts; andere Module (Schlüssel) geben eigene mit. */
+export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose, read = readCode, wrong = 'Dieser QR-Code gehört zu keinem Kontrollpunkt.',
+  typedLabel = 'Oder Code vom Etikett eintippen', typedPlaceholder = 'ABCDE-FGH23', typedError = 'Der Code hat 10 Zeichen, z. B. ABCDE-FGH23 (ohne I, O, 0 und 1).' }: {
   title?: string; hint?: string; onCode: (code: string, how: 'qr' | 'code') => Promise<string | null>; onClose: () => void;
+  read?: (text: string) => string | null; wrong?: string; typedLabel?: string; typedPlaceholder?: string; typedError?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'start' | 'live' | 'none'>('start');
@@ -46,6 +49,8 @@ export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose }: {
   const done = useRef(false);
   const cb = useRef(onCode);
   cb.current = onCode;
+  const rd = useRef({ read, wrong });
+  rd.current = { read, wrong };
 
   useEffect(() => {
     let stream: MediaStream | null = null, timer = 0, alive = true;
@@ -71,9 +76,9 @@ export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose }: {
           try {
             const text = await detect(v);
             if (text && (text !== last || Date.now() - lastAt > 4000)) {
-              const code = readCode(text);
+              const code = rd.current.read(text);
               last = text; lastAt = Date.now();
-              if (!code) setMsg('Dieser QR-Code gehört zu keinem Kontrollpunkt.');
+              if (!code) setMsg(rd.current.wrong);
               else {
                 done.current = true; setBusy(true); setMsg(null);
                 navigator.vibrate?.(60);
@@ -96,8 +101,8 @@ export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose }: {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const c = readCode(typed);
-    if (!c) { setTypedErr('Der Code hat 10 Zeichen, z. B. ABCDE-FGH23 (ohne I, O, 0 und 1).'); return; }
+    const c = read(typed);
+    if (!c) { setTypedErr(typedError); return; }
     setTypedErr(null);
     done.current = true; setBusy(true);
     const err = await cb.current(c, 'code').catch((x: Error) => x.message);
@@ -116,9 +121,9 @@ export function Scanner({ title = 'QR-Code scannen', hint, onCode, onClose }: {
       </div>
       <p className={'scanmsg' + (msg ? ' on' : '')} role="status">{busy ? 'Wird gespeichert …' : msg ?? (state === 'live' ? 'Halten Sie den QR-Code in den Rahmen.' : '')}</p>
       <form className="scancode" onSubmit={(e) => void submit(e)}>
-        <label htmlFor="scan-code">Oder Code vom Etikett eintippen</label>
+        <label htmlFor="scan-code">{typedLabel}</label>
         <div className="row">
-          <input id="scan-code" value={typed} onChange={(e) => setTyped(e.target.value.toUpperCase())} placeholder="ABCDE-FGH23" autoComplete="off" autoCapitalize="characters"
+          <input id="scan-code" value={typed} onChange={(e) => setTyped(e.target.value.toUpperCase())} placeholder={typedPlaceholder} autoComplete="off" autoCapitalize="characters"
             spellCheck={false} inputMode="text" maxLength={14} />
           <button className="btn" type="submit" disabled={busy || !typed.trim()}>Erfassen</button>
         </div>

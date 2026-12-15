@@ -10,13 +10,13 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4973);
 const URL = 'http://localhost:4973/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v24';
+const KEY = 'trick2-demo-v25';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ');
-const ALL = 19;
+const ALL = 20;
 
 (async () => {
   const b = await chromium.launch();
@@ -51,7 +51,7 @@ const ALL = 19;
   ok(await dlg.locator('#c-b').inputValue() === 'Sicherheitsdienst', 'Maske setzt die Branche «Sicherheitsdienst»');
   ok(await dlg.getByRole('checkbox', { name: 'Personalplanung' }).isChecked() && await dlg.getByRole('checkbox', { name: 'Monitoringpläne & Karten' }).isChecked(), 'Sicherheitsdienst: Personalplanung und Karten vorgewählt');
   ok(!(await dlg.getByRole('checkbox', { name: 'Biozid-Nachweis' }).isChecked()) && !(await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).isChecked()), 'Sicherheitsdienst: ohne Biozid-Nachweis und Lager');
-  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 16 von 19 Modulen'), 'Zusammenfassung: Maske Sicherheitsdienst, 16 von 19 Modulen');
+  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 17 von 20 Modulen'), 'Zusammenfassung: Maske Sicherheitsdienst, 17 von 20 Modulen');
   // ein Modul dazunehmen: «1 Änderung zur Maske», «Wie Maske» setzt zurück
   await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).check();
   ok((await text(dlg.locator('.modbar'))).includes('1 Änderung zur Maske'), 'Lager dazugenommen: «1 Änderung zur Maske»');
@@ -59,12 +59,12 @@ const ALL = 19;
   ok(!(await dlg.getByRole('checkbox', { name: 'Lagerverwaltung' }).isChecked()), '«Wie Maske» nimmt das Lager wieder weg');
   // Maske Schädlingsbekämpfung = alle Module
   await dlg.getByRole('radio', { name: /Schädlingsbekämpfung/ }).check();
-  ok((await text(dlg)).includes('alle 19 Module'), 'Schädlingsbekämpfung: alle 19 Module');
+  ok((await text(dlg)).includes('alle 20 Module'), 'Schädlingsbekämpfung: alle 20 Module');
   await p.screenshot({ path: S + 'm0-masken.png' });
   // Anderes: von Hand, startet leer, Branche bleibt wählbar
   await dlg.getByRole('radio', { name: /Anderes/ }).check();
   ok(await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).isVisible(), 'Anderes: Einzelauswahl erscheint');
-  ok(await dlg.getByRole('checkbox').count() >= ALL + 1, 'Alle 19 Module stehen zur Auswahl');
+  ok(await dlg.getByRole('checkbox').count() >= ALL + 1, 'Alle 20 Module stehen zur Auswahl');
   ok(await dlg.locator('#c-b').inputValue() === 'Andere', 'Anderes: Branche «Andere»');
   await dlg.locator('#c-b').selectOption('Gemeindeverwaltung');
   // ohne Auswahl: Hinweis, nichts angelegt
@@ -73,7 +73,7 @@ const ALL = 19;
   ok(!(await db(p)).companies.some((c) => c.name === 'Claude-Test Zeit AG'), 'Ohne Modul wird nichts angelegt');
   await dlg.getByRole('checkbox', { name: 'Zeiterfassung' }).check();
   await dlg.locator('#c-p').fill('15');
-  ok((await text(dlg)).includes('1 von 19 Modulen') && (await text(dlg)).includes('Fr. 60.– pro Monat'), 'Zusammenfassung: 1 von 19 Modulen, 4 × Fr. 15 = Fr. 60.– pro Monat');
+  ok((await text(dlg)).includes('1 von 20 Modulen') && (await text(dlg)).includes('Fr. 60.– pro Monat'), 'Zusammenfassung: 1 von 20 Modulen, 4 × Fr. 15 = Fr. 60.– pro Monat');
   await p.screenshot({ path: S + 'm1-neue-firma.png' });
   await p.getByRole('button', { name: 'Anlegen', exact: true }).click();
   await dlg.waitFor({ state: 'detached' });
@@ -88,18 +88,18 @@ const ALL = 19;
   await p.getByRole('row', { name: /Claude-Test Zeit AG/ }).getByRole('link', { name: 'Einsehen' }).click();
   await p.waitForSelector('.modbar');
   const bar = p.locator('.modbar');
-  ok((await text(bar)).includes('1 von 19 Modulen freigeschaltet'), 'Profil: «1 von 19 Modulen freigeschaltet»');
+  ok((await text(bar)).includes('1 von 20 Modulen freigeschaltet'), 'Profil: «1 von 20 Modulen freigeschaltet»');
   ok(await p.locator('#d-p').inputValue() === '15', 'Profil: Preis 15');
   ok(await p.getByRole('switch', { name: 'Zeiterfassung' }).getAttribute('aria-checked') === 'true', 'Schalter Zeiterfassung ist an');
   ok(await p.getByRole('switch', { name: 'Kunden' }).getAttribute('aria-checked') === 'false', 'Schalter Kunden ist aus');
-  ok(await seen(p.locator('.card').filter({ hasText: 'Protokoll' }).getByText(/1 von 19 Modulen · abgeschaltet: Anfragen/), 3000), 'Protokoll zeigt die Auswahl');
+  ok(await seen(p.locator('.card').filter({ hasText: 'Protokoll' }).getByText(/1 von 20 Modulen · abgeschaltet: Anfragen/), 3000), 'Protokoll zeigt die Auswahl');
   await p.screenshot({ path: S + 'm2-profil-eine.png', fullPage: false });
 
   await bar.getByRole('button', { name: 'Alle freischalten' }).click();
-  ok(await seen(bar.getByText('Alle 19 Module freigeschaltet'), 4000), 'Nach «Alle freischalten»: «Alle 19 Module freigeschaltet»');
+  ok(await seen(bar.getByText('Alle 20 Module freigeschaltet'), 4000), 'Nach «Alle freischalten»: «Alle 20 Module freigeschaltet»');
   ok(await bar.getByRole('button', { name: 'Alle freischalten' }).isDisabled(), '«Alle freischalten» ist dann ausgegraut');
   co = (await db(p)).companies.find((c) => c.name === 'Claude-Test Zeit AG');
-  ok(co.modules.length === ALL, 'Alle 19 Module in den Daten');
+  ok(co.modules.length === ALL, 'Alle 20 Module in den Daten');
   ok(await p.getByRole('switch', { name: 'Cockpit' }).getAttribute('aria-checked') === 'true', 'Schalter Cockpit ist jetzt an');
 
   await bar.getByRole('button', { name: 'Alle abschalten' }).click();
@@ -110,14 +110,14 @@ const ALL = 19;
   ok((await db(p)).companies.find((c) => c.name === 'Claude-Test Zeit AG').modules.length === ALL, 'Abbrechen ändert nichts');
   await bar.getByRole('button', { name: 'Alle abschalten' }).click();
   await ask.getByRole('button', { name: 'Alle abschalten' }).click();
-  ok(await seen(bar.getByText('0 von 19 Modulen freigeschaltet'), 4000), 'Nach «Alle abschalten»: «0 von 19 Modulen freigeschaltet»');
+  ok(await seen(bar.getByText('0 von 20 Modulen freigeschaltet'), 4000), 'Nach «Alle abschalten»: «0 von 20 Modulen freigeschaltet»');
   ok(await bar.getByRole('button', { name: 'Alle abschalten' }).isDisabled(), '«Alle abschalten» ist dann ausgegraut');
 
   await p.getByRole('switch', { name: 'Zeiterfassung' }).click();
-  ok(await seen(bar.getByText('1 von 19 Modulen freigeschaltet'), 4000), 'Einzeln Zeiterfassung eingeschaltet: «1 von 19»');
+  ok(await seen(bar.getByText('1 von 20 Modulen freigeschaltet'), 4000), 'Einzeln Zeiterfassung eingeschaltet: «1 von 20»');
   ok(JSON.stringify((await db(p)).companies.find((c) => c.name === 'Claude-Test Zeit AG').modules) === '["zeiterfassung"]', 'Nur Zeiterfassung in den Daten');
   const log = await text(p.locator('.card').filter({ hasText: 'Protokoll' }));
-  ok(/1 von 19 Modulen · freigeschaltet: Zeiterfassung/.test(log) && /0 von 19 Modulen · abgeschaltet/.test(log) && /alle 19 Module · freigeschaltet/.test(log), 'Protokoll: jede Änderung mit einem Eintrag');
+  ok(/1 von 20 Modulen · freigeschaltet: Zeiterfassung/.test(log) && /0 von 20 Modulen · abgeschaltet/.test(log) && /alle 20 Module · freigeschaltet/.test(log), 'Protokoll: jede Änderung mit einem Eintrag');
   await p.screenshot({ path: S + 'm3-profil.png' });
 
   // Muster-Firma bleibt unberührt
@@ -190,9 +190,9 @@ const ALL = 19;
   await md.waitFor({ state: 'detached' });
   const hw = (await db(h)).companies.find((c) => c.name === 'Claude-Test Zeit AG').modules;
   ok(hw.length === 15 && !hw.includes('monitoring') && !hw.includes('biozid') && hw.includes('lager') && hw.includes('maengel'), 'Firma hat jetzt die 15 Module der Maske Handwerk (' + hw.length + ')');
-  ok(await seen(h.locator('.modbar').getByText('15 von 19 Modulen freigeschaltet'), 4000), 'Profil zeigt «15 von 19 Modulen»');
+  ok(await seen(h.locator('.modbar').getByText('15 von 20 Modulen freigeschaltet'), 4000), 'Profil zeigt «15 von 20 Modulen»');
   await h.getByRole('switch', { name: 'Biozid-Nachweis' }).click();
-  ok(await seen(h.locator('.modbar').getByText('16 von 19 Modulen freigeschaltet'), 4000), 'Danach einzeln weiter schaltbar: Biozid-Nachweis dazu');
+  ok(await seen(h.locator('.modbar').getByText('16 von 20 Modulen freigeschaltet'), 4000), 'Danach einzeln weiter schaltbar: Biozid-Nachweis dazu');
 
   await b.close(); srv.close();
   console.log(errors.length ? '\nERRORS:\n' + errors.join('\n') : '\nERRORS:\nkeine');

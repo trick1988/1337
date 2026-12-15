@@ -10,7 +10,8 @@ export type Table =
   | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox'
   | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans'
   | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings'
-  | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks';
+  | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
+  | 'key_items' | 'key_moves';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -366,3 +367,20 @@ export interface GuardOrder extends Row {
 }
 /** «Gelesen und verstanden» einer Fassung */
 export interface GuardOrderAck { order_id: string; company_id: string; profile_id: string; version: number; person_name: string; acked_at: string }
+
+// ---------- Schlüssel (0039_schluessel.sql) ----------
+export type KeyKind = 'schluessel' | 'bund' | 'badge' | 'karte' | 'fernbedienung' | 'code' | 'andere';
+/** da = im Tresor, aus = ausgegeben, verloren, kunde = beim Kunden (zurückgegeben) */
+export type KeyStatus = 'da' | 'aus' | 'verloren' | 'kunde';
+/** Schlüssel, Bund, Badge …: Nummer, Status, wer ihn hat und Objektname setzt die Datenbank; Status nur über die Funktionen key_* */
+export interface KeyItem extends Row {
+  no: number; label: string; kind: KeyKind; qty: number; customer_id: string | null; site_id: string | null; object_name: string;
+  storage: string; notes: string; photo_path: string | null; status: KeyStatus; holder_id: string | null; holder_name: string;
+  out_at: string | null; due_at: string | null; checked_at: string | null; created_by: string | null; updated_at: string;
+}
+export type KeyMoveKind = 'neu' | 'geaendert' | 'ausgabe' | 'rueckgabe' | 'uebergabe' | 'verloren' | 'gefunden' | 'vom_kunden' | 'an_kunde' | 'kontrolle';
+/** Verlauf eines Schlüssels (schreiben nur die Datenbank und die Funktionen); batch = eine Übergabe, eine Quittung */
+export interface KeyMove extends Row {
+  key_id: string; batch: string | null; kind: KeyMoveKind; to_id: string | null; to_name: string; from_name: string; due_at: string | null;
+  note: string; sign_path: string | null; signer: string; profile_id: string | null; person_name: string;
+}

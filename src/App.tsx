@@ -70,6 +70,7 @@ export default function App() {
       <Route path="/m/:key/*" element={<ModulePage />} />
       {/* QR-Code eines Kontrollpunkts (auch mit der normalen Handykamera gescannt) */}
       <Route path="/k/:code" element={<CodeLink />} />
+      <Route path="/s/:id" element={<KeyLink />} />
       {me.profile.role === 'admin' && <Route path="/verwaltung" element={<Team />} />}
       {me.profile.role === 'admin' && <Route path="/einstellungen" element={<Settings />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -81,4 +82,10 @@ export default function App() {
 function CodeLink() {
   const { code = '' } = useParams();
   return <Navigate to={`/m/rundgaenge?code=${encodeURIComponent(code)}`} replace />;
+}
+
+/** QR-Code auf einem Schlüssel-Etikett (#/s/ID): weiter zum Schlüssel */
+function KeyLink() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/m/schluessel?id=${encodeURIComponent(id)}`} replace />;
 }

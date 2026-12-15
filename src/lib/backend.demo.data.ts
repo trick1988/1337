@@ -9,7 +9,7 @@ import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
 
 interface Ctx {
-  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number> };
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number> };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { perms?: PermMap })[];
@@ -97,16 +97,18 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   guard_entries: { no: 0, kind: 'vorkommnis', category: '', priority: 'normal', body: '', customer_id: null, site_id: null, object_name: '', occurred_at: null, services: [],
     lat: null, lng: null, customer_visible: true, created_by: null, person_name: '', voided_at: null, voided_by: null, void_reason: '' },
   guard_entry_photos: { created_by: null },
-  guard_orders: { site_id: null, body: '', file_path: null, file_name: null, version: 1, created_by: null, updated_by: null }
+  guard_orders: { site_id: null, body: '', file_path: null, file_name: null, version: 1, created_by: null, updated_by: null },
+  key_items: { no: 0, kind: 'schluessel', qty: 1, customer_id: null, site_id: null, object_name: '', storage: '', notes: '', photo_path: null, status: 'da',
+    holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -129,7 +131,9 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   defects: [['defect_photos', 'defect_id', 'del'], ['defect_events', 'defect_id', 'del']],
   // Wachbuch (wie die Fremdschlüssel in 0038_wachbuch.sql); Einträge selbst löscht niemand
   guard_entries: [['guard_entry_photos', 'entry_id', 'del'], ['guard_entry_notes', 'entry_id', 'del']],
-  guard_orders: [['guard_order_acks', 'order_id', 'del']]
+  guard_orders: [['guard_order_acks', 'order_id', 'del']],
+  // Schlüssel (wie die Fremdschlüssel in 0039_schluessel.sql): mit dem Schlüssel geht sein Verlauf
+  key_items: [['key_moves', 'key_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -192,7 +196,8 @@ export function demoData(ctx: Ctx): DataApi {
     ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
     ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p],
-    ['defect_photos', (x, p) => x.path === p], ['guard_entry_photos', (x, p) => x.path === p], ['guard_orders', (x, p) => x.file_path === p]
+    ['defect_photos', (x, p) => x.path === p], ['guard_entry_photos', (x, p) => x.path === p], ['guard_orders', (x, p) => x.file_path === p],
+    ['key_items', (x, p) => x.photo_path === p], ['key_moves', (x, p) => x.sign_path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -203,7 +208,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -346,6 +351,10 @@ export function demoData(ctx: Ctx): DataApi {
       }
       case 'guard_entry_notes': case 'guard_order_acks': return op === 'r' && has('wachbuch');
       case 'guard_orders': return op === 'r' ? has('wachbuch') : op === 'd' ? hasDel('wachbuch') : has('wachbuch', true);
+      // Schlüssel (wie die Policies in 0039_schluessel.sql): sehen mit Zugriff, erfassen und ändern mit «bearbeiten», löschen mit «löschen»;
+      // wer den Schlüssel hat, ändern nur die Funktionen (rpc); den Verlauf nur lesen
+      case 'key_items': return op === 'r' ? has('schluessel') : op === 'd' ? hasDel('schluessel') : has('schluessel', true);
+      case 'key_moves': return op === 'r' && has('schluessel');
     }
     return false;
   }
@@ -1253,6 +1262,177 @@ export function demoData(ctx: Ctx): DataApi {
     await ctx.done();
     return null;
   }
+  // Schlüssel (wie key_items_guard, key_items_created, key_items_nodelete und die Funktionen in 0039_schluessel.sql)
+  const KEY_KINDS = ['schluessel', 'bund', 'badge', 'karte', 'fernbedienung', 'code', 'andere'];
+  const keyNo = (x: Row) => `S-${String(x.no)}`;
+  function keyLog(k: Row, kind: string, o: { batch?: string | null; to?: unknown; toName?: string; from?: string; due?: unknown; note?: string; sign?: unknown; signer?: string }) {
+    rowsOf('key_moves').push({ id: newId(), company_id: k.company_id, key_id: k.id, batch: o.batch ?? null, kind, to_id: o.to ?? null, to_name: String(o.toName ?? '').slice(0, 160),
+      from_name: String(o.from ?? '').slice(0, 160), due_at: o.due ?? null, note: String(o.note ?? '').trim().slice(0, 1000), sign_path: o.sign ?? null,
+      signer: String(o.signer ?? '').trim().slice(0, 120), profile_id: uid() || null, person_name: ctx.me()?.full_name ?? '', created_at: new Date().toISOString() });
+  }
+  function keyGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'key_items') return;
+    const now = new Date().toISOString();
+    if (old) {
+      // Bearbeiten: nur Angaben zum Schlüssel, nie wer ihn hat
+      for (const k of ['company_id', 'no', 'status', 'holder_id', 'holder_name', 'out_at', 'due_at', 'checked_at', 'created_by', 'created_at', 'object_name']) x[k] = old[k];
+    } else {
+      // wie key_counters: eine Nummer wird nie zweimal vergeben
+      const ctr = (S().keyNo ??= {}), cid = String(x.company_id);
+      x.no = ctr[cid] = Math.max(ctr[cid] ?? 0, ...rowsOf('key_items').filter((y) => y.company_id === x.company_id).map((y) => Number(y.no))) + 1;
+      Object.assign(x, { status: 'da', holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: uid(), created_at: now });
+    }
+    x.updated_at = now;
+    Object.assign(x, { label: String(x.label ?? '').trim(), storage: String(x.storage ?? '').trim(), notes: String(x.notes ?? '').trim() });
+    if (String(x.label).length < 2 || String(x.label).length > 120) fail('Bitte eine Bezeichnung mit 2 bis 120 Zeichen angeben.');
+    if (!KEY_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+    if (!Number.isInteger(Number(x.qty)) || Number(x.qty) < 1 || Number(x.qty) > 99) fail('Die Anzahl liegt zwischen 1 und 99.');
+    x.qty = Number(x.qty);
+    if (String(x.storage).length > 120) fail('Die Aufbewahrung ist zu lang (höchstens 120 Zeichen).');
+    if (String(x.notes).length > 2000) fail('Die Notiz ist zu lang (höchstens 2000 Zeichen).');
+    if (x.site_id && !x.customer_id) x.customer_id = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id)?.customer_id ?? null;
+    let cust = '', site = '';
+    if (x.customer_id) cust = String((rowsOf('customers').find((c) => c.id === x.customer_id && c.company_id === x.company_id) ?? fail('Kunde nicht gefunden.')).name);
+    if (x.site_id) site = String((rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id) ?? fail('Einsatzort nicht gefunden.')).name ?? '').trim();
+    if (!old || (x.customer_id ?? null) !== (old.customer_id ?? null) || (x.site_id ?? null) !== (old.site_id ?? null)) x.object_name = [cust, site].filter(Boolean).join(' · ').slice(0, 250);
+    if (x.photo_path && x.photo_path !== (old?.photo_path ?? null) && !inCompany(x.company_id, x.photo_path)) fail('Ungültiges Foto.');
+  }
+  /** «geändert» im Verlauf, wie im Trigger */
+  function keyChanged(o: Row, n: Row) {
+    const what: string[] = [];
+    const or = (v: unknown) => String(v ?? '') || 'ohne';
+    if (o.label !== n.label) what.push(`Bezeichnung: ${String(o.label)} → ${String(n.label)}`);
+    if (o.object_name !== n.object_name) what.push(`Objekt: ${or(o.object_name)} → ${or(n.object_name)}`);
+    if (o.storage !== n.storage) what.push(`Aufbewahrung: ${or(o.storage)} → ${or(n.storage)}`);
+    if (Number(o.qty) !== Number(n.qty)) what.push(`Anzahl: ${String(o.qty)} → ${String(n.qty)}`);
+    if (o.kind !== n.kind) what.push('Art geändert');
+    if ((o.photo_path ?? null) !== (n.photo_path ?? null)) what.push('Foto geändert');
+    if (what.length) keyLog(n, 'geaendert', { note: what.join('; ') });
+  }
+  async function keyRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
+    const co = myCo();
+    const edit = has('schluessel', true);
+    const get = (id: unknown) => {
+      const k = rowsOf('key_items').find((y) => y.id === id && y.company_id === co);
+      if (!k || !has('schluessel')) fail('Schlüssel nicht gefunden.');
+      return k!;
+    };
+    const many = (v: unknown, max = 50) => {
+      const list = [...new Set(ids(v))];
+      if (!list.length) fail('Bitte mindestens einen Schlüssel wählen.');
+      if (list.length > max) fail('Höchstens 50 Schlüssel auf einmal.');
+      return list;
+    };
+    const noteOk = (v: unknown) => { if (String(v ?? '').length > 1000) fail('Die Notiz ist zu lang (höchstens 1000 Zeichen).'); };
+    const canHold = (p: unknown) => ctx.people().some((x) => x.id === p && x.company_id === co && x.active && !(x as { closed_at?: string | null }).closed_at
+      && x.role !== 'superadmin' && (x.role === 'admin' || !!x.perms?.schluessel));
+    const nameOf = (p: unknown) => ctx.people().find((x) => x.id === p)?.full_name ?? '';
+    const signOk = (sign: unknown, signer: unknown) => {
+      if (sign == null) return;
+      if (String(sign).length > 300 || !inCompany(co, sign)) fail('Ungültige Unterschrift.');
+      if (String(signer ?? '').trim().length < 2) fail('Bitte den Namen der Person angeben, die unterschreibt.');
+    };
+    const set = (k: Row, status: string, holder: unknown, name: string, out: string | null, due: unknown) =>
+      Object.assign(k, { status, holder_id: holder ?? null, holder_name: name.slice(0, 160), out_at: out, due_at: due ?? null, updated_at: new Date().toISOString() });
+    const now = Date.now(), iso = new Date(now).toISOString(), batch = newId();
+    let out: unknown = null;
+    if (fn === 'key_out') {
+      if (!edit) fail('Ausgeben darf nur, wer die Schlüssel bearbeiten darf.');
+      const list = many(a.p_ids);
+      let name: string;
+      if (a.p_to != null) {
+        if (!canHold(a.p_to)) fail('Diese Person kann keine Schlüssel erhalten (kein Zugriff auf die Schlüssel).');
+        name = nameOf(a.p_to);
+      } else {
+        name = String(a.p_name ?? '').trim();
+        if (name.length < 2) fail('Bitte angeben, wer den Schlüssel erhält.');
+        if (name.length > 160) fail('Der Name ist zu lang.');
+      }
+      const due = a.p_due == null ? null : new Date(String(a.p_due)).toISOString();
+      if (due && Date.parse(due) < now - 5 * 6e4) fail('Die Rückgabe liegt in der Vergangenheit. Bitte prüfen.');
+      if (due && Date.parse(due) > now + 400 * 864e5) fail('Die Rückgabe liegt zu weit in der Zukunft.');
+      noteOk(a.p_note); signOk(a.p_sign, a.p_signer);
+      const keys = list.map(get);
+      for (const k of keys) {
+        if (k.status === 'aus') fail(`${keyNo(k)} ist schon ausgegeben (${String(k.holder_name)}).`);
+        if (k.status !== 'da') fail(`${keyNo(k)} ist nicht im Tresor.`);
+      }
+      for (const k of keys) {
+        set(k, 'aus', a.p_to, name, iso, due);
+        keyLog(k, 'ausgabe', { batch, to: a.p_to, toName: name, due, note: String(a.p_note ?? ''), sign: a.p_sign, signer: String(a.p_signer ?? '') });
+      }
+      out = batch;
+    } else if (fn === 'key_back') {
+      const k = get(a.p_id);
+      if (k.status !== 'aus') fail(`${keyNo(k)} ist nicht ausgegeben.`);
+      if (!edit && k.holder_id !== uid()) fail('Zurücklegen darf nur, wer den Schlüssel hat, oder wer die Schlüssel bearbeiten darf.');
+      noteOk(a.p_note);
+      const from = String(k.holder_name);
+      set(k, 'da', null, '', null, null);
+      keyLog(k, 'rueckgabe', { from, note: String(a.p_note ?? '') });
+    } else if (fn === 'key_pass') {
+      const list = many(a.p_ids);
+      if (a.p_to == null || !canHold(a.p_to)) fail('Diese Person kann keine Schlüssel erhalten (kein Zugriff auf die Schlüssel).');
+      noteOk(a.p_note);
+      const name = nameOf(a.p_to);
+      const keys = list.map(get);
+      for (const k of keys) {
+        if (k.status !== 'aus') fail(`${keyNo(k)} ist nicht ausgegeben. Schlüssel aus dem Tresor gibt die Einsatzleitung aus.`);
+        if (!edit && k.holder_id !== uid()) fail('Übergeben darf nur, wer den Schlüssel hat, oder wer die Schlüssel bearbeiten darf.');
+        if (k.holder_id === a.p_to) fail(`${keyNo(k)} hat diese Person schon.`);
+      }
+      for (const k of keys) {
+        const from = String(k.holder_name);
+        set(k, 'aus', a.p_to, name, iso, k.due_at);
+        keyLog(k, 'uebergabe', { batch, to: a.p_to, toName: name, from, due: k.due_at, note: String(a.p_note ?? '') });
+      }
+      out = batch;
+    } else if (fn === 'key_lost') {
+      const k = get(a.p_id);
+      if (k.status === 'verloren') fail(`${keyNo(k)} ist schon als verloren gemeldet.`);
+      if (k.status === 'kunde') fail(`${keyNo(k)} ist beim Kunden.`);
+      if (!edit && !(k.status === 'aus' && k.holder_id === uid())) fail('Verloren melden darf nur, wer den Schlüssel hat, oder wer die Schlüssel bearbeiten darf.');
+      if (String(a.p_note ?? '').trim().length < 3) fail('Bitte kurz beschreiben, wann und wo der Schlüssel verloren ging.');
+      noteOk(a.p_note);
+      const from = String(k.holder_name);
+      set(k, 'verloren', null, '', null, null);
+      keyLog(k, 'verloren', { from, note: String(a.p_note) });
+    } else if (fn === 'key_found') {
+      if (!edit) fail('Das darf nur, wer die Schlüssel bearbeiten darf.');
+      const k = get(a.p_id);
+      if (k.status !== 'verloren') fail(`${keyNo(k)} ist nicht als verloren gemeldet.`);
+      noteOk(a.p_note);
+      set(k, 'da', null, '', null, null);
+      keyLog(k, 'gefunden', { note: String(a.p_note ?? '') });
+    } else if (fn === 'key_customer') {
+      if (!edit) fail('Das darf nur, wer die Schlüssel bearbeiten darf.');
+      if (a.p_dir !== 'vom' && a.p_dir !== 'an') fail('Ungültige Richtung.');
+      const list = many(a.p_ids);
+      noteOk(a.p_note); signOk(a.p_sign, a.p_signer);
+      const who = String(a.p_signer ?? '').trim();
+      const keys = list.map(get);
+      for (const k of keys) {
+        if (a.p_dir === 'vom' && !['da', 'kunde'].includes(String(k.status))) fail(`${keyNo(k)} ist nicht beim Kunden und nicht im Tresor.`);
+        if (a.p_dir === 'an' && k.status !== 'da') fail(`${keyNo(k)} ist nicht im Tresor.`);
+      }
+      for (const k of keys) {
+        const o = { batch, note: String(a.p_note ?? ''), sign: a.p_sign, signer: String(a.p_signer ?? '') };
+        if (a.p_dir === 'vom') { set(k, 'da', null, '', null, null); keyLog(k, 'vom_kunden', { ...o, from: who }); }
+        else { set(k, 'kunde', null, who, iso, null); keyLog(k, 'an_kunde', { ...o, toName: who }); }
+      }
+      out = batch;
+    } else if (fn === 'key_check') {
+      if (!edit) fail('Die Inventur darf nur, wer die Schlüssel bearbeiten darf.');
+      const list = [...new Set(ids(a.p_ids))];
+      if (!list.length) fail('Bitte mindestens einen Schlüssel bestätigen.');
+      const keys = list.map(get);
+      for (const k of keys) if (k.status !== 'da') fail(`${keyNo(k)} ist nicht im Tresor.`);
+      for (const k of keys) { k.checked_at = iso; keyLog(k, 'kontrolle', { batch }); }
+      out = keys.length;
+    } else return fail('Unbekannte Funktion.');
+    await ctx.done();
+    return out;
+  }
   function bioGuard(t: Table, x: Row, old?: Row) {
     if (t === 'biocides') {
       if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
@@ -1712,7 +1892,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -1723,6 +1903,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'payslips') claimSync(x);
       if (t === 'checkpoints') rowsOf('checkpoint_codes').push({ id: x.id, checkpoint_id: x.id, company_id: co, code: newPatrolCode(), created_at: x.created_at });
       if (t === 'defects') defectLog(null, x);
+      if (t === 'key_items') keyLog(x, 'neu', {});
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -1733,7 +1914,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -1745,6 +1926,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'jobs') leadsFromJob(x!, before);
       if (t === 'payslips') claimSync(x!);
       if (t === 'defects') defectLog(prev, x!);
+      if (t === 'key_items') keyChanged(prev, x!);
       planRefSync(t, x!);
       await ctx.done();
     },
@@ -1754,6 +1936,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'plan_articles' && rowsOf('plan_items').some((y) => y.company_id === x!.company_id && y.article === x!.key)) fail('Dieser Artikel ist in Plänen eingetragen. Blenden Sie ihn stattdessen aus.');
       if (t === 'payslips') claimFree(id);
       if (t === 'biocide_uses') bioUnbook(x!.stock_move_id, 'Storno Biozid-Nachweis');
+      if (t === 'key_items' && x!.status === 'aus') fail(`Der Schlüssel ist ausgegeben (${String(x!.holder_name)}). Nehmen Sie ihn zuerst zurück.`);
       if (t === 'checkpoints') for (const r of rowsOf('patrol_routes')) if (r.company_id === x!.company_id) r.points = ids(r.points).filter((p) => p !== id);
       pushHook(t, x!, null);
       removeRow(t, id);
@@ -1765,6 +1948,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (fn.startsWith('patrol_') || fn === 'checkpoint_new_code') return (await patrolRpc(fn, args)) as never;
       if (fn.startsWith('defect_')) return (await defectRpc(fn, args)) as never;
       if (fn.startsWith('guard_')) return (await guardRpc(fn, args)) as never;
+      if (fn.startsWith('key_')) return (await keyRpc(fn, args)) as never;
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();

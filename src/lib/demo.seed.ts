@@ -897,9 +897,58 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   ack(oL, 'e1', 1, ts(day(-59), '08:00')); ack(oL, 'e2', 1, ts(day(-58), '21:50')); ack(oL, 'e2', 2, ts(dAgo(4), '21:52'));
   ack(oH, 'e1', 1, ts(day(-29), '07:05')); ack(oH, 'a1', 1, ts(day(-30), '10:05'));
 
+  // Schlüssel (0039_schluessel.sql): Schlüssel der Kunden pro Objekt, im Tresor, ausgegeben (einer überfällig), verloren und beim Kunden, mit Verlauf (frei erfunden)
+  const key_items: Row[] = [], key_moves: Row[] = [];
+  const siteOf = (name: string) => sites.find((x) => x.name === name)!;
+  const hAgo = (h: number) => new Date(now.getTime() - h * 36e5).toISOString();
+  let kNo = 0, kBatch = 0;
+  const kMove = (k: Row, kind: string, by: string, at: string, o: Record<string, unknown> = {}) => key_moves.push(r({ key_id: k.id, batch: null, kind, to_id: null, to_name: '',
+    from_name: '', due_at: null, note: '', sign_path: null, signer: '', profile_id: by, person_name: who(by), ...o }, at));
+  /** Schlüssel: [Bezeichnung, Art, Einsatzort (Name) oder null, Angaben, erfasst am]; mit «Erfasst» im Verlauf */
+  const kItem = (label: string, kind: string, site: string | null, o: Record<string, unknown>, created: string) => {
+    const st = site ? siteOf(site) : null, cu = st ? customers.find((c) => c.id === st.customer_id)! : null;
+    const k = r({ no: ++kNo, label, kind, qty: 1, customer_id: cu?.id ?? null, site_id: st?.id ?? null, object_name: st ? `${String(cu!.name)} · ${String(st.name)}` : '',
+      storage: '', notes: '', photo_path: null, status: 'da', holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: 'a1', updated_at: created, ...o }, created);
+    key_items.push(k);
+    kMove(k, 'neu', 'a1', created);
+    return k;
+  };
+  const kb = () => `kb${++kBatch}`;
+  const k1 = kItem('Schlüsselbund H-2 (Haupteingang, Technik, Küche)', 'bund', 'Hauptgebäude', { storage: 'Schlüsseltresor Büro, Fach 2', checked_at: ts(dAgo(10), '17:10') }, ts(day(-45), '09:00'));
+  const b1 = kb();
+  kMove(k1, 'vom_kunden', 'a1', ts(day(-45), '09:05'), { batch: b1, from_name: 'Claudia Weber', signer: 'Claudia Weber', note: 'Übergabe bei Vertragsbeginn' });
+  kMove(k1, 'ausgabe', 'e1', ts(dAgo(3), '06:55'), { batch: kb(), to_id: 'e1', to_name: who('e1'), due_at: ts(dAgo(3), '16:30') });
+  kMove(k1, 'rueckgabe', 'e1', ts(dAgo(3), '16:02'), { from_name: who('e1') });
+  kMove(k1, 'kontrolle', 'a1', ts(dAgo(10), '17:10'), { batch: 'kc1' });
+  const k2 = kItem('Badge Personaleingang', 'badge', 'Personalhaus', { qty: 2, status: 'aus', holder_id: 'e1', holder_name: who('e1'), out_at: ts(dAgo(2), '06:50'),
+    due_at: ts(day(9), '18:00'), storage: 'Schlüsseltresor Büro, Fach 3' }, ts(day(-45), '09:00'));
+  kMove(k2, 'vom_kunden', 'a1', ts(day(-45), '09:05'), { batch: b1, from_name: 'Claudia Weber', signer: 'Claudia Weber', note: 'Übergabe bei Vertragsbeginn' });
+  kMove(k2, 'ausgabe', 'a1', ts(dAgo(2), '06:50'), { batch: kb(), to_id: 'e1', to_name: who('e1'), due_at: ts(day(9), '18:00'), note: 'Tagdienst Hotel Seeblick' });
+  kItem('Zutrittskarte Technikraum', 'karte', 'Hauptgebäude', { storage: 'Schlüsseltresor Büro, Fach 2' }, ts(day(-20), '14:00'));
+  // Logistikzentrum: Schlüsselbund LZ-1 für die letzte Schicht (wie im Wachbuch), die Fernbedienung für Tor 3 ist überfällig
+  const k4 = kItem('Schlüsselbund LZ-1 (Tore 1–4, Hallen A–C)', 'bund', 'Areal Industriestrasse', { storage: 'Schlüsseltresor Zentrale, Fach 7', checked_at: ts(dAgo(10), '17:12') }, ts(day(-60), '10:00'));
+  kMove(k4, 'ausgabe', 'e2', hAgo(9.1), { batch: kb(), to_id: 'e2', to_name: who('e2'), due_at: hAgo(0.5), note: 'Nachtdienst Logistikzentrum' });
+  kMove(k4, 'rueckgabe', 'e2', hAgo(0.95), { from_name: who('e2') });
+  kMove(k4, 'kontrolle', 'a1', ts(dAgo(10), '17:12'), { batch: 'kc1' });
+  const k5 = kItem('Fernbedienung Tor 3', 'fernbedienung', 'Areal Industriestrasse', { status: 'aus', holder_id: 'e2', holder_name: who('e2'), out_at: ts(dAgo(3), '21:40'),
+    due_at: ts(dAgo(1), '07:00'), storage: 'Schlüsseltresor Zentrale, Fach 7' }, ts(day(-60), '10:00'));
+  kMove(k5, 'ausgabe', 'e1', ts(dAgo(3), '21:40'), { batch: kb(), to_id: 'e2', to_name: who('e2'), due_at: ts(dAgo(1), '07:00'), note: 'Tor 3 klemmt, Fernbedienung für die Nacht' });
+  // Immobilienverwaltung: Hauseingang bei einer externen Firma, Badge Tiefgarage verloren, Ladenlokal dem Kunden zurückgegeben
+  const k6 = kItem('Hauseingang und Keller', 'schluessel', 'MFH Schaffhauserstrasse 120', { qty: 2, status: 'aus', holder_name: 'Elektro Meier AG, Herr Kunz', out_at: ts(dAgo(1), '07:30'),
+    due_at: ts(day(10), '17:00'), storage: 'Schlüsseltresor Büro, Fach 5', notes: 'Öffnet Haupteingang und Velokeller, nicht den Estrich.' }, ts(day(-90), '08:00'));
+  kMove(k6, 'ausgabe', 'e1', ts(dAgo(1), '07:30'), { batch: kb(), to_name: 'Elektro Meier AG, Herr Kunz', due_at: ts(day(10), '17:00'), note: 'Unterhalt Liftanlage',
+    signer: '' });
+  const k7 = kItem('Badge Tiefgarage', 'badge', 'Überbauung Wiesenpark', { status: 'verloren', storage: 'Schlüsseltresor Büro, Fach 6' }, ts(day(-90), '08:00'));
+  kMove(k7, 'ausgabe', 'e1', ts(dAgo(6), '07:10'), { batch: kb(), to_id: 'e2', to_name: who('e2'), due_at: ts(dAgo(6), '17:00') });
+  kMove(k7, 'verloren', 'e2', ts(dAgo(5), '08:20'), { from_name: who('e2'), note: 'Beim Müllraum aus der Jackentasche gefallen, nicht mehr gefunden. Verwaltung informiert.' });
+  const k8 = kItem('Ladenlokal EG', 'schluessel', 'Geschäftshaus Altstadt', { status: 'kunde', holder_name: 'Frau Huber', out_at: ts(day(-14), '11:00') }, ts(day(-120), '08:00'));
+  kMove(k8, 'an_kunde', 'a1', ts(day(-14), '11:00'), { batch: kb(), to_name: 'Frau Huber', signer: 'Frau Huber', note: 'Auftrag beendet' });
+  kItem('Hintereingang Produktion', 'schluessel', 'Produktion Marktgasse', { storage: 'Schlüsseltresor Büro, Fach 4', checked_at: ts(dAgo(10), '17:15') }, ts(day(-30), '08:00'));
+  kItem('Ersatzschlüssel Büro Tössfeldstrasse', 'schluessel', null, { storage: 'Schlüsseltresor Büro, Fach 1', notes: 'Nur für Notfälle.' }, ts(day(-200), '08:00'));
+
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
-      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks },
+      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),

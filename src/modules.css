@@ -1342,6 +1342,40 @@ tr.off td b { color: var(--muted-2); }
   .wbbar .btn { flex: 1 1 auto; justify-content: center; }
 }
 
+/* Schlüssel (0039_schluessel.sql) */
+.kybar { margin-bottom: 10px; }
+.kykpis { margin: 14px 0 12px; }
+.kykpis button.kpi:disabled { cursor: default; }
+.kyobj { margin-bottom: 12px; }
+.kylist { list-style: none; margin: 0; padding: 0; display: grid; }
+.kylist li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.kylist li:first-child { border-top: 0; padding-top: 2px; }
+.kylist li.off .kymain > .linkbtn b { color: var(--muted-2); }
+.kyno { display: inline-block; justify-self: start; min-width: 46px; padding: 3px 8px; border-radius: 8px; background: var(--sky); color: var(--navy); font-weight: 700;
+  font-variant-numeric: tabular-nums; text-align: center; }
+.kylist li.crit .kyno { background: #fdecea; color: var(--red); }
+.kymain { display: grid; gap: 4px; min-width: 0; }
+.kymain > .linkbtn { text-align: left; }
+.kylist .iconbtn { width: 36px; height: 36px; }
+.kylate { color: var(--red); }
+.kypick { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; border: 0; min-width: 0; }
+.kypick legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 14px; }
+.kygroup { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.kypick label.check, .kycheck { display: flex; align-items: center; gap: 8px; min-height: 32px; overflow-wrap: anywhere; }
+.kypick label.check input, .kycheck input { flex: none; }
+.kydue { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kydue .btn.on { background: var(--sky); border-color: var(--blue); color: var(--navy); }
+.kydue input { width: auto; flex: 1 1 200px; }
+.kysign { display: grid; gap: 6px; }
+.kydone { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; color: var(--navy); }
+.kydone svg { color: var(--blue); flex: none; }
+.kyrec { justify-self: start; }
+@media (max-width: 640px) {
+  .kylist li { grid-template-columns: 52px minmax(0, 1fr); }
+  .kylist .iconbtn { display: none; }
+  .kybar .btn { flex: 1 1 auto; justify-content: center; }
+}
+
 /* ---------- Objekt zuerst wählen (Kontrollrundgänge, Wachbuch) ---------- */
 .objpick { display: grid; gap: 14px; max-width: 760px; }
 .objpick > h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
