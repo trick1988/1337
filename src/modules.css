@@ -1249,3 +1249,54 @@ tr.off td b { color: var(--muted-2); }
   .rgend .sp { display: none; }
 }
 .rgrun #rg-scan { white-space: normal; text-align: center; }
+
+/* Mängelmeldungen (0037_maengel.sql) */
+.dfkpis { margin: 14px 0 12px; }
+.dfkpis .kpi > span:last-child:not(:first-child) { font-size: 12.5px; }
+.dfmine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; padding: 10px 14px; border-radius: var(--r); background: var(--sky); border: 1px solid #c9dcfb; }
+.dfmine span { flex: 1 1 220px; }
+.dftable .dfno { white-space: nowrap; font-weight: 700; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.dftable td .pill { margin-top: 2px; }
+.dftable .dflate, .dffacts dd.bad { color: var(--red); font-weight: 600; }
+.dftable .linkbtn { text-align: left; }
+.dftable .dflate .small { font-weight: 500; }
+.dflegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 0 14px; font-size: 14px; }
+.dflegend > span { display: inline-flex; align-items: center; gap: 6px; }
+.dflegend i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(18, 41, 74, .25); }
+.dfnopt { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 4px; }
+.dfnopt li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.mk-defect span { width: auto; min-width: 30px; height: 26px; padding: 0 7px; border-radius: 999px; font-size: 12.5px; }
+.mk-pick span { display: block; width: 26px; height: 26px; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--red); box-shadow: 0 1px 5px rgba(18, 41, 74, .5); cursor: grab; }
+.rmap.small { height: 260px; }
+.rmap.picking { cursor: crosshair; }
+.dfloc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 6px; }
+.dfphotos { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.dfthumb { position: relative; }
+.dfimg { display: grid; place-items: center; width: 96px; height: 96px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); cursor: zoom-in; }
+.dfimg img { width: 100%; height: 100%; object-fit: cover; }
+.dfx { position: absolute; top: -8px; right: -8px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--navy); color: #fff; cursor: pointer; box-shadow: 0 1px 3px rgba(18, 41, 74, .3); }
+.dfadd { display: grid; gap: 6px; align-content: start; }
+.dfadd .btn { justify-content: center; }
+.dfhead { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.dfacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.dffacts a { font-weight: 500; }
+.dfdesc { white-space: pre-line; margin: 0 0 12px; }
+.dfh { margin: 18px 0 8px; font-size: 15px; }
+.dflog { list-style: none; margin: 0; padding: 0 0 0 14px; display: grid; gap: 8px; border-left: 2px solid var(--sky-2); }
+.dflog li { display: grid; gap: 1px; position: relative; }
+.dflog li::before { content: ''; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); border: 2px solid #fff; }
+.dflog li.kom > span:last-child { padding: 6px 10px; border-radius: 10px; background: var(--ground); white-space: pre-line; }
+.dfcomment { display: flex; gap: 8px; margin-top: 12px; }
+.dfcomment input { flex: 1; min-width: 0; }
+.dfcats { display: grid; gap: 10px; max-width: 640px; }
+.dfcats > p { margin: 0; }
+.dfcatlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dfcatlist li { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.dfcatlist .iconbtn { width: 34px; height: 34px; }
+.dfcatlist .iconbtn:disabled { opacity: .35; cursor: default; }
+@media (max-width: 640px) {
+  .dfimg { width: 84px; height: 84px; }
+  .dfacts .btn { flex: 1 1 auto; justify-content: center; }
+  .t.stack.dftable td.dfmain { display: block; text-align: left; }
+  .dftable .dflate .small { display: block; }
+}

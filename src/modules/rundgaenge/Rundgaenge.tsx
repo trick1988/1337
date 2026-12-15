@@ -3,16 +3,17 @@
 // Die Uhrzeit jedes Scans setzt die Datenbank; die Regeln stehen in supabase/migrations/0036_rundgaenge.sql.
 // Ein QR-Code mit der normalen Handykamera öffnet #/k/CODE und damit diese Seite mit ?code=.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Checkpoint, CodeLookup, CompanySettings, Customer, PatrolRoute, PatrolRun, PatrolScan, ScanMethod, ScanReply } from '../../lib/data';
+import type { Checkpoint, CodeLookup, CompanySettings, Customer, Defect, PatrolRoute, PatrolRun, PatrolScan, ScanMethod, ScanReply } from '../../lib/data';
 import { openBlob, openFile } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
+import { canUse } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
 import { norm } from '../shared';
 import { CheckpointDialog, QR_ICON, ReasonDialog, RouteDialog, ScanDialog, useCodes } from './dialogs';
@@ -439,6 +440,16 @@ function RunDetail({ id, edit, del, onClose, onChanged }: { id: string; edit: bo
   const s = run ? runStats(run, scans.rows ?? []) : null;
   const mineRun = run?.profile_id === me.profile.id;
   const other = !!run && run.status === 'laeuft' && !mineRun && edit;
+  // Mängel als Mängelmeldung weitergeben (Modul «Mängelmeldungen»)
+  const nav = useNavigate();
+  const toDefects = canUse(me, 'maengel');
+  const badIds = (scans.rows ?? []).filter((x) => x.result === 'mangel').map((x) => x.id);
+  const linked = useRows<Defect>('defects', { in: ['patrol_scan_id', badIds] }, toDefects && badIds.length > 0);
+  async function toDefect(scanId: string) {
+    setBusy(true);
+    try { const did = await backend.rpc<string>('defect_from_scan', { p_scan: scanId }); nav(`/m/maengel?id=${did}`); }
+    catch (e) { toast(msg(e), true); setBusy(false); }
+  }
 
   async function pdf() {
     if (!run) return;
@@ -491,6 +502,11 @@ function RunDetail({ id, edit, del, onClose, onChanged }: { id: string; edit: bo
                 {r.scan.result === 'mangel' ? <span className="pill red">Mangel</span> : <span className="pill blue">In Ordnung</span>}
                 {r.scan.note && <div className="small">{r.scan.note}</div>}
                 {r.scan.photo_path && <button className="linkbtn" onClick={() => void openFile(r.scan!.photo_path!, 'Foto.jpg')}>Foto ansehen</button>}
+                {r.scan.result === 'mangel' && toDefects && linked.rows && (() => {
+                  const d = linked.rows.find((x) => x.patrol_scan_id === r.scan!.id);
+                  return <button className="linkbtn" disabled={busy} onClick={() => (d ? nav(`/m/maengel?id=${d.id}`) : void toDefect(r.scan!.id))}>
+                    {d ? `Mängelmeldung M-${d.no} öffnen` : 'Mängelmeldung erstellen'}</button>;
+                })()}
                 {run.status === 'laeuft' && mineRun && <button className="linkbtn" onClick={() => setShow(r.scan)}>Ändern</button>}
               </> : '–'}</td>
             </tr>

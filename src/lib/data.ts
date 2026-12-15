@@ -8,7 +8,8 @@ export type Table =
   | 'pay_settings' | 'pay_company' | 'leave_entries' | 'payslips' | 'stock_aliases' | 'vehicle_receipts' | 'flat_rates' | 'mail_log'
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
   | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox'
-  | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans';
+  | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans'
+  | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -323,3 +324,21 @@ export interface PatrolScan extends Row {
 export interface ScanReply { scan: string; again: boolean; name: string; place: string; task: string; at: string; done: number; total: number }
 /** Antwort von patrol_lookup */
 export interface CodeLookup { id: string; name: string; place: string; task: string; active: boolean; routes: { id: string; name: string }[] }
+
+// ---------- Mängelmeldungen (0037_maengel.sql) ----------
+export type DefectStatus = 'neu' | 'in_arbeit' | 'erledigt' | 'abgelehnt';
+export type DefectPriority = 'tief' | 'normal' | 'hoch' | 'dringend';
+/** Gemeldeter Mangel; Nummer, Status und Erledigt-Angaben setzt die Datenbank (Status nur über defect_status) */
+export interface Defect extends Row {
+  no: number; title: string; description: string; category: string; priority: DefectPriority; status: DefectStatus;
+  customer_id: string | null; place: string; lat: number | null; lng: number | null; assignee_id: string | null; due_on: string | null;
+  source: 'intern' | 'rundgang'; patrol_scan_id: string | null; job_id: string | null;
+  done_note: string; done_at: string | null; done_by: string | null; created_by: string | null; updated_at: string;
+}
+/** Foto zur Meldung: meldung = vorher, erledigt = nachher */
+export interface DefectPhoto extends Row { defect_id: string; path: string; phase: 'meldung' | 'erledigt'; created_by: string | null }
+export type DefectEventKind = 'erfasst' | 'status' | 'zuteilung' | 'kommentar' | 'auftrag' | 'frist' | 'prioritaet';
+/** Eintrag im Verlauf (schreibt nur die Datenbank) */
+export interface DefectEvent extends Row { defect_id: string; profile_id: string | null; person_name: string; kind: DefectEventKind; text: string }
+/** Kategorien der Firma */
+export interface DefectSettings extends Row { categories: string[]; updated_at: string }

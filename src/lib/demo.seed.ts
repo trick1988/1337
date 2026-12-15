@@ -788,10 +788,63 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   // läuft gerade (Sandra Meier, seit 12 Minuten, 2 von 3 Punkten)
   run(routeH, cpH, 'e1', new Date(now.getTime() - 12 * 60000).toISOString(), null, 'laeuft', '', [[1, 0, 'qr'], [8, 1, 'qr']]);
 
+  // Mängelmeldungen (0037_maengel.sql): Meldungen mit Fotos, Verlauf und Kategorien (Beispiele, frei erfunden)
+  const defects: Row[] = [], defect_photos: Row[] = [], defect_events: Row[] = [];
+  const who = (id: string) => (id === 'a1' ? 'Reto Meier' : PEOPLE[id] ?? '');
+  const ev = (d: Row, at: string, pid: string, kind: string, text: string) =>
+    defect_events.push(r({ defect_id: d.id, profile_id: pid, person_name: who(pid), kind, text }, at));
+  const STATUS_TXT: Record<string, string> = { in_arbeit: 'In Arbeit', erledigt: 'Erledigt', abgelehnt: 'Abgelehnt' };
+  /** Mangel: [Titel, Beschreibung, Kategorie, Priorität, Kunde, Ort, Breite, Länge, gemeldet von, vor Tagen (Uhrzeit), zugeteilt, Frist in Tagen, Status, Bemerkung] */
+  const defect = (no: number, title: string, description: string, category: string, priority: string, customer_id: string | null, place: string,
+    lat: number | null, lng: number | null, by: string, ago: number, at: string, assignee: string | null, due: number | null, status: string, note = '',
+    extra: Record<string, unknown> = {}) => {
+    const created = ts(dAgo(ago), at);
+    const doneAt = status === 'erledigt' || status === 'abgelehnt' ? addMin(created, 60 * 26) : null;
+    const doneBy = status === 'abgelehnt' ? 'a1' : assignee;
+    const d = r({ no, title, description, category, priority, status, customer_id, place, lat, lng, assignee_id: assignee, due_on: due === null ? null : plusDaysISO(due),
+      source: 'intern', patrol_scan_id: null, job_id: null, done_note: note, done_at: doneAt, done_by: doneAt ? doneBy : null, created_by: by,
+      updated_at: doneAt ?? created, ...extra }, created);
+    defects.push(d);
+    ev(d, created, by, 'erfasst', d.source === 'rundgang' ? 'aus einem Kontrollrundgang' : '');
+    if (assignee) ev(d, addMin(created, 35), 'e1', 'zuteilung', who(assignee));
+    if (due !== null) ev(d, addMin(created, 36), 'e1', 'frist', plusDaysISO(due).split('-').reverse().join('.'));
+    if (status !== 'neu') ev(d, addMin(created, status === 'in_arbeit' ? 90 : 60 * 26), status === 'abgelehnt' ? 'a1' : assignee ?? 'e1', 'status', STATUS_TXT[status] + (note ? ': ' + note : ''));
+    return d;
+  };
+  const dPhoto = (d: Row, path: string, phase: string, by: string, at: string) => defect_photos.push(r({ defect_id: d.id, path, phase, created_by: by }, at));
+  const mangelScan = patrol_scans.find((x) => x.result === 'mangel')!;
+  const d1x = defect(1, 'Mangel bei «Halle B»', 'Rolltor Halle B war nicht verriegelt. Verriegelt und Disposition informiert.\n\nKontrollrundgang «Nachtrunde Logistikzentrum» vom '
+    + dAgo(1).split('-').reverse().join('.') + ' 22:16 Uhr, Marco Keller', 'Gebäude', 'hoch', cL, 'Rolltor innen, links', 47.5212, 8.7419, 'e2', 1, '22:20', 'e2', 2, 'in_arbeit', '',
+    { source: 'rundgang', patrol_scan_id: mangelScan.id });
+  dPhoto(d1x, rolltor, 'meldung', 'e2', ts(dAgo(1), '22:20'));
+  const parkPhoto = `${C}/shared/demo-mangel-kandelaber.svg`, contPhoto = `${C}/shared/demo-mangel-container.svg`, contDone = `${C}/shared/demo-mangel-container-neu.svg`,
+    graffiti = `${C}/shared/demo-mangel-graffiti.svg`;
+  const d2x = defect(2, 'Beleuchtung Parkplatz defekt', 'Kandelaber 4 beim Parkplatz Ost bleibt dunkel, die Ecke ist nachts unbeleuchtet.', 'Elektro / Beleuchtung', 'normal', cL,
+    'Parkplatz Ost, Kandelaber 4', 47.5205, 8.7433, 'e2', 3, '21:40', null, null, 'neu');
+  dPhoto(d2x, parkPhoto, 'meldung', 'e2', ts(dAgo(3), '21:41'));
+  ev(d2x, ts(dAgo(2), '07:55'), 'e1', 'kommentar', 'Elektriker ist angefragt, Termin folgt.');
+  const d3x = defect(3, 'Graffiti an der Fassade', 'Neues Graffiti an der Nordfassade, ca. 2 × 1 m, beim Lieferanteneingang.', 'Vandalismus / Graffiti', 'tief', cH,
+    'Nordfassade, Lieferanteneingang', 47.4989, 8.7241, 'e1', 1, '09:15', null, null, 'neu');
+  dPhoto(d3x, graffiti, 'meldung', 'e1', ts(dAgo(1), '09:16'));
+  defect(4, 'Kühlraumtüre: Dichtung beschädigt', 'Die Türdichtung am Kühlraum ist unten eingerissen, die Türe schliesst nicht mehr dicht.', 'Haustechnik', 'dringend', cH,
+    'Küche Kühlraum, Hauptgebäude UG', null, null, 'e1', 4, '06:55', 'e2', -1, 'in_arbeit');
+  const d5x = defect(5, 'Abfallcontainer beschädigt', 'Deckel des grünen Containers ist gebrochen, Möwen holen den Abfall heraus.', 'Abfall / Littering', 'normal', cL,
+    'Abfallplatz Nord', 47.5221, 8.7408, 'e2', 9, '22:31', 'e2', 5, 'erledigt', 'Deckel ersetzt, Container wieder dicht.');
+  dPhoto(d5x, contPhoto, 'meldung', 'e2', ts(dAgo(9), '22:32'));
+  dPhoto(d5x, contDone, 'erledigt', 'e2', ts(dAgo(8), '23:50'));
+  defect(6, 'Wasserfleck an der Kellerdecke', 'Brauner Fleck an der Decke im Lager Keller, ca. 30 cm, trocken.', 'Sanitär / Wasser', 'normal', cH,
+    'Lager Keller, Gang hinten', null, null, 'e1', 12, '07:10', null, null, 'abgelehnt', 'Sache der Liegenschaftsverwaltung, Hotel hat sie informiert.');
+  defect(7, 'Schlagloch in der Zufahrt', 'Schlagloch bei der Einfahrt Tor 1, etwa 40 cm breit und 10 cm tief, Gefahr für Stapler.', 'Strasse / Weg', 'hoch', cL,
+    'Zufahrt Tor 1', 47.5217, 8.7401, 'a1', 0, '07:30', null, 3, 'neu');
+  const defect_settings = [r({ categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering',
+    'Spielplatz', 'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'], updated_at: ts(day(-40)) }, ts(day(-40)))];
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
+      [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),
+      [contPhoto]: photoSvg('Container', dAgo(9), 1), [contDone]: photoSvg('Neuer Deckel', dAgo(8), 2),
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [`${C}/shared/demo-vorlage-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-vorlage-storen.svg`]: offerSvg('storen'),

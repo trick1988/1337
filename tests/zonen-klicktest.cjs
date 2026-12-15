@@ -14,7 +14,7 @@ const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
-const KEY = 'trick2-demo-v22';
+const KEY = 'trick2-demo-v23';
 const db = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const patchDb = (p, fn) => p.evaluate(([k, src]) => { const d = JSON.parse(localStorage.getItem(k)); new Function('d', src)(d); localStorage.setItem(k, JSON.stringify(d)); }, [KEY, fn]);
 const zoneDocs = async (p, plan) => (await db(p)).data.documents.filter((d) => d.kind === 'zonenplan' && (!plan || d.plan_id === plan));

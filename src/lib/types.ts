@@ -6,7 +6,7 @@ export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
 export type ModuleKey =
   | 'anfragen' | 'einsatzplanung' | 'monitoring' | 'kunden' | 'vertraege' | 'zeiterfassung' | 'personalplanung' | 'lager'
-  | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung' | 'cockpit' | 'spesen' | 'biozid' | 'rundgaenge';
+  | 'fahrzeuge' | 'maschinen' | 'nachrichten' | 'mitarbeiterbereich' | 'buchhaltung' | 'cockpit' | 'spesen' | 'biozid' | 'rundgaenge' | 'maengel';
 
 /** Preis pro Lizenz und Monat in Franken (Standard für neue Firmen, gleich wie in der Datenbank: 0023_lizenzpreis.sql) */
 export const LICENSE_PRICE = 35;
@@ -263,7 +263,8 @@ export interface Backend {
   remove(table: Table, id: string): Promise<void>;
   rpc<T = unknown>(fn: 'start_direct_chat' | 'complete_job' | 'next_invoice_number' | 'cockpit_data' | 'zone_plan_deliver'
     | 'push_public_key' | 'push_subscribe' | 'push_unsubscribe' | 'push_test'
-    | 'patrol_start' | 'patrol_scan' | 'patrol_scan_set' | 'patrol_finish' | 'patrol_lookup' | 'checkpoint_new_code', args: Record<string, unknown>): Promise<T>;
+    | 'patrol_start' | 'patrol_scan' | 'patrol_scan_set' | 'patrol_finish' | 'patrol_lookup' | 'checkpoint_new_code'
+    | 'defect_status' | 'defect_comment' | 'defect_from_scan', args: Record<string, unknown>): Promise<T>;
   /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
   /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;

@@ -9,7 +9,7 @@ import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
 
 interface Ctx {
-  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number };
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number> };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { perms?: PermMap })[];
@@ -88,15 +88,20 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
     profile_id: null, applicator: null, note: null, stock_move_id: null, created_by: null },
   qualifications: { kind: 'fachbewilligung', number: null, issued_on: null, valid_until: null, file_path: null, file_name: null, note: null },
   checkpoints: { customer_id: null, place: '', task: '', active: true, created_by: null },
-  patrol_routes: { customer_id: null, notes: '', points: [], in_order: false, minutes: null, active: true, created_by: null }
+  patrol_routes: { customer_id: null, notes: '', points: [], in_order: false, minutes: null, active: true, created_by: null },
+  defects: { no: 0, description: '', category: '', priority: 'normal', status: 'neu', customer_id: null, place: '', lat: null, lng: null, assignee_id: null, due_on: null,
+    source: 'intern', patrol_scan_id: null, job_id: null, done_note: '', done_at: null, done_by: null, created_by: null },
+  defect_photos: { phase: 'meldung', created_by: null },
+  defect_settings: { categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering', 'Spielplatz',
+    'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'] }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
-    ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null']],
+    ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
@@ -112,7 +117,10 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   // Kontrollrundgänge (wie die Fremdschlüssel in 0036_rundgaenge.sql); aus den Rundgängen entfernt remove()
   checkpoints: [['checkpoint_codes', 'checkpoint_id', 'del'], ['patrol_scans', 'checkpoint_id', 'null']],
   patrol_routes: [['patrol_runs', 'route_id', 'null']],
-  patrol_runs: [['patrol_scans', 'run_id', 'del']]
+  patrol_runs: [['patrol_scans', 'run_id', 'del']],
+  patrol_scans: [['defects', 'patrol_scan_id', 'null']],
+  // Mängelmeldungen (wie die Fremdschlüssel in 0037_maengel.sql)
+  defects: [['defect_photos', 'defect_id', 'del'], ['defect_events', 'defect_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -174,7 +182,8 @@ export function demoData(ctx: Ctx): DataApi {
     ['documents', (x, p) => x.file_path === p], ['leads', (x, p) => ids(x.photos).includes(p)], ['invoices', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)],
     ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
-    ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p]
+    ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p],
+    ['defect_photos', (x, p) => x.path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -185,7 +194,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -305,6 +314,19 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'd') return x.status !== 'laeuft' && (canPerson('rundgaenge', x.profile_id, 'loeschen') || (!x.profile_id && hasDel('rundgaenge') && scopeAll('rundgaenge')));
         return false;
       case 'patrol_scans': return op === 'r' && rowsOf('patrol_runs').some((r) => r.id === x.run_id && allowed('patrol_runs', 'r', r));
+      // Mängelmeldungen (wie die Policies in 0037_maengel.sql): melden mit Zugriff, ändern mit «bearbeiten», Verlauf nur lesen
+      case 'defects':
+        if (op === 'r' || op === 'i') return has('maengel');
+        return op === 'd' ? hasDel('maengel') : has('maengel', true);
+      case 'defect_photos': {
+        if (op === 'r') return has('maengel');
+        const d = rowsOf('defects').find((y) => y.id === x.defect_id && y.company_id === myCo());
+        if (op === 'i') return has('maengel') && !!d && (has('maengel', true) || (d.created_by === uid() && d.status === 'neu' && x.phase === 'meldung')
+          || (d.assignee_id === uid() && ['neu', 'in_arbeit'].includes(String(d.status))));
+        return op === 'd' && has('maengel') && (has('maengel', true) || (x.created_by === uid() && !!d && ['neu', 'in_arbeit'].includes(String(d.status))));
+      }
+      case 'defect_events': return op === 'r' && has('maengel');
+      case 'defect_settings': return op === 'r' ? has('maengel') : op !== 'd' && has('maengel', true);
     }
     return false;
   }
@@ -993,6 +1015,129 @@ export function demoData(ctx: Ctx): DataApi {
     }
     return fail('Unbekannte Funktion.');
   }
+  // Mängelmeldungen (wie defects_guard, defects_log, defect_photos_guard, defect_settings_guard und die Funktionen in 0037_maengel.sql)
+  let defectFromScan = false;
+  const PRIO_TXT: Record<string, string> = { tief: 'Tief', normal: 'Normal', hoch: 'Hoch', dringend: 'Dringend' };
+  const defectEvent = (d: Row, kind: string, text: string) => rowsOf('defect_events').push({ id: newId(), company_id: d.company_id, created_at: new Date().toISOString(),
+    defect_id: d.id, profile_id: uid() || null, person_name: ctx.me()?.full_name ?? '', kind, text });
+  function defectGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'defect_photos') {
+      if (old) return;
+      const d = rowsOf('defects').find((y) => y.id === x.defect_id) ?? fail('Meldung nicht gefunden.');
+      Object.assign(x, { company_id: d.company_id, created_by: uid() });
+      if (!x.path || !inCompany(d.company_id, x.path)) fail('Ungültiges Foto.');
+      if (!['meldung', 'erledigt'].includes(String(x.phase))) fail('Ungültige Art.');
+      if (rowsOf('defect_photos').filter((y) => y.defect_id === d.id && y.phase === x.phase).length >= 6) fail('Höchstens 6 Fotos pro Meldung (und 6 beim Erledigen).');
+      return;
+    }
+    if (t === 'defect_settings') {
+      if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
+      else if (rowsOf('defect_settings').some((y) => y.company_id === x.company_id)) fail('Die Kategorien gibt es schon.');
+      const cats = [...new Set(ids(x.categories).map((c) => c.trim()).filter(Boolean))];
+      if (cats.length > 40) fail('Höchstens 40 Kategorien.');
+      if (cats.some((c) => c.length > 60)) fail('Eine Kategorie hat höchstens 60 Zeichen.');
+      x.categories = cats; x.updated_at = new Date().toISOString();
+      return;
+    }
+    if (t !== 'defects') return;
+    const edit = has('maengel', true);
+    if (!old) {
+      // wie defect_counters: eine gelöschte Nummer wird nie wieder vergeben
+      const ctr = (S().defectNo ??= {}), cid = String(x.company_id);
+      x.no = ctr[cid] = Math.max(ctr[cid] ?? 0, ...rowsOf('defects').filter((y) => y.company_id === x.company_id).map((y) => Number(y.no))) + 1;
+      x.created_by = uid(); x.created_at = new Date().toISOString();
+      Object.assign(x, { done_at: null, done_by: null, done_note: '' });
+      if (!defectFromScan) { x.source = 'intern'; x.patrol_scan_id = null; }
+      if (!edit) Object.assign(x, { status: 'neu', assignee_id: null, due_on: null, job_id: null });
+      else if (['erledigt', 'abgelehnt'].includes(String(x.status))) x.status = 'neu';
+    } else {
+      for (const k of ['company_id', 'no', 'created_by', 'created_at', 'source', 'patrol_scan_id']) x[k] = old[k];
+      for (const k of ['status', 'done_at', 'done_by', 'done_note']) x[k] = old[k]; // Status nur über defect_status
+    }
+    x.updated_at = new Date().toISOString();
+    const title = String(x.title ?? '').trim(), description = String(x.description ?? '').trim(), category = String(x.category ?? '').trim(), place = String(x.place ?? '').trim();
+    Object.assign(x, { title, description, category, place });
+    if (title.length < 3 || title.length > 120) fail('Bitte einen Titel mit 3 bis 120 Zeichen angeben.');
+    if (description.length > 2000) fail('Die Beschreibung ist zu lang (höchstens 2000 Zeichen).');
+    if (category.length > 60 || place.length > 200) fail('Der Text ist zu lang.');
+    if (!['tief', 'normal', 'hoch', 'dringend'].includes(String(x.priority))) fail('Ungültige Priorität.');
+    if ((x.lat == null) !== (x.lng == null)) fail('Bitte den Punkt auf der Karte neu setzen.');
+    if (x.lat != null && (!between(x.lat, 45.7, 47.9) || !between(x.lng, 5.9, 10.6))) fail('Der Punkt liegt ausserhalb der Schweiz.');
+    if (x.customer_id && (!old || x.customer_id !== old.customer_id) && !rowsOf('customers').some((c) => c.id === x.customer_id && c.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+    if (x.assignee_id && (!old || x.assignee_id !== old.assignee_id) && !ctx.people().some((p) => p.id === x.assignee_id && p.company_id === x.company_id && p.active)) fail('Diese Person gibt es in Ihrer Firma nicht (mehr).');
+    if (x.job_id && (!old || x.job_id !== old.job_id) && !rowsOf('jobs').some((j) => j.id === x.job_id && j.company_id === x.company_id)) fail('Auftrag nicht gefunden.');
+  }
+  function defectLog(old: Row | null, d: Row) {
+    const pname = (id: unknown) => ctx.people().find((p) => p.id === id)?.full_name ?? '';
+    if (!old) {
+      defectEvent(d, 'erfasst', d.source === 'rundgang' ? 'aus einem Kontrollrundgang' : '');
+      if (d.assignee_id) defectEvent(d, 'zuteilung', pname(d.assignee_id));
+      if (d.due_on) defectEvent(d, 'frist', String(d.due_on).split('-').reverse().join('.'));
+      return;
+    }
+    if (d.status !== old.status) {
+      const l = ({ neu: 'Wieder geöffnet', in_arbeit: 'In Arbeit', erledigt: 'Erledigt', abgelehnt: 'Abgelehnt' } as Record<string, string>)[String(d.status)];
+      defectEvent(d, 'status', l + (['erledigt', 'abgelehnt'].includes(String(d.status)) && d.done_note ? ': ' + String(d.done_note) : ''));
+    }
+    if ((d.assignee_id ?? null) !== (old.assignee_id ?? null)) defectEvent(d, 'zuteilung', d.assignee_id ? pname(d.assignee_id) : 'Niemand zugeteilt');
+    if ((d.due_on ?? null) !== (old.due_on ?? null)) defectEvent(d, 'frist', d.due_on ? String(d.due_on).split('-').reverse().join('.') : 'Keine Frist');
+    if (d.priority !== old.priority) defectEvent(d, 'prioritaet', PRIO_TXT[String(d.priority)]);
+    if (d.job_id && d.job_id !== old.job_id) {
+      const j = rowsOf('jobs').find((y) => y.id === d.job_id);
+      if (j) defectEvent(d, 'auftrag', `${String(j.date).split('-').reverse().join('.')} ${String(j.start_time ?? '')} · ${String(j.title)}`);
+    }
+  }
+  async function defectRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
+    const co = myCo();
+    if (fn === 'defect_from_scan') {
+      if (!has('maengel')) fail('Kein Zugriff auf die Mängelmeldungen.');
+      const sc = rowsOf('patrol_scans').find((y) => y.id === a.p_scan && y.company_id === co);
+      const run = sc && rowsOf('patrol_runs').find((y) => y.id === sc.run_id);
+      if (!sc || !run || !has('rundgaenge') || !allowed('patrol_runs', 'r', run)) fail('Scan nicht gefunden.');
+      if (sc!.result !== 'mangel') fail('An diesem Kontrollpunkt wurde kein Mangel festgehalten.');
+      const had = rowsOf('defects').find((y) => y.patrol_scan_id === sc!.id);
+      if (had) return had.id;
+      const at = new Date(String(sc!.scanned_at));
+      const when = `${at.toLocaleDateString('de-CH', { timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric' })} ${at.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`;
+      const x = { ...DEFAULTS.defects, id: newId(), company_id: co!, created_at: new Date().toISOString(), title: `Mangel bei «${String(sc!.cp_name)}»`.slice(0, 120),
+        description: `${String(sc!.note)}\n\nKontrollrundgang «${String(run!.route_name)}» vom ${when} Uhr, ${String(run!.person_name)}`.trim(),
+        place: String(sc!.cp_place ?? '').slice(0, 200), customer_id: rowsOf('customers').some((c) => c.id === run!.customer_id) ? run!.customer_id : null,
+        source: 'rundgang', patrol_scan_id: sc!.id } as Row;
+      defectFromScan = true;
+      try { defectGuard('defects', x); } finally { defectFromScan = false; }
+      rowsOf('defects').push(x);
+      defectLog(null, x);
+      if (sc!.photo_path) rowsOf('defect_photos').push({ id: newId(), company_id: co!, created_at: new Date().toISOString(), defect_id: x.id, path: sc!.photo_path, phase: 'meldung', created_by: uid() });
+      await ctx.done();
+      return x.id;
+    }
+    const d = rowsOf('defects').find((y) => y.id === a.p_id && y.company_id === co);
+    if (!d || !has('maengel')) fail('Meldung nicht gefunden.');
+    if (fn === 'defect_comment') {
+      const txt = String(a.p_text ?? '').trim();
+      if (!txt) fail('Bitte einen Kommentar eingeben.');
+      if (String(a.p_text).length > 2000) fail('Der Kommentar ist zu lang (höchstens 2000 Zeichen).');
+      defectEvent(d!, 'kommentar', txt);
+      await ctx.done();
+      return null;
+    }
+    if (fn === 'defect_status') {
+      const st = String(a.p_status ?? ''), note = String(a.p_note ?? '');
+      if (!['neu', 'in_arbeit', 'erledigt', 'abgelehnt'].includes(st)) fail('Ungültiger Status.');
+      if (!has('maengel', true) && !(d!.assignee_id === uid() && ['in_arbeit', 'erledigt'].includes(st) && ['neu', 'in_arbeit'].includes(String(d!.status))))
+        fail('Diesen Status darf nur setzen, wer die Mängelmeldungen bearbeiten darf.');
+      if (st === d!.status) return null;
+      if (st === 'abgelehnt' && note.trim().length < 3) fail('Bitte den Grund für die Ablehnung angeben.');
+      if (note.length > 2000) fail('Die Bemerkung ist zu lang (höchstens 2000 Zeichen).');
+      const prev = clone(d!);
+      const fin = ['erledigt', 'abgelehnt'].includes(st);
+      Object.assign(d!, { status: st, done_note: fin ? note.trim() : '', done_at: fin ? new Date().toISOString() : null, done_by: fin ? uid() : null, updated_at: new Date().toISOString() });
+      defectLog(prev, d!);
+      await ctx.done();
+      return null;
+    }
+    return fail('Unbekannte Funktion.');
+  }
   function bioGuard(t: Table, x: Row, old?: Row) {
     if (t === 'biocides') {
       if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
@@ -1452,7 +1597,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -1462,6 +1607,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'payments') paySync(x.invoice_id, false);
       if (t === 'payslips') claimSync(x);
       if (t === 'checkpoints') rowsOf('checkpoint_codes').push({ id: x.id, checkpoint_id: x.id, company_id: co, code: newPatrolCode(), created_at: x.created_at });
+      if (t === 'defects') defectLog(null, x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -1472,7 +1618,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -1483,6 +1629,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'invoices') leadsFromInvoice(x!);
       if (t === 'jobs') leadsFromJob(x!, before);
       if (t === 'payslips') claimSync(x!);
+      if (t === 'defects') defectLog(prev, x!);
       planRefSync(t, x!);
       await ctx.done();
     },
@@ -1501,6 +1648,7 @@ export function demoData(ctx: Ctx): DataApi {
     },
     async rpc(fn, args) {
       if (fn.startsWith('patrol_') || fn === 'checkpoint_new_code') return (await patrolRpc(fn, args)) as never;
+      if (fn.startsWith('defect_')) return (await defectRpc(fn, args)) as never;
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();
