@@ -9,7 +9,7 @@ import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
 
 interface Ctx {
-  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number> };
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number> };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { perms?: PermMap })[];
@@ -93,14 +93,20 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
     source: 'intern', patrol_scan_id: null, job_id: null, done_note: '', done_at: null, done_by: null, created_by: null },
   defect_photos: { phase: 'meldung', created_by: null },
   defect_settings: { categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering', 'Spielplatz',
-    'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'] }
+    'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'] },
+  guard_entries: { no: 0, kind: 'vorkommnis', category: '', priority: 'normal', body: '', customer_id: null, site_id: null, object_name: '', occurred_at: null, services: [],
+    lat: null, lng: null, customer_visible: true, created_by: null, person_name: '', voided_at: null, voided_by: null, void_reason: '' },
+  guard_entry_photos: { created_by: null },
+  guard_orders: { site_id: null, body: '', file_path: null, file_name: null, version: 1, created_by: null, updated_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
-    ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null']],
-  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null']],
+    ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del']],
+  sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -120,7 +126,10 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   patrol_runs: [['patrol_scans', 'run_id', 'del']],
   patrol_scans: [['defects', 'patrol_scan_id', 'null']],
   // Mängelmeldungen (wie die Fremdschlüssel in 0037_maengel.sql)
-  defects: [['defect_photos', 'defect_id', 'del'], ['defect_events', 'defect_id', 'del']]
+  defects: [['defect_photos', 'defect_id', 'del'], ['defect_events', 'defect_id', 'del']],
+  // Wachbuch (wie die Fremdschlüssel in 0038_wachbuch.sql); Einträge selbst löscht niemand
+  guard_entries: [['guard_entry_photos', 'entry_id', 'del'], ['guard_entry_notes', 'entry_id', 'del']],
+  guard_orders: [['guard_order_acks', 'order_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -183,7 +192,7 @@ export function demoData(ctx: Ctx): DataApi {
     ['vehicle_receipts', (x, p) => x.file_path === p], ['expenses', (x, p) => x.file_path === p], ['expense_claims', (x, p) => x.file_path === p],
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
     ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p],
-    ['defect_photos', (x, p) => x.path === p]
+    ['defect_photos', (x, p) => x.path === p], ['guard_entry_photos', (x, p) => x.path === p], ['guard_orders', (x, p) => x.file_path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -194,7 +203,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -327,6 +336,16 @@ export function demoData(ctx: Ctx): DataApi {
       }
       case 'defect_events': return op === 'r' && has('maengel');
       case 'defect_settings': return op === 'r' ? has('maengel') : op !== 'd' && has('maengel', true);
+      // Wachbuch (wie die Policies in 0038_wachbuch.sql): erfassen mit Zugriff, nie ändern oder löschen (nur über die Funktionen);
+      // Fotos nur die Person, die den Eintrag erfasst hat, in der ersten Stunde; Dienstanweisungen mit «bearbeiten»
+      case 'guard_entries': return (op === 'r' || op === 'i') && has('wachbuch');
+      case 'guard_entry_photos': {
+        if (op === 'r') return has('wachbuch');
+        const e = rowsOf('guard_entries').find((y) => y.id === x.entry_id && y.company_id === myCo());
+        return op === 'i' && has('wachbuch') && !!e && e.created_by === uid() && !e.voided_at && Date.now() - Date.parse(String(e.created_at)) < 36e5;
+      }
+      case 'guard_entry_notes': case 'guard_order_acks': return op === 'r' && has('wachbuch');
+      case 'guard_orders': return op === 'r' ? has('wachbuch') : op === 'd' ? hasDel('wachbuch') : has('wachbuch', true);
     }
     return false;
   }
@@ -345,7 +364,8 @@ export function demoData(ctx: Ctx): DataApi {
     list.splice(i, 1);
     for (const [ct, col, how] of CASCADE[t] ?? []) {
       for (const child of [...rowsOf(ct)].filter((x) => x[col] === id)) {
-        if (how === 'del') removeRow(ct, child.id); else child[col] = null;
+        // Zeilen ohne eigene ID (z. B. guard_order_acks) direkt entfernen
+        if (how === 'del') { if (child.id) removeRow(ct, child.id); else rowsOf(ct).splice(rowsOf(ct).indexOf(child), 1); } else child[col] = null;
         if (ct === 'invoices' && col === 'contract_id') child.contract_period = null;
       }
     }
@@ -1138,6 +1158,101 @@ export function demoData(ctx: Ctx): DataApi {
     }
     return fail('Unbekannte Funktion.');
   }
+  // Wachbuch (wie guard_entries_guard, guard_entry_photos_guard, guard_orders_guard und die Funktionen in 0038_wachbuch.sql)
+  const GUARD_KINDS = ['vorkommnis', 'feststellung', 'info', 'uebergabe', 'dienstbeginn', 'dienstende'];
+  const guardNote = (e: Row, kind: string, text: string) => rowsOf('guard_entry_notes').push({ id: newId(), company_id: e.company_id, created_at: new Date().toISOString(),
+    entry_id: e.id, profile_id: uid() || null, person_name: ctx.me()?.full_name ?? '', kind, text });
+  function guardGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'guard_entry_photos') {
+      if (old) return;
+      const e = rowsOf('guard_entries').find((y) => y.id === x.entry_id) ?? fail('Eintrag nicht gefunden.');
+      Object.assign(x, { company_id: e.company_id, created_by: uid(), created_at: new Date().toISOString() });
+      if (!x.path || !inCompany(e.company_id, x.path)) fail('Ungültiges Foto.');
+      if (rowsOf('guard_entry_photos').filter((y) => y.entry_id === e.id).length >= 6) fail('Höchstens 6 Fotos pro Eintrag.');
+      return;
+    }
+    if (t === 'guard_orders') {
+      const now = new Date().toISOString();
+      if (!old) Object.assign(x, { version: 1, created_by: uid(), created_at: now });
+      else {
+        Object.assign(x, { company_id: old.company_id, created_by: old.created_by, created_at: old.created_at });
+        x.version = Number(old.version) + (x.title !== old.title || x.body !== old.body || (x.file_path ?? null) !== (old.file_path ?? null) ? 1 : 0);
+      }
+      Object.assign(x, { updated_by: uid(), updated_at: now, title: String(x.title ?? '').trim(), body: String(x.body ?? '').trim() });
+      if (String(x.title).length < 3 || String(x.title).length > 120) fail('Bitte einen Titel mit 3 bis 120 Zeichen angeben.');
+      if (String(x.body).length > 20000) fail('Der Text ist zu lang (höchstens 20 000 Zeichen).');
+      if ((x.file_path == null) !== (x.file_name == null)) fail('Ungültige Datei.');
+      if (!rowsOf('customers').some((c) => c.id === x.customer_id && c.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+      if (x.site_id && !rowsOf('sites').some((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id)) fail('Einsatzort nicht gefunden.');
+      if (x.file_path && x.file_path !== (old?.file_path ?? null) && !inCompany(x.company_id, x.file_path)) fail('Ungültige Datei.');
+      return;
+    }
+    if (t !== 'guard_entries' || old) return;
+    // wie guard_counters: eine Nummer wird nie zweimal vergeben
+    const ctr = (S().guardNo ??= {}), cid = String(x.company_id);
+    x.no = ctr[cid] = Math.max(ctr[cid] ?? 0, ...rowsOf('guard_entries').filter((y) => y.company_id === x.company_id).map((y) => Number(y.no))) + 1;
+    const now = Date.now();
+    Object.assign(x, { created_by: uid(), person_name: ctx.me()?.full_name ?? '', created_at: new Date(now).toISOString(), voided_at: null, voided_by: null, void_reason: '' });
+    x.occurred_at = x.occurred_at ? new Date(String(x.occurred_at)).toISOString() : new Date(now).toISOString();
+    if (Date.parse(String(x.occurred_at)) > now + 5 * 6e4) fail('Der Zeitpunkt liegt in der Zukunft. Bitte prüfen.');
+    if (Date.parse(String(x.occurred_at)) < now - 7 * 864e5) fail('Der Zeitpunkt darf höchstens 7 Tage zurückliegen.');
+    const title = String(x.title ?? '').trim(), body = String(x.body ?? '').trim(), category = String(x.category ?? '').trim();
+    Object.assign(x, { title, body, category });
+    if (!GUARD_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+    if (!['normal', 'wichtig', 'kritisch'].includes(String(x.priority))) fail('Ungültige Priorität.');
+    if (title.length < 3 || title.length > 120) fail('Bitte einen Titel mit 3 bis 120 Zeichen angeben.');
+    if (body.length > 4000) fail('Der Text ist zu lang (höchstens 4000 Zeichen).');
+    if (category.length > 60) fail('Die Kategorie ist zu lang.');
+    const sv = [...new Set(ids(x.services))].sort();
+    if (sv.some((v) => !['polizei', 'feuerwehr', 'sanitaet'].includes(v))) fail('Ungültige Angabe bei «Beigezogen».');
+    x.services = sv;
+    if ((x.lat == null) !== (x.lng == null)) fail('Ungültiger Standort.');
+    if (x.lat != null && (!between(x.lat, 45.7, 47.9) || !between(x.lng, 5.9, 10.6))) fail('Der Standort liegt ausserhalb der Schweiz.');
+    let cust = '', site = '';
+    if (x.customer_id) cust = String((rowsOf('customers').find((c) => c.id === x.customer_id && c.company_id === x.company_id) ?? fail('Kunde nicht gefunden.')).name);
+    if (x.site_id) site = String((rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id) ?? fail('Einsatzort nicht gefunden.')).name ?? '').trim();
+    x.object_name = [cust, site].filter(Boolean).join(' · ').slice(0, 250);
+  }
+  async function guardRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
+    const co = myCo();
+    if (fn === 'guard_order_ack') {
+      const o = rowsOf('guard_orders').find((y) => y.id === a.p_id && y.company_id === co);
+      if (!o || !has('wachbuch')) fail('Dienstanweisung nicht gefunden.');
+      const acks = rowsOf('guard_order_acks');
+      if (!acks.some((y) => y.order_id === o!.id && y.profile_id === uid() && y.version === o!.version))
+        acks.push({ order_id: o!.id, company_id: o!.company_id, profile_id: uid(), version: o!.version, person_name: ctx.me()?.full_name ?? '', acked_at: new Date().toISOString() } as unknown as Row);
+      await ctx.done();
+      return o!.version;
+    }
+    const e = rowsOf('guard_entries').find((y) => y.id === a.p_id && y.company_id === co);
+    if (!e || !has('wachbuch')) fail('Eintrag nicht gefunden.');
+    if (fn === 'guard_note') {
+      const txt = String(a.p_text ?? '');
+      if (txt.trim().length < 2) fail('Bitte den Nachtrag eingeben.');
+      if (txt.length > 2000) fail('Der Nachtrag ist zu lang (höchstens 2000 Zeichen).');
+      guardNote(e!, 'nachtrag', txt.trim());
+    } else if (fn === 'guard_void') {
+      const why = String(a.p_reason ?? '');
+      if (e!.voided_at) fail('Dieser Eintrag ist schon storniert.');
+      if (!has('wachbuch', true) && !(e!.created_by === uid() && Date.now() - Date.parse(String(e!.created_at)) < 30 * 6e4))
+        fail('Eigene Einträge lassen sich nur in den ersten 30 Minuten stornieren. Schreiben Sie einen Nachtrag oder wenden Sie sich an die Einsatzleitung.');
+      if (why.trim().length < 3) fail('Bitte den Grund für das Stornieren angeben.');
+      if (why.length > 500) fail('Der Grund ist zu lang (höchstens 500 Zeichen).');
+      Object.assign(e!, { voided_at: new Date().toISOString(), voided_by: uid(), void_reason: why.trim() });
+      guardNote(e!, 'storno', why.trim());
+    } else if (fn === 'guard_visible') {
+      if (!has('wachbuch', true)) fail('Das darf nur, wer das Wachbuch bearbeiten darf.');
+      const on = a.p_on === true;
+      if (e!.customer_visible === on) return null;
+      e!.customer_visible = on;
+      guardNote(e!, on ? 'kunde_an' : 'kunde_aus', '');
+    } else if (fn === 'guard_read') {
+      if (e!.created_by === uid()) fail('Den eigenen Eintrag müssen Sie nicht bestätigen.');
+      if (!rowsOf('guard_entry_notes').some((y) => y.entry_id === e!.id && y.profile_id === uid() && y.kind === 'gelesen')) guardNote(e!, 'gelesen', '');
+    } else return fail('Unbekannte Funktion.');
+    await ctx.done();
+    return null;
+  }
   function bioGuard(t: Table, x: Row, old?: Row) {
     if (t === 'biocides') {
       if (old) { x.company_id = old.company_id; x.created_at = old.created_at; }
@@ -1597,7 +1712,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -1618,7 +1733,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -1649,6 +1764,7 @@ export function demoData(ctx: Ctx): DataApi {
     async rpc(fn, args) {
       if (fn.startsWith('patrol_') || fn === 'checkpoint_new_code') return (await patrolRpc(fn, args)) as never;
       if (fn.startsWith('defect_')) return (await defectRpc(fn, args)) as never;
+      if (fn.startsWith('guard_')) return (await guardRpc(fn, args)) as never;
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();

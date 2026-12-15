@@ -27,7 +27,7 @@ async function login(p, label) {
   // Firmen-Admin
   await login(p, 'Firmen-Admin');
   const tiles = await p.locator('.tiles .tile').count();
-  ok(tiles === 20, 'Admin sieht 18 Module + Verwaltung + Einstellungen (' + tiles + ')');
+  ok(tiles === 21, 'Admin sieht 19 Module + Verwaltung + Einstellungen (' + tiles + ')');
   await p.screenshot({ path: S + 'd2-admin-home.png' });
   await p.locator('a.tile.admin[href$="verwaltung"]').click();
   await p.waitForSelector('.rights');
@@ -61,7 +61,7 @@ async function login(p, label) {
   // Techniker: nur eigene Module, keine Verwaltung (Demo-Daten bleiben vom Admin-Lauf? login() setzt zurück)
   await login(p, 'Techniker');
   const t2 = await p.locator('.tiles .tile').count();
-  ok(t2 === 12, 'Techniker sieht 12 Kacheln (mit Spesen, Biozid-Nachweis, Kontrollrundgängen und Mängelmeldungen) (' + t2 + ')');
+  ok(t2 === 13, 'Techniker sieht 13 Kacheln (mit Spesen, Biozid-Nachweis, Kontrollrundgängen, Mängelmeldungen und Wachbuch) (' + t2 + ')');
   ok(await p.locator('.tile.admin').count() === 0, 'Techniker hat keine Verwaltungskachel');
   await p.goto('http://localhost:4999/index.html#/verwaltung'); await p.waitForTimeout(300);
   ok(!(await p.locator('.top h1').innerText()).includes('Rechte'), '/verwaltung für Techniker gesperrt');

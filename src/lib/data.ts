@@ -9,7 +9,8 @@ export type Table =
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
   | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox'
   | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans'
-  | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings';
+  | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings'
+  | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -342,3 +343,26 @@ export type DefectEventKind = 'erfasst' | 'status' | 'zuteilung' | 'kommentar' |
 export interface DefectEvent extends Row { defect_id: string; profile_id: string | null; person_name: string; kind: DefectEventKind; text: string }
 /** Kategorien der Firma */
 export interface DefectSettings extends Row { categories: string[]; updated_at: string }
+
+// ---------- Wachbuch (0038_wachbuch.sql) ----------
+export type GuardKind = 'vorkommnis' | 'feststellung' | 'info' | 'uebergabe' | 'dienstbeginn' | 'dienstende';
+export type GuardPriority = 'normal' | 'wichtig' | 'kritisch';
+export type GuardService = 'polizei' | 'feuerwehr' | 'sanitaet';
+/** Eintrag im Wachbuch: Nummer, Erfassungszeit, Person und Objektname setzt die Datenbank; ändern nur über guard_void / guard_visible */
+export interface GuardEntry extends Row {
+  no: number; kind: GuardKind; category: string; priority: GuardPriority; title: string; body: string;
+  customer_id: string | null; site_id: string | null; object_name: string; occurred_at: string; services: GuardService[];
+  lat: number | null; lng: number | null; customer_visible: boolean; created_by: string | null; person_name: string;
+  voided_at: string | null; voided_by: string | null; void_reason: string;
+}
+export interface GuardEntryPhoto extends Row { entry_id: string; path: string; created_by: string | null }
+export type GuardNoteKind = 'nachtrag' | 'storno' | 'kunde_an' | 'kunde_aus' | 'gelesen';
+/** Verlauf eines Eintrags (schreiben nur die Funktionen) */
+export interface GuardEntryNote extends Row { entry_id: string; profile_id: string | null; person_name: string; kind: GuardNoteKind; text: string }
+/** Dienstanweisung pro Objekt; jede Änderung von Titel, Text oder Anhang erhöht die Fassung */
+export interface GuardOrder extends Row {
+  customer_id: string; site_id: string | null; title: string; body: string; file_path: string | null; file_name: string | null;
+  version: number; created_by: string | null; updated_by: string | null; updated_at: string;
+}
+/** «Gelesen und verstanden» einer Fassung */
+export interface GuardOrderAck { order_id: string; company_id: string; profile_id: string; version: number; person_name: string; acked_at: string }

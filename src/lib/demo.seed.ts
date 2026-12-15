@@ -839,12 +839,73 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   const defect_settings = [r({ categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering',
     'Spielplatz', 'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'], updated_at: ts(day(-40)) }, ts(day(-40)))];
 
+  // Wachbuch (0038_wachbuch.sql): Einträge zweier Objekte, die letzte Schicht (relativ zu jetzt), Nachträge, «Gelesen» und Dienstanweisungen (frei erfunden)
+  const guard_entries: Row[] = [], guard_entry_photos: Row[] = [], guard_entry_notes: Row[] = [], guard_orders: Row[] = [], guard_order_acks: Row[] = [];
+  const siteH = sites.find((x) => x.name === 'Hauptgebäude')!.id, siteHP = sites.find((x) => x.name === 'Personalhaus')!.id, siteL = sites.find((x) => x.name === 'Areal Industriestrasse')!.id;
+  const OBJ: Record<string, string> = { [siteH]: 'Hotel Seeblick AG · Hauptgebäude', [siteHP]: 'Hotel Seeblick AG · Personalhaus', [siteL]: 'Logistikzentrum Nord AG · Areal Industriestrasse' };
+  let wNo = 0;
+  /** Eintrag: [Art, Titel, Text, Kategorie, Priorität, Einsatzort, von, Zeitpunkt, beigezogen, Extras] */
+  const wEntry = (kind: string, title: string, body: string, category: string, priority: string, site: string, by: string, at: string, services: string[] = [],
+    extra: Record<string, unknown> = {}) => {
+    const e = r({ no: ++wNo, kind, category, priority, title, body, customer_id: site === siteL ? cL : cH, site_id: site, object_name: OBJ[site], occurred_at: at, services,
+      lat: null, lng: null, customer_visible: !['info', 'uebergabe'].includes(kind), created_by: by, person_name: who(by), voided_at: null, voided_by: null, void_reason: '', ...extra },
+      String(extra.created_at ?? at));
+    guard_entries.push(e);
+    return e;
+  };
+  const wNote = (e: Row, kind: string, by: string, at: string, text = '') => guard_entry_notes.push(r({ entry_id: e.id, profile_id: by, person_name: who(by), kind, text }, at));
+  const notausgang = `${C}/shared/demo-wache-notausgang.svg`, wPerson = `${C}/shared/demo-wache-abfallplatz.svg`, alarmplan = `${C}/shared/demo-dienstanweisung-alarmplan.pdf`;
+  // Hotel Seeblick, Tagdienst von Sandra Meier vor drei und zwei Tagen
+  wEntry('dienstbeginn', 'Dienstbeginn', 'Badge, Schlüsselbund H-2 und Funkgerät 1 übernommen.', '', 'normal', siteH, 'e1', ts(dAgo(3), '07:00'));
+  const bma = wEntry('vorkommnis', 'Brandmeldealarm Küche', 'Brandmeldeanlage hat in der Küche ausgelöst (Melder 12). Ursache: Dampf beim Abwaschen.\nFeuerwehr vor Ort 09:31, Anlage um 09:45 zurückgestellt.',
+    'Alarm ausgelöst', 'kritisch', siteH, 'e1', ts(dAgo(3), '09:20'), ['feuerwehr'], { created_at: ts(dAgo(3), '09:26') });
+  wNote(bma, 'nachtrag', 'a1', ts(dAgo(3), '11:05'), 'Haustechnik prüft die Melder in der Küche bis Ende Woche.');
+  wNote(bma, 'gelesen', 'a1', ts(dAgo(3), '11:02'));
+  wEntry('info', 'Getränkelieferung erst um 19 Uhr', 'Der Lieferant kommt heute ausnahmsweise um 19:00 an die Rampe. Bitte Tor 2 öffnen und danach wieder schliessen.', '', 'normal', siteH, 'e1', ts(dAgo(3), '15:30'));
+  const ueb1 = wEntry('uebergabe', 'Übergabe', 'Ruhiger Tag. Brandmeldealarm Küche ist zurückgestellt (Melder 12 wird geprüft). Getränkelieferung um 19:00 an der Rampe, Tor 2.',
+    '', 'normal', siteH, 'e1', ts(dAgo(3), '15:56'));
+  wNote(ueb1, 'gelesen', 'e2', ts(dAgo(3), '16:04')); wNote(ueb1, 'gelesen', 'a1', ts(dAgo(3), '17:30'));
+  wEntry('dienstende', 'Dienstende', 'Schlüssel und Funkgerät abgegeben.', '', 'normal', siteH, 'e1', ts(dAgo(3), '16:00'));
+  const fw = wEntry('feststellung', 'Notausgang verstellt', 'Notausgang im Personalhaus mit zwei Wäschewagen verstellt. Weggeräumt, Hauswart Kurt Brun informiert.', 'Sonstiges', 'wichtig',
+    siteHP, 'e1', ts(dAgo(2), '10:05'));
+  guard_entry_photos.push(r({ entry_id: fw.id, path: notausgang, created_by: 'e1' }, ts(dAgo(2), '10:06')));
+  const dbl = wEntry('feststellung', 'Notausgang verstellt', 'Notausgang Personalhaus verstellt.', 'Sonstiges', 'normal', siteHP, 'e1', ts(dAgo(2), '10:07'),
+    [], { voided_at: ts(dAgo(2), '10:15'), voided_by: 'e1', void_reason: 'Doppelt erfasst, siehe Eintrag davor.' });
+  wNote(dbl, 'storno', 'e1', ts(dAgo(2), '10:15'), 'Doppelt erfasst, siehe Eintrag davor.');
+  // Logistikzentrum, die letzte Schicht von Marco Keller: vor 9 Stunden begonnen, vor einer Stunde übergeben
+  const sStart = now.getTime() - 9 * 36e5, atS = (min: number) => new Date(sStart + min * 6e4).toISOString();
+  wEntry('dienstbeginn', 'Dienstbeginn', 'Schlüsselbund LZ-1, Funkgerät 2 und Fahrzeug ZH 555 101 übernommen.', '', 'normal', siteL, 'e2', atS(0));
+  wEntry('feststellung', 'Tor 3 offen angetroffen', 'Tor 3 an der Westseite war nicht verschlossen. Geschlossen, keine Spuren eines Eindringens.', 'Türe / Fenster offen', 'wichtig',
+    siteL, 'e2', atS(48));
+  const pers = wEntry('vorkommnis', 'Unbekannte Person beim Abfallplatz', 'Person beim Abfallplatz Nord ohne Berechtigung angetroffen. Angesprochen, hat das Areal ruhig verlassen.\nPolizei zur Sicherheit informiert, Patrouille kurz vor Ort.',
+    'Verdächtige Person / Fahrzeug', 'kritisch', siteL, 'e2', atS(112), ['polizei'], { lat: 47.5221, lng: 8.7408 });
+  guard_entry_photos.push(r({ entry_id: pers.id, path: wPerson, created_by: 'e2' }, atS(113)));
+  wNote(pers, 'nachtrag', 'e2', atS(140), 'Polizei hat die Personalien aufgenommen. Keine weiteren Massnahmen nötig.');
+  wEntry('info', 'Licht Halle C brennt', 'In Halle C brennt die ganze Nacht Licht, laut Disposition gewollt (Inventur).', '', 'normal', siteL, 'e2', atS(260));
+  wEntry('uebergabe', 'Übergabe', 'Tor 3 war offen, ist wieder zu. Unbekannte Person beim Abfallplatz weggewiesen, Polizei informiert. In Halle C bleibt das Licht an (Inventur). Funkgerät 2: Akku schwach.',
+    '', 'normal', siteL, 'e2', atS(475));
+  wEntry('dienstende', 'Dienstende', 'Schlüssel, Funkgerät und Fahrzeug abgegeben.', '', 'normal', siteL, 'e2', atS(480));
+  // Dienstanweisungen pro Objekt: die für das Logistikzentrum gibt es in der 2. Fassung (Sandra Meier hat nur die 1. bestätigt)
+  const oL = r({ customer_id: cL, site_id: siteL, title: 'Nachtdienst Logistikzentrum', version: 2, created_by: 'a1', updated_by: 'e1', updated_at: ts(dAgo(5), '14:10'),
+    body: 'Dienstzeit: 22:00 bis 06:00 Uhr, Fahrzeug ZH 555 101.\n\nAufgaben\n– Zwei Kontrollrundgänge pro Nacht (22:00 und 02:00) mit allen Kontrollpunkten.\n– Tore 1 bis 4 und Rolltore der Hallen auf Verschluss prüfen.\n– Mängel sofort als Mängelmeldung erfassen.\n\nBei Alarm\n– Einbruchalarm: Polizei 117, dann Sabine Frei (052 555 06 60).\n– Brandalarm: Feuerwehr 118, Areal nicht allein betreten.\n\nSchlüssel: Schlüsselbund LZ-1, nur im Tresor der Zentrale aufbewahren.',
+    file_path: alarmplan, file_name: 'Alarmplan Logistikzentrum.pdf' }, ts(day(-60), '09:00'));
+  const oH = r({ customer_id: cH, site_id: siteH, title: 'Tagdienst Hotel Seeblick', version: 1, created_by: 'a1', updated_by: 'a1', updated_at: ts(day(-30), '10:00'),
+    body: 'Dienstzeit: 07:00 bis 16:00 Uhr.\n\nAufgaben\n– Empfang beim Personaleingang besetzen, Lieferanten begleiten.\n– Fluchtwege und Notausgänge jede Stunde kontrollieren.\n– Brandmeldealarm: Feuerwehr 118 und Haustechnik (Claudia Weber, 079 555 22 20).',
+    file_path: null, file_name: null }, ts(day(-30), '10:00'));
+  guard_orders.push(oL, oH);
+  const ack = (o: Row, pid: string, version: number, atIso: string) => guard_order_acks.push({ order_id: o.id, company_id: C, profile_id: pid, version, person_name: who(pid), acked_at: atIso } as unknown as Row);
+  ack(oL, 'e1', 1, ts(day(-59), '08:00')); ack(oL, 'e2', 1, ts(day(-58), '21:50')); ack(oL, 'e2', 2, ts(dAgo(4), '21:52'));
+  ack(oH, 'e1', 1, ts(day(-29), '07:05')); ack(oH, 'a1', 1, ts(day(-30), '10:05'));
+
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings },
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
+      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),
       [contPhoto]: photoSvg('Container', dAgo(9), 1), [contDone]: photoSvg('Neuer Deckel', dAgo(8), 2),
+      [notausgang]: photoSvg('Notausgang', dAgo(2), 0), [wPerson]: photoSvg('Abfallplatz', localISO(new Date(sStart)), 1),
+      [alarmplan]: miniPdf(['Muster Schädlingsbekämpfung AG', '', 'Alarmplan Logistikzentrum (Beispiel)', 'Einbruch: Polizei 117', 'Brand: Feuerwehr 118', 'Facility: Sabine Frei, 052 555 06 60']),
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),
       [`${C}/shared/demo-vorlage-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-vorlage-storen.svg`]: offerSvg('storen'),
