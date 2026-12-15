@@ -75,10 +75,11 @@ function ObjectPicker({ customers, sites, customer, site, onChange, idp, require
 }
 
 // ---------- Eintrag erfassen ----------
-export function EntryDialog({ kind: kind0, customers, sites, onClose, onDone }: {
-  kind: GuardKind; customers: Customer[]; sites: Site[]; onClose: () => void; onDone: (e: GuardEntry, m: string) => void;
+export function EntryDialog({ kind: kind0, object, customers, sites, onClose, onDone }: {
+  kind: GuardKind; object?: { c: string; s: string } | null; customers: Customer[]; sites: Site[]; onClose: () => void; onDone: (e: GuardEntry, m: string) => void;
 }) {
-  const last = (() => { try { return JSON.parse(localStorage.getItem(LAST_OBJECT) ?? '{}') as { c?: string; s?: string }; } catch { return {}; } })();
+  // vorausgefüllt: das gewählte Objekt, sonst das zuletzt benutzte
+  const last = object ?? (() => { try { return JSON.parse(localStorage.getItem(LAST_OBJECT) ?? '{}') as { c?: string; s?: string }; } catch { return {}; } })();
   const lastC = customers.some((c) => c.id === last.c) ? last.c! : '';
   const [kind, setKind] = useState<GuardKind>(kind0);
   const [f, setF] = useState({ title: defaultTitle(kind0), body: '', category: '', customer_id: lastC, site_id: lastC && sites.some((s) => s.id === last.s && s.customer_id === lastC) ? last.s! : '' });
@@ -324,10 +325,10 @@ export function EntryDetail({ id, edit, onClose, onChanged, onPdf }: {
 }
 
 // ---------- Dienstanweisungen ----------
-export function OrderDialog({ initial, customers, sites, onClose, onDone }: {
-  initial?: GuardOrder; customers: Customer[]; sites: Site[]; onClose: () => void; onDone: (o: GuardOrder, m: string) => void;
+export function OrderDialog({ initial, object, customers, sites, onClose, onDone }: {
+  initial?: GuardOrder; object?: { c: string; s: string } | null; customers: Customer[]; sites: Site[]; onClose: () => void; onDone: (o: GuardOrder, m: string) => void;
 }) {
-  const [f, setF] = useState({ customer_id: initial?.customer_id ?? '', site_id: initial?.site_id ?? '', title: initial?.title ?? '', body: initial?.body ?? '' });
+  const [f, setF] = useState({ customer_id: initial?.customer_id ?? object?.c ?? '', site_id: initial?.site_id ?? object?.s ?? '', title: initial?.title ?? '', body: initial?.body ?? '' });
   const [file, setFile] = useState<{ path: string; name: string } | null>(initial?.file_path ? { path: initial.file_path, name: initial.file_name ?? 'Anhang' } : null);
   const [newFile, setNewFile] = useState<File | null>(null);
   const [err, setErr] = useState<string | null>(null);

@@ -259,6 +259,7 @@ const byTitle = (d, t) => d.data.defects.find((x) => x.title === t);
 
   // ---------- Kontrollrundgang → Mängelmeldung ----------
   await p.goto(URL + '#/m/rundgaenge?ansicht=protokolle');
+  await p.locator('.objpick .objlist > li > .objbtn', { hasText: 'Logistikzentrum Nord AG' }).click(); // zuerst das Objekt wählen
   await p.waitForSelector('table[aria-label="Protokolle"]');
   await p.locator('table[aria-label="Protokolle"] tbody tr').filter({ hasText: '1 Mangel' }).getByRole('button', { name: 'Nachtrunde Logistikzentrum', exact: true }).click();
   const rd = p.getByRole('dialog', { name: 'Nachtrunde Logistikzentrum', exact: true });

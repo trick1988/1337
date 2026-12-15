@@ -79,6 +79,35 @@ function cameraFile(text) {
   await login(p, 'Firmen-Admin');
   ok(await seen(p.locator('.tile', { hasText: 'Kontrollrundgänge' })), 'Kachel «Kontrollrundgänge»');
   await p.locator('.tile', { hasText: 'Kontrollrundgänge' }).click();
+
+  // ---------- Objekt zuerst wählen ----------
+  const pick = p.locator('.objpick');
+  ok(await seen(pick.getByRole('heading', { name: 'Wo machen Sie den Rundgang?' })), 'Zuerst die Frage nach dem Objekt');
+  ok(await p.locator('.rgcards').count() === 0, 'Vor der Wahl keine Rundgänge');
+  const objs = pick.locator('.objsec').last().locator('.objlist > li > .objbtn');
+  ok(await objs.count() === 2 && await objs.filter({ hasText: 'Hotel Seeblick AG' }).count() === 1 && await objs.filter({ hasText: 'Logistikzentrum Nord AG' }).count() === 1, 'Zur Wahl: die 2 Objekte mit Rundgängen');
+  ok(await seen(pick.getByRole('button', { name: 'Hauptgebäude', exact: true })), 'Einsatzorte des Hotels einzeln wählbar');
+  await p.screenshot({ path: S + 'rg-objekt-wahl.png' });
+  await objs.filter({ hasText: 'Hotel Seeblick AG' }).click();
+  ok(await seen(p.locator('.objbar', { hasText: 'Hotel Seeblick AG' })), 'Leiste zeigt das gewählte Objekt');
+  await p.waitForSelector('.rgcards');
+  ok(await p.locator('.rgcard').count() === 1 && await p.locator('.rgcard', { hasText: 'Kontrollgang Hotel Seeblick' }).count() === 1, 'Nur der Rundgang dieses Objekts');
+  ok(await seen(p.locator('.rglive', { hasText: 'Sandra Meier' })), 'Laufender Rundgang am Hotel sichtbar');
+  await tab(p, 'Protokolle').click();
+  await p.waitForSelector('table[aria-label="Protokolle"]');
+  ok(await rows(p, 'Protokolle').count() === 2 && await rows(p, 'Protokolle').filter({ hasNotText: 'Hotel Seeblick' }).count() === 0, 'Protokolle: nur die 2 des Hotels');
+  const saved = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('trick2-objekt-')).map((k) => JSON.parse(localStorage.getItem(k))));
+  ok(saved.length === 1 && !!saved[0].c && saved[0].s === '' && saved[0].job === null, 'Wahl im Browser gespeichert (pro Person)');
+  await p.reload();
+  ok(await seen(p.locator('.objbar', { hasText: 'Hotel Seeblick AG' })) && await seen(p.locator('table[aria-label="Protokolle"]')), 'Nach neu laden gilt die Wahl weiter');
+  await p.locator('.objbar').getByRole('button', { name: 'Objekt wechseln' }).click();
+  ok(await seen(pick), '«Objekt wechseln» zeigt wieder die Auswahl (auch unter Protokolle)');
+  await pick.getByRole('button', { name: 'Hauptgebäude', exact: true }).click();
+  ok(await seen(p.locator('.objbar', { hasText: 'Hotel Seeblick AG · Hauptgebäude' })), 'Einsatzort gewählt: «Hotel Seeblick AG · Hauptgebäude»');
+  await p.locator('.objbar').getByRole('button', { name: 'Objekt wechseln' }).click();
+  await pick.getByRole('button', { name: 'Alle Objekte anzeigen' }).click();
+  ok(await seen(p.locator('.objbar', { hasText: 'Alle Objekte' })), 'Einsatzleitung: «Alle Objekte»');
+  await tab(p, 'Rundgang').click();
   await p.waitForSelector('.rgcards');
   ok(await p.locator('.rgcard').count() === 2, 'Zwei Rundgänge zum Starten');
   ok(await seen(p.locator('.rgcard', { hasText: 'Nachtrunde Logistikzentrum' }).getByText('Feste Reihenfolge')), 'Nachtrunde: feste Reihenfolge, Hinweis und Sollzeit');
@@ -277,7 +306,13 @@ function cameraFile(text) {
   // ---------- Techniker: nur eigene Protokolle ----------
   await login(p, 'Techniker', false);
   await p.locator('.tile', { hasText: 'Kontrollrundgänge' }).click();
+  const tj = p.locator('.objpick .objsec', { hasText: 'Ihre Aufträge heute' }).locator('.objbtn');
+  ok(await seen(tj.filter({ hasText: 'Kontrollgang Aussenbereich' })), 'Techniker: eigene Aufträge von heute zur Wahl');
+  ok(await seen(tj.filter({ hasText: 'Kontrollgang Aussenbereich' }).getByText('Logistikzentrum Nord AG · Areal Industriestrasse')), 'Auftrag mit Kunde und Einsatzort');
+  await tj.filter({ hasText: 'Kontrollgang Aussenbereich' }).click();
+  ok(await seen(p.locator('.objbar', { hasText: 'Logistikzentrum Nord AG · Areal Industriestrasse' })), 'Auftrag gewählt: Objekt und Einsatzort');
   await p.waitForSelector('.rgcards');
+  ok(await p.locator('.rgcard', { hasText: 'Nachtrunde Logistikzentrum' }).count() === 1 && await p.locator('.rgcard', { hasText: 'Hotel' }).count() === 0, 'Techniker: nur die Rundgänge seines Objekts (kein Hotel)');
   ok(await tab(p, 'Kontrollpunkte').count() === 0 && await tab(p, 'Rundgänge').count() === 0, 'Techniker: keine Verwaltung der Punkte und Rundgänge');
   ok(await p.locator('.rglive').count() === 0, 'Techniker sieht keine Rundgänge anderer');
   await tab(p, 'Protokolle').click();
@@ -328,9 +363,18 @@ function cameraFile(text) {
   const mc = await b.newContext({ ...devices['iPhone 13'], locale: 'de-CH', timezoneId: 'Europe/Zurich' });
   const m = await mc.newPage(); watch(m);
   await login(m, 'Techniker');
-  await m.goto(URL + '#/m/rundgaenge'); await m.waitForSelector('.rgcards');
-  await m.getByRole('button', { name: 'Rundgang Nachtrunde Logistikzentrum starten' }).click();
+  await m.goto(URL + '#/m/rundgaenge'); await m.waitForSelector('.objpick');
+  ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Handy: Objekt-Auswahl ohne seitliches Scrollen');
+  await m.screenshot({ path: S + 'rg-handy-wahl.png', fullPage: true });
+  await m.locator('.objpick .objlist > li > .objbtn', { hasText: 'Hotel Seeblick AG' }).click();
+  await m.waitForSelector('.rgcards');
+  ok(await m.locator('.rgcard').count() === 1, 'Handy: Hotel gewählt, ein Rundgang');
+  // QR-Code an einem anderen Objekt: Rundgang startet dort, das Objekt wechselt mit (auch fürs Wachbuch)
+  await m.goto(URL + '#/k/LZNTRA2345');
+  await dlg(m, 'Kontrollpunkt').getByRole('button', { name: 'Nachtrunde Logistikzentrum starten' }).click();
   await m.waitForSelector('#rg-scan');
+  const mo = await m.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('trick2-objekt-')))));
+  ok(mo.c === (await db(m)).data.customers.find((c) => c.name === 'Logistikzentrum Nord AG').id && mo.s === '', 'QR-Code an anderem Objekt: gewähltes Objekt wechselt mit');
   ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Handy: laufender Rundgang ohne seitliches Scrollen');
   await m.screenshot({ path: S + 'rg-handy.png', fullPage: true });
   await m.getByRole('tab', { name: 'Protokolle' }).click(); await m.waitForSelector('table[aria-label="Protokolle"]');

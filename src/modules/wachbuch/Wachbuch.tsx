@@ -11,11 +11,13 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Customer, GuardEntry, GuardEntryNote, GuardEntryPhoto, GuardKind, GuardOrder, GuardOrderAck, PatrolRun, PatrolScan, Site } from '../../lib/data';
+import type { CompanySettings, Customer, GuardEntry, GuardEntryNote, GuardEntryPhoto, GuardKind, GuardOrder, GuardOrderAck, Job, PatrolRun, PatrolScan, Site } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { usePeople, useRows } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
+import { ObjectBar, ObjectChooser, useWorkObject } from '../ObjectChoice';
+import { inObject, myJobsToday, objectLabel } from '../objekt';
 import { today } from '../shared';
 import { EntryDetail, EntryDialog, OrderDetail, OrderDialog, ReportDialog, type ReportChoice } from './dialogs';
 import {
@@ -56,15 +58,25 @@ export default function Wachbuch({ edit, del }: ModProps) {
   const sites = useRows<Site>('sites');
   const { people } = usePeople();
 
+  // Objekt zuerst: eigener Auftrag von heute oder Objekt; gilt auch in den Kontrollrundgängen
+  const [obj, setObj] = useWorkObject();
+  const jobs = useRows<Job>('jobs', { eq: { date: now } }, canUse(me, 'einsatzplanung'));
+  const myJobs = myJobsToday(jobs.rows ?? [], me.profile.id, now);
+  const choice = obj && obj !== 'alle' && customers.rows && !customers.rows.some((c) => c.id === obj.c) ? null : obj;
+  const scope = choice && choice !== 'alle' ? choice : null;
+  const objLabel = choice === 'alle' ? 'Alle Objekte' : choice ? objectLabel(choice, customers.rows ?? [], sites.rows ?? []) : '';
+  const choose = !choice && !!customers.rows?.length;
+
   const [creating, setCreating] = useState<GuardKind | null>(null);
   const [order, setOrder] = useState<'neu' | GuardOrder | null>(null);
   const [report, setReport] = useState<ReportChoice | null>(null);
 
-  const all = entries.rows ?? [];
+  const all = useMemo(() => (entries.rows ?? []).filter((e) => !scope || inObject(scope, e.customer_id, e.site_id)), [entries.rows, scope]);
+  const objOrders = useMemo(() => orders.rows?.filter((o) => !scope || inObject(scope, o.customer_id, o.site_id)) ?? null, [orders.rows, scope]);
   const readIds = useMemo(() => new Set((reads.rows ?? []).map((n) => n.entry_id)), [reads.rows]);
   const unread = useMemo(() => unreadHandovers(all, readIds, me.profile.id, Date.now()), [all, readIds, me.profile.id]);
   const unreadIds = useMemo(() => new Set(unread.map((e) => e.id)), [unread]);
-  const toConfirm = useMemo(() => ordersToConfirm(orders.rows ?? [], myAcks.rows ?? [], me.profile.id), [orders.rows, myAcks.rows, me.profile.id]);
+  const toConfirm = useMemo(() => ordersToConfirm(objOrders ?? [], myAcks.rows ?? [], me.profile.id), [objOrders, myAcks.rows, me.profile.id]);
   const shown = useMemo(() => filterEntries(all, f, me.profile.id, now, unreadIds), [all, f, me.profile.id, now, unreadIds]);
   const stats = guardStats(all, now, unread.length, toConfirm.length);
   const objects = useMemo(() => (customers.rows ?? []).filter((c) => all.some((e) => e.customer_id === c.id) || f.object === c.id), [customers.rows, all, f.object]);
@@ -98,12 +110,14 @@ export default function Wachbuch({ edit, del }: ModProps) {
       <select id="wf-period" value={f.period} onChange={(e) => setF((o) => ({ ...o, period: e.target.value as Period, unread: false }))}>
         {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
-      <label className="sr" htmlFor="wf-obj">Objekt</label>
-      <select id="wf-obj" value={f.object} onChange={(e) => setF((o) => ({ ...o, object: e.target.value, unread: false }))}>
-        <option value="">Alle Objekte</option>
-        <option value="ohne">Ohne Objekt</option>
-        {objects.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      {!scope && <>
+        <label className="sr" htmlFor="wf-obj">Objekt</label>
+        <select id="wf-obj" value={f.object} onChange={(e) => setF((o) => ({ ...o, object: e.target.value, unread: false }))}>
+          <option value="">Alle Objekte</option>
+          <option value="ohne">Ohne Objekt</option>
+          {objects.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </>}
       <label className="sr" htmlFor="wf-kind">Art</label>
       <select id="wf-kind" value={f.kind} onChange={(e) => setF((o) => ({ ...o, kind: e.target.value as GuardKind | '', unread: false }))}>
         <option value="">Alle Arten</option>
@@ -122,6 +136,12 @@ export default function Wachbuch({ edit, del }: ModProps) {
 
   return (
     <AppShell title="Wachbuch" back="/">
+      {choose && <ObjectChooser title="Für welches Objekt führen Sie das Wachbuch?"
+        hint="Wählen Sie Ihren Auftrag oder das Objekt. Danach sehen Sie nur dessen Einträge und Dienstanweisungen, neue Einträge gehören automatisch dazu."
+        customers={customers.rows ?? []} sites={sites.rows ?? []} jobs={myJobs} empty=""
+        onPick={(o) => { setObj(o); setF(NO_FILTER); }} onAll={() => setObj('alle')} />}
+      {!choose && <>
+      {choice && <ObjectBar label={objLabel} onChange={() => { setObj(null); setF(NO_FILTER); }} />}
       <div className="toolbar row wrap wbbar">
         <button className="btn pri" onClick={() => setCreating('vorkommnis')}><Icon name="plus" size={18} />Neuer Eintrag</button>
         <button className="btn" onClick={() => setCreating('dienstbeginn')}><Icon d={IN} size={18} />Dienstbeginn</button>
@@ -157,26 +177,27 @@ export default function Wachbuch({ edit, del }: ModProps) {
               {all.length > 0 && !f.unread && filters}
               {!all.length && f.period !== 'alle' && !filtered
                 ? <Empty icon={BOOK}>
-                  <p><b>Noch keine Einträge in den letzten Tagen.</b> Halten Sie Dienstbeginn, Vorkommnisse, Feststellungen und die Übergabe an die nächste Schicht fest.
+                  <p><b>{scope ? `Für ${objLabel} noch keine Einträge in den letzten Tagen.` : 'Noch keine Einträge in den letzten Tagen.'}</b> Halten Sie Dienstbeginn, Vorkommnisse, Feststellungen und die Übergabe an die nächste Schicht fest.
                     Die Uhrzeit setzt Trick2, ein Eintrag lässt sich danach nicht mehr ändern, nur ergänzen.</p>
                   <button className="btn pri" onClick={() => setCreating('vorkommnis')}><Icon name="plus" size={18} />Neuer Eintrag</button>
                 </Empty>
                 : <Liste list={shown} edit={edit} unread={unreadIds} today={now} onOpen={setOpen} onCsv={csv}
-                  onPdf={() => setReport({ customer: f.object && f.object !== 'ohne' ? f.object : '', from: from ?? shiftDay(now, -29), to: now, forCustomer: false, runs: canUse(me, 'rundgaenge') })} />}
+                  onPdf={() => setReport({ customer: scope ? scope.c : f.object && f.object !== 'ohne' ? f.object : '', from: from ?? shiftDay(now, -29), to: now, forCustomer: false, runs: canUse(me, 'rundgaenge') })} />}
             </>
           )}
         </>
       )}
 
       {view === 'anweisungen' && (
-        <Anweisungen orders={orders.rows} acks={myAcks.rows ?? []} me={me.profile.id} edit={edit} customers={customers.rows ?? []} sites={sites.rows ?? []}
+        <Anweisungen orders={objOrders} acks={myAcks.rows ?? []} me={me.profile.id} edit={edit} customers={customers.rows ?? []} sites={sites.rows ?? []}
           onNew={() => setOrder('neu')} onOpen={setOrder} />
       )}
+      </>}
 
-      {creating && <EntryDialog kind={creating} customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setCreating(null)}
+      {creating && <EntryDialog kind={creating} object={scope} customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setCreating(null)}
         onDone={(_e, m) => { setCreating(null); toast(m); reload(); }} />}
       {openId && <EntryDetail key={openId} id={openId} edit={edit} onClose={() => setOpen(null)} onChanged={reload} onPdf={(e) => void pdfOne(e)} />}
-      {order === 'neu' && <OrderDialog customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setOrder(null)}
+      {order === 'neu' && <OrderDialog object={scope} customers={customers.rows ?? []} sites={sites.rows ?? []} onClose={() => setOrder(null)}
         onDone={(o, m) => { setOrder(o); toast(m); reloadOrders(); }} />}
       {order && order !== 'neu' && <OrderDetail key={order.id + order.version} order={order} edit={edit} del={del} customers={customers.rows ?? []} sites={sites.rows ?? []}
         people={people} onClose={() => setOrder(null)} onChanged={reloadOrders} />}

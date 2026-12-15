@@ -1341,3 +1341,26 @@ tr.off td b { color: var(--muted-2); }
   .wblist .iconbtn { display: none; }
   .wbbar .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* ---------- Objekt zuerst wählen (Kontrollrundgänge, Wachbuch) ---------- */
+.objpick { display: grid; gap: 14px; max-width: 760px; }
+.objpick > h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.objpick > h2 .ic { color: var(--blue); flex: none; }
+.objpick > p { margin: -6px 0 0; }
+.objsec { display: grid; gap: 8px; }
+.objsec h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted-2); text-transform: uppercase; letter-spacing: .04em; }
+.objlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.objlist li { display: grid; gap: 6px; }
+.objbtn { display: grid; gap: 2px; width: 100%; text-align: left; padding: 12px 14px; min-height: 52px; background: #fff; border: 1px solid var(--line); border-radius: 14px; color: var(--navy); font: inherit; cursor: pointer; box-shadow: var(--shadow); }
+.objbtn:hover, .objbtn:focus-visible { border-color: var(--blue); background: var(--sky); }
+.objbtn b { overflow-wrap: anywhere; }
+.objsites { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 14px; }
+.objall { margin: 2px 0 0; }
+.objbar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border-radius: var(--r); background: var(--sky); border: 1px solid #c9dcfb; color: var(--navy); }
+.objbar > .ic { color: var(--blue); flex: none; }
+.objbar-t { display: grid; flex: 1 1 auto; min-width: 0; line-height: 1.25; }
+.objbar-t b { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .objpick { padding: 14px; }
+  .objsites { padding-left: 0; }
+}

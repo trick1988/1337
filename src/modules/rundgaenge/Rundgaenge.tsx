@@ -2,6 +2,7 @@
 // (QR-Code scannen, Code eintippen oder mit Begründung manuell bestätigen, Mangel mit Foto) und Protokolle mit Uhrzeit als PDF.
 // Die Uhrzeit jedes Scans setzt die Datenbank; die Regeln stehen in supabase/migrations/0036_rundgaenge.sql.
 // Ein QR-Code mit der normalen Handykamera öffnet #/k/CODE und damit diese Seite mit ?code=.
+// Zuerst wählt man das Objekt (eigener Auftrag von heute oder Objekt/Liegenschaft), danach sieht man nur dessen Rundgänge und Protokolle.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
@@ -10,12 +11,14 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Checkpoint, CodeLookup, CompanySettings, Customer, Defect, PatrolRoute, PatrolRun, PatrolScan, ScanMethod, ScanReply } from '../../lib/data';
+import type { Checkpoint, CodeLookup, CompanySettings, Customer, Defect, Job, PatrolRoute, PatrolRun, PatrolScan, ScanMethod, ScanReply, Site } from '../../lib/data';
 import { openBlob, openFile } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
 import type { ModProps } from '../../pages/ModulePage';
-import { norm } from '../shared';
+import { ObjectBar, ObjectChooser, useWorkObject } from '../ObjectChoice';
+import { myJobsToday, objectLabel } from '../objekt';
+import { norm, today } from '../shared';
 import { CheckpointDialog, QR_ICON, ReasonDialog, RouteDialog, ScanDialog, useCodes } from './dialogs';
 import { METHOD_LABEL, STATUS_LABEL, dayOf, dmyOf, dur, fmtCode, hm, readCode, runStats, summary } from './rundgaenge';
 import { Scanner } from './Scanner';
@@ -46,6 +49,19 @@ export default function Rundgaenge({ edit, del }: ModProps) {
   const mine = running.rows?.find((r) => r.profile_id === me.profile.id) ?? null;
   const cname = (id: string | null) => (id ? customers.rows?.find((c) => c.id === id)?.name ?? null : null);
 
+  // Objekt zuerst: eigener Auftrag von heute oder Objekt mit Rundgängen; gilt auch im Wachbuch
+  const [obj, setObj] = useWorkObject();
+  const sites = useRows<Site>('sites');
+  const day = today();
+  const jobs = useRows<Job>('jobs', { eq: { date: day } }, canUse(me, 'einsatzplanung'));
+  const myJobs = myJobsToday(jobs.rows ?? [], me.profile.id, day);
+  const choice = obj && obj !== 'alle' && customers.rows && !customers.rows.some((c) => c.id === obj.c) ? null : obj;
+  const scope = choice && choice !== 'alle' ? choice.c : null;
+  const objLabel = choice === 'alle' ? 'Alle Objekte' : choice ? objectLabel(choice, customers.rows ?? [], sites.rows ?? []) : '';
+  const withRoutes = new Set((routes.rows ?? []).filter((r) => r.active && r.customer_id).map((r) => r.customer_id));
+  const objCustomers = (customers.rows ?? []).filter((c) => withRoutes.has(c.id));
+  const choose = !choice && !!routes.rows?.some((r) => r.active) && !!customers.rows;
+
   const [scanner, setScanner] = useState(false);
   const [reply, setReply] = useState<ScanReply | null>(null);
   const [lookup, setLookup] = useState<CodeLookup | null>(null);
@@ -75,6 +91,9 @@ export default function Rundgaenge({ edit, del }: ModProps) {
     setBusy(true);
     try {
       await backend.rpc<string>('patrol_start', { p_route: route.id });
+      // Rundgang an einem anderen Objekt (z. B. per QR-Code gestartet): dieses Objekt gilt ab jetzt, auch im Wachbuch
+      const c = routes.rows?.find((r) => r.id === route.id)?.customer_id;
+      if (c && choice !== 'alle' && choice?.c !== c) setObj({ c, s: '', job: null });
       setLookup(null); setView('rundgang');
       toast(`Rundgang «${route.name}» gestartet. Scannen Sie jetzt die Kontrollpunkte.`);
       await running.reload(); setTick((n) => n + 1);
@@ -105,10 +124,17 @@ export default function Rundgaenge({ edit, del }: ModProps) {
     } catch (e) { toast(msg(e), true); }
   }
 
+  const chooser = (
+    <ObjectChooser title="Wo machen Sie den Rundgang?" hint="Wählen Sie Ihren Auftrag oder das Objekt. Danach sehen Sie nur die Rundgänge und Protokolle dieses Objekts."
+      customers={objCustomers} names={customers.rows ?? []} sites={sites.rows ?? []} jobs={myJobs} empty="Es ist noch kein Rundgang einem Objekt zugeordnet. Wählen Sie «Alle Objekte anzeigen»."
+      onPick={setObj} onAll={() => setObj('alle')} />
+  );
+
   return (
     <AppShell title="Kontrollrundgänge" back="/">
       {view === 'punkte' && <div className="toolbar row wrap"><button className="btn pri" onClick={() => setDlg({ t: 'cp' })}><Icon name="plus" size={18} />Neuer Kontrollpunkt</button></div>}
       {view === 'routen' && <div className="toolbar row wrap"><button className="btn pri" onClick={() => setDlg({ t: 'rt' })}><Icon name="plus" size={18} />Neuer Rundgang</button></div>}
+      {choice && (view === 'protokolle' || (view === 'rundgang' && !mine && running.rows)) && <ObjectBar label={objLabel} onChange={() => setObj(null)} />}
       <Tabs label="Ansicht" value={view} onChange={setView} items={[
         ['rundgang', mine ? 'Rundgang läuft' : 'Rundgang'], ['protokolle', 'Protokolle'],
         ...(edit ? [['punkte', 'Kontrollpunkte'], ['routen', 'Rundgänge']] as [View, string][] : [])
@@ -117,9 +143,11 @@ export default function Rundgaenge({ edit, del }: ModProps) {
       {view === 'rundgang' && (!running.rows || !routes.rows ? !running.err && <Spinner /> : mine
         ? <RunView run={mine} route={routes.rows.find((r) => r.id === mine.route_id) ?? null} tick={tick} onScan={() => setScanner(true)} onReply={setReply}
           onChanged={refresh} onFinished={(id) => { refresh(); setDetail(id); }} />
-        : <StartView routes={routes.rows} running={running.rows} edit={edit} busy={busy} cname={cname} tick={tick}
-          onStart={(r) => void start(r)} onScan={() => setScanner(true)} onOpen={setDetail} onSetup={() => setView(points.rows?.length ? 'routen' : 'punkte')} />)}
-      {view === 'protokolle' && <Protokolle key={tick} del={del} routes={routes.rows ?? []} onOpen={setDetail} />}
+        : choose ? chooser
+          : <StartView routes={scope ? routes.rows.filter((r) => r.customer_id === scope) : routes.rows} running={scope ? running.rows.filter((r) => r.customer_id === scope) : running.rows}
+            scoped={scope ? objLabel : null} edit={edit} busy={busy} cname={cname} tick={tick}
+            onStart={(r) => void start(r)} onScan={() => setScanner(true)} onOpen={setDetail} onSetup={() => setView(points.rows?.length ? 'routen' : 'punkte')} />)}
+      {view === 'protokolle' && (choose ? chooser : <Protokolle key={tick} del={del} routes={scope ? (routes.rows ?? []).filter((r) => r.customer_id === scope) : routes.rows ?? []} customer={scope} onOpen={setDetail} />)}
       {view === 'punkte' && <Punkte points={points} routes={routes.rows ?? []} codes={codes} cname={cname} customers={customers.rows ?? []}
         onNew={() => setDlg({ t: 'cp' })} onEdit={(c) => setDlg({ t: 'cp', initial: c })} onLabels={(l, n) => void labels(l, n)} />}
       {view === 'routen' && <Routen routes={routes} points={points.rows ?? []} cname={cname} onNew={() => setDlg({ t: 'rt' })}
@@ -139,8 +167,8 @@ export default function Rundgaenge({ edit, del }: ModProps) {
 }
 
 // ---------- Start: Rundgang wählen oder Kontrollpunkt scannen ----------
-function StartView({ routes, running, edit, busy, cname, tick, onStart, onScan, onOpen, onSetup }: {
-  routes: PatrolRoute[]; running: PatrolRun[]; edit: boolean; busy: boolean; cname: (id: string | null) => string | null; tick: number;
+function StartView({ routes, running, scoped, edit, busy, cname, tick, onStart, onScan, onOpen, onSetup }: {
+  routes: PatrolRoute[]; running: PatrolRun[]; scoped: string | null; edit: boolean; busy: boolean; cname: (id: string | null) => string | null; tick: number;
   onStart: (r: PatrolRoute) => void; onScan: () => void; onOpen: (id: string) => void; onSetup: () => void;
 }) {
   const active = routes.filter((r) => r.active);
@@ -156,7 +184,14 @@ function StartView({ routes, running, edit, busy, cname, tick, onStart, onScan, 
           <span className="muted small">Startet den Rundgang, zu dem der Punkt gehört. Oder wählen Sie unten einen Rundgang.</span>
         </div>
       )}
-      {!active.length && (
+      {!active.length && scoped && (
+        <Empty icon={QR_ICON}>
+          <p><b>Für {scoped} ist kein Rundgang eingerichtet.</b> {edit
+            ? 'Stellen Sie unter «Rundgänge» einen zusammen, oder wählen Sie oben ein anderes Objekt.'
+            : 'Wählen Sie oben ein anderes Objekt oder melden Sie sich bei der Einsatzleitung.'}</p>
+        </Empty>
+      )}
+      {!active.length && !scoped && (
         <Empty icon={QR_ICON}>
           {edit ? <>
             <p><b>Noch kein Rundgang bereit.</b> So geht es: Kontrollpunkte anlegen, Etiketten mit QR-Code drucken und aufhängen, dann die Punkte zu einem Rundgang zusammenstellen.</p>
@@ -317,7 +352,7 @@ function LookupDialog({ l, busy, onStart, onClose }: { l: CodeLookup; busy: bool
 // ---------- Protokolle ----------
 const PERIODS: [string, string, number][] = [['7', 'Letzte 7 Tage', 7], ['30', 'Letzte 30 Tage', 30], ['90', 'Letzte 3 Monate', 91], ['365', 'Letzte 12 Monate', 366]];
 
-function Protokolle({ del, routes, onOpen }: { del: boolean; routes: PatrolRoute[]; onOpen: (id: string) => void }) {
+function Protokolle({ del, routes, customer, onOpen }: { del: boolean; routes: PatrolRoute[]; customer: string | null; onOpen: (id: string) => void }) {
   const me = useMe();
   const [per, setPer] = useState('30');
   const [route, setRoute] = useState('');
@@ -331,8 +366,9 @@ function Protokolle({ del, routes, onOpen }: { del: boolean; routes: PatrolRoute
   const { confirm, dialog } = useConfirm();
   const shown = useMemo(() => {
     const t = norm(q);
-    return (runs.rows ?? []).filter((r) => (!route || r.route_id === route) && (!t || norm([r.route_name, r.customer_name, r.person_name, r.note].join(' ')).includes(t)));
-  }, [runs.rows, route, q]);
+    return (runs.rows ?? []).filter((r) => (!customer || r.customer_id === customer) && (!route || r.route_id === route)
+      && (!t || norm([r.route_name, r.customer_name, r.person_name, r.note].join(' ')).includes(t)));
+  }, [runs.rows, route, q, customer]);
   const stats = useMemo(() => new Map(shown.map((r) => [r.id, runStats(r, scans.rows ?? [])])), [shown, scans.rows]);
   const all = [...stats.values()];
   const complete = shown.filter((r) => r.status === 'abgeschlossen' && !stats.get(r.id)!.open.length).length;
