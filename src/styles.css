@@ -133,6 +133,28 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-colo
 .mh span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: none; text-align: left; }
 .menu button:hover { background: var(--sky); }
+/* Nachrichten-Symbol oben: Zahl der ungelesenen Nachrichten, Klick zeigt die neuesten Chats */
+.msgmenu { position: relative; }
+.msgbtn { position: relative; color: var(--navy); }
+.msgbtn[aria-expanded="true"] { background: var(--sky); color: var(--blue-d); }
+.msgbtn .badge { position: absolute; top: 1px; right: -2px; min-width: 19px; height: 19px; padding: 0 5px; font-size: 11px; box-shadow: 0 0 0 2px #f6f9fc; }
+.msgpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; width: 360px; max-height: min(520px, calc(100dvh - 90px)); background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-l); overflow: hidden; }
+.mph { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.mplist { overflow-y: auto; min-height: 0; }
+.mplist .loading { padding: 14px; }
+.mpitem { display: flex; align-items: center; gap: 10px; padding: 10px 14px; text-decoration: none; color: var(--navy); border-bottom: 1px solid #f0f4f8; }
+.mpitem:hover, .mpitem:focus-visible { background: var(--sky); }
+.mpitem .lmain { display: grid; flex: 1; min-width: 0; }
+.mpitem .lmain b, .mpitem .lmain span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpitem.unread .lmain span { color: var(--navy); font-weight: 600; }
+.mpitem .chmeta { display: grid; justify-items: end; gap: 4px; flex: none; }
+.mpall { display: block; padding: 12px 14px; text-align: center; font-weight: 600; color: var(--blue-d); text-decoration: none; }
+.mpall:hover { background: var(--sky); }
+@media (max-width: 640px) {
+  .msgmenu { position: static; margin: 0 -3px; }
+  .msgbtn { width: 36px; }
+  .msgpop { left: 8px; right: 8px; width: auto; max-width: 420px; margin-left: auto; }
+}
 .content { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px; padding-bottom: max(32px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
 .content.full { max-width: 1400px; }
 

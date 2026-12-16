@@ -10,6 +10,7 @@ import { resetDemo } from '../lib/backend.demo';
 import { Brand } from './Logo';
 import { Icon } from './Icon';
 import { Avatar } from './ui';
+import { MsgMenu } from './MsgMenu';
 import { PasswordDialog } from '../pages/Account';
 import { PushDialog } from '../pages/Push';
 import { resyncPush } from '../lib/push';
@@ -76,6 +77,7 @@ export function AppShell({ title, back, actions, children, full, fill }: Props) 
           <h1 className={back ? '' : 'top-title'}>{title}</h1>
           <span className="sp" />
           {actions}
+          {!isSuper && canUse(me, 'nachrichten') && <MsgMenu uid={me.profile.id} unread={unread} onOpen={() => setMenu(false)} />}
           <div className="usermenu">
             <button className="avbtn" onClick={() => setMenu(!menu)} aria-label="Benutzermenü" aria-expanded={menu}><Avatar name={me.profile.full_name} /></button>
             {menu && (

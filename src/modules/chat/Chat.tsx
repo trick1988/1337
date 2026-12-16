@@ -7,7 +7,8 @@ import { Empty, SearchBox, useConfirm } from '../../components/kit';
 import { Avatar, Check, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
 import type { Channel, ChannelMember, Message } from '../../lib/data';
-import { firstName, localISO } from '../../lib/format';
+import { localISO } from '../../lib/format';
+import { ICON_GROUP, chatPreview, chatTitle, clock, when } from '../../lib/chatText';
 import { useNarrow, usePeople, useRows } from '../../lib/hooks';
 import { after, countUnread, refreshUnread } from '../../lib/unread';
 import type { ModProps } from '../../pages/ModulePage';
@@ -22,14 +23,8 @@ export default function Chat(p: ModProps) {
   );
 }
 
-const ICON_GROUP = 'M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 21v-2a3.5 3.5 0 0 0-2.5-3.4M16.5 3.3a4 4 0 0 1 0 7.4M4 21v-2a3.5 3.5 0 0 1 2.5-3.4M7.5 3.3a4 4 0 0 0 0 7.4';
 const ICON_SEND = 'M4 12 20 4l-6 16-3-7zM11 13l9-9';
 const localDay = (iso: string) => localISO(new Date(iso));
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
-const when = (iso: string) => {
-  const d = localDay(iso);
-  return d === today() ? clock(iso) : d === addDays(today(), -1) ? 'Gestern' : new Date(iso).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit' });
-};
 const dayTitle = (d: string) => (d === today() ? 'Heute' : d === addDays(today(), -1) ? 'Gestern' : dayLabel(d, true));
 
 /** Links in Nachrichten anklickbar machen */
@@ -67,10 +62,9 @@ function ChatPage(_: ModProps) {
     return channels.rows.map((ch) => {
       const mem = members.rows!.filter((m) => m.channel_id === ch.id);
       const ids = mem.map((m) => m.profile_id);
-      const other = ids.find((x) => x !== uid);
       return {
         ch, members: ids, mine: mem.find((m) => m.profile_id === uid), unread: unread[ch.id] ?? 0,
-        title: ch.kind === 'direkt' ? (other ? name(other) : 'Direktchat') : ch.name ?? 'Gruppe',
+        title: chatTitle(ch, ids, uid, name),
         last: latest.find((m) => m.channel_id === ch.id)
       };
     }).sort((a, b) => (a.ch.kind === 'firma' ? -1 : b.ch.kind === 'firma' ? 1 : (b.last?.created_at ?? b.ch.created_at).localeCompare(a.last?.created_at ?? a.ch.created_at)));
@@ -97,7 +91,7 @@ function ChatPage(_: ModProps) {
           {i.ch.kind === 'direkt' ? <Avatar name={i.title} /> : <span className={'av grp' + (i.ch.kind === 'firma' ? ' firm' : '')}><Icon d={ICON_GROUP} size={18} /></span>}
           <span className="lmain">
             <b>{i.title}</b>
-            <span className="muted small">{i.last ? `${i.last.sender_id === uid ? 'Sie' : i.ch.kind === 'direkt' ? '' : firstName(name(i.last.sender_id))}${i.last.sender_id === uid || i.ch.kind !== 'direkt' ? ': ' : ''}${i.last.body}` : i.mine ? 'Noch keine Nachrichten' : 'Sie sind nicht Mitglied'}</span>
+            <span className="muted small">{chatPreview(i.last, i.ch.kind, uid, name, !!i.mine)}</span>
           </span>
           <span className="chmeta">{i.last && <span className="muted small">{when(i.last.created_at)}</span>}{i.unread > 0 && <span className="badge">{i.unread}</span>}</span>
         </Link>
