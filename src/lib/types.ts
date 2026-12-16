@@ -1,6 +1,7 @@
 import type { MailKind, Query, Row, Table } from './data';
 import type { GeoPoint, Place } from './geo';
 import type { FormApi } from '../anfrage/widget';
+import type { QrApi } from '../modules/maengel/qr';
 
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
@@ -295,4 +296,6 @@ export interface Backend {
   geocode(p: Place): Promise<GeoPoint | null>;
   /** Öffentliches Anfrageformular (ohne Login): Formular einer Firma laden und Anfrage senden (Edge Function trick2-anfrage) */
   publicLeadApi(): FormApi;
+  /** Mangel per QR-Code melden, ohne Login (Edge Function trick2-meldung) */
+  publicDefectApi(): QrApi;
 }

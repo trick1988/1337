@@ -9,7 +9,7 @@ export type Table =
   | 'leads' | 'lead_forms' | 'ad_costs' | 'contracts' | 'expenses' | 'dunnings' | 'payments' | 'expense_claims'
   | 'biocides' | 'biocide_uses' | 'qualifications' | 'doc_templates' | 'push_outbox'
   | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans'
-  | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings'
+  | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings' | 'defect_points'
   | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
   | 'key_items' | 'key_moves'
   | 'meters' | 'meter_readings'
@@ -345,7 +345,9 @@ export type DefectPriority = 'tief' | 'normal' | 'hoch' | 'dringend';
 export interface Defect extends Row {
   no: number; title: string; description: string; category: string; priority: DefectPriority; status: DefectStatus;
   customer_id: string | null; place: string; lat: number | null; lng: number | null; assignee_id: string | null; due_on: string | null;
-  source: 'intern' | 'rundgang'; patrol_scan_id: string | null; job_id: string | null;
+  source: 'intern' | 'rundgang' | 'qr'; patrol_scan_id: string | null; job_id: string | null;
+  /** per QR-Code gemeldet (0046_qr_meldung.sql): Meldepunkt und freiwillige Angaben der meldenden Person */
+  point_id?: string | null; reporter_name?: string; reporter_contact?: string;
   done_note: string; done_at: string | null; done_by: string | null; created_by: string | null; updated_at: string;
 }
 /** Foto zur Meldung: meldung = vorher, erledigt = nachher */
@@ -353,6 +355,11 @@ export interface DefectPhoto extends Row { defect_id: string; path: string; phas
 export type DefectEventKind = 'erfasst' | 'status' | 'zuteilung' | 'kommentar' | 'auftrag' | 'frist' | 'prioritaet';
 /** Eintrag im Verlauf (schreibt nur die Datenbank) */
 export interface DefectEvent extends Row { defect_id: string; profile_id: string | null; person_name: string; kind: DefectEventKind; text: string }
+/** Meldepunkt mit QR-Code: Mängel ohne Anmeldung melden (0046_qr_meldung.sql); token setzt die Datenbank */
+export interface DefectPoint extends Row {
+  token: string; name: string; customer_id: string | null; site_id: string | null; place: string; lat: number | null; lng: number | null;
+  category: string; active: boolean; created_by: string | null; updated_at: string;
+}
 /** Kategorien der Firma */
 export interface DefectSettings extends Row { categories: string[]; updated_at: string }
 

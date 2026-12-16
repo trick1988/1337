@@ -25,8 +25,8 @@ const normStreet = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-
 const splitNo = (s: string) => { const m = /^(.*?)(\d+\s*[a-z]?)?$/i.exec(s.trim()); return { name: normStreet(m?.[1] ?? s), no: (m?.[2] ?? '').replace(/\s/g, '').toLowerCase() }; };
 
 interface Hit { attrs: { label: string; lat: number; lon: number; origin: string } }
-async function search(text: string, origins: string): Promise<Hit[]> {
-  const q = new URLSearchParams({ searchText: text, type: 'locations', origins, limit: '5', sr: '4326' });
+async function search(text: string, origins: string, limit = 5): Promise<Hit[]> {
+  const q = new URLSearchParams({ searchText: text, type: 'locations', origins, limit: String(limit), sr: '4326' });
   const r = await fetch(`${API}?${q}`);
   if (!r.ok) throw new Error('Adresssuche nicht erreichbar');
   return ((await r.json()) as { results?: Hit[] }).results ?? [];
@@ -52,6 +52,17 @@ export async function geocodeSwiss(p: Place): Promise<GeoPoint | null> {
   if (zip) { const z = (await search(`${zip} ${city}`.trim(), 'zipcode')).find((h) => labelText(h).includes(zip)); if (z) return pt(z, true); }
   if (city) { const g = (await search(city, 'gg25'))[0]; if (g) return pt(g, true); }
   return null;
+}
+
+export interface PlaceHit { label: string; lat: number; lng: number; /** Adresse (genau) oder Ort/PLZ (Ortsmitte) */ exact: boolean }
+/** Freie Suche für die Karte: Adressen, Postleitzahlen und Gemeinden (z. B. «Tössfeldstrasse 30 Winterthur», «8406», «Uster») */
+export async function findPlaces(text: string): Promise<PlaceHit[]> {
+  const t = text.trim();
+  if (t.length < 2) return [];
+  const hits = await search(t, 'address,zipcode,gg25', 8);
+  // «Tössfeldstrasse 30 <b>8406 Winterthur</b>» → «Tössfeldstrasse 30, 8406 Winterthur»
+  const label = (h: Hit) => h.attrs.label.replace(/\s*<b>/, (_m, at: number) => (at ? ', ' : '')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  return hits.map((h) => ({ label: label(h), lat: h.attrs.lat, lng: h.attrs.lon, exact: h.attrs.origin === 'address' }));
 }
 
 type Cache = Record<string, GeoPoint | { miss: number }>;

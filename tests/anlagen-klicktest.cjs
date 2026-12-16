@@ -15,7 +15,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4965);
 const URL = 'http://localhost:4965/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v30';
+const KEY = 'trick2-demo-v31';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_|net::|Requested device not found|Permission denied/.test(m.text())) errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };

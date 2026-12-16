@@ -63,8 +63,8 @@ ok(SQL.includes('create unique index if not exists service_logs_job_uq on public
   && DEMO.includes("if (rowsOf('service_logs').some((l) => l.job_id === x.id)) return;"), 'Ein Eintrag pro Auftrag');
 
 // ---------- Fremdschlüssel im Demo wie in der Datenbank ----------
-ok(DEMO.includes("['qc_checks', 'customer_id', 'null'], ['machines', 'customer_id', 'null']],") && SQL.includes('customer_id uuid references public.customers(id) on delete set null'), 'Kunde gelöscht: Anlage bleibt');
-ok(DEMO.includes("['qc_checks', 'site_id', 'null'], ['machines', 'site_id', 'null']],") && SQL.includes('site_id uuid references public.sites(id) on delete set null'), 'Einsatzort gelöscht: Anlage bleibt');
+ok(DEMO.includes("['qc_checks', 'customer_id', 'null'], ['machines', 'customer_id', 'null']") && SQL.includes('customer_id uuid references public.customers(id) on delete set null'), 'Kunde gelöscht: Anlage bleibt');
+ok(DEMO.includes("['qc_checks', 'site_id', 'null'], ['machines', 'site_id', 'null']") && SQL.includes('site_id uuid references public.sites(id) on delete set null'), 'Einsatzort gelöscht: Anlage bleibt');
 ok(DEMO.includes("machines: [['service_logs', 'machine_id', 'del'], ['plan_items', 'machine_id', 'null'], ['jobs', 'machine_id', 'null']]")
   && SQL.includes('machine_id uuid references public.machines(id) on delete set null'), 'Anlage gelöscht: Auftrag bleibt');
 ok(/jobs: \[[^\n]*\['service_logs', 'job_id', 'null'\]\]/.test(DEMO) && SQL.includes('job_id uuid references public.jobs(id) on delete set null'), 'Auftrag gelöscht: Protokoll bleibt');

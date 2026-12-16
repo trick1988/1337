@@ -355,6 +355,7 @@ export function DefectDetail({ id, edit, del, customers, sites, people, categori
           <span className={'pill ' + PRIORITY[d.priority][1]}>{PRIORITY[d.priority][0]}</span>
           {late && <span className="pill red">Frist überschritten</span>}
           {d.source === 'rundgang' && <span className="pill">Aus Kontrollrundgang</span>}
+          {d.source === 'qr' && <span className="pill sky">Per QR-Code gemeldet</span>}
           {d.category && <span className="pill">{d.category}</span>}
         </div>
         {canWork && (
@@ -370,7 +371,10 @@ export function DefectDetail({ id, edit, del, customers, sites, people, categori
           <div><dt>Kunde / Objekt</dt><dd>{cust?.name ?? '–'}</dd></div>
           <div><dt>Zugeteilt</dt><dd>{d.assignee_id ? person(d.assignee_id) : 'Noch niemand'}</dd></div>
           <div><dt>Frist</dt><dd className={late ? 'bad' : ''}>{d.due_on ? dateCH(d.due_on) : '–'}</dd></div>
-          <div><dt>Gemeldet</dt><dd>{dtCH(d.created_at)}{d.created_by ? ` · ${person(d.created_by)}` : ''}</dd></div>
+          <div><dt>Gemeldet</dt><dd>{dtCH(d.created_at)}{d.created_by ? ` · ${person(d.created_by)}` : d.source === 'qr' ? ` · ${d.reporter_name || 'ohne Namen'} (per QR-Code)` : ''}</dd></div>
+          {d.source === 'qr' && d.reporter_contact && <div><dt>Kontakt</dt><dd>{/@/.test(d.reporter_contact)
+            ? <a href={`mailto:${d.reporter_contact}`}>{d.reporter_contact}</a>
+            : <a href={`tel:${d.reporter_contact.replace(/[^\d+]/g, '')}`}>{d.reporter_contact}</a>}</dd></div>}
           {d.job_id && <div><dt>Auftrag</dt><dd>{canUse(me, 'einsatzplanung') ? <Link to={`/m/einsatzplanung/auftrag/${d.job_id}`}>{job.rows?.[0] ? `${dateCH(job.rows[0].date)} ${job.rows[0].start_time} · ${job.rows[0].title}` : 'öffnen'}</Link> : 'geplant'}</dd></div>}
           {!isOpen(d) && <div><dt>{d.status === 'erledigt' ? 'Erledigt' : 'Abgelehnt'}</dt><dd>{dtCH(d.done_at)}{d.done_by ? ` · ${person(d.done_by)}` : ''}</dd></div>}
         </dl>
@@ -401,7 +405,7 @@ export function DefectDetail({ id, edit, del, customers, sites, people, categori
           <>
             <h3 className="dfh">Karte</h3>
             <DefectMap label={`Standort von ${fmtNo(d.no)}`} small
-              pins={[{ id: d.id, lat: d.lat, lng: d.lng, label: fmtNo(d.no), title: d.title, lines: [d.place].filter(Boolean), color: '#2563EB' }]} />
+              pins={[{ id: d.id, lat: d.lat, lng: d.lng, label: String(d.no), title: `${fmtNo(d.no)} · ${d.title}`, lines: [d.place].filter(Boolean), color: '#2563EB' }]} />
           </>
         )}
 

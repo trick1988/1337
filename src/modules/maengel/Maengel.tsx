@@ -11,19 +11,20 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { CompanySettings, Customer, Defect, DefectEvent, DefectPhoto, DefectSettings, Site } from '../../lib/data';
+import type { CompanySettings, Customer, Defect, DefectEvent, DefectPhoto, DefectPoint, DefectSettings, Site } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { usePeople, useRows } from '../../lib/hooks';
 import type { ModProps } from '../../pages/ModulePage';
 import { today } from '../shared';
 import { DefectMap, type DefectPin } from './DefectMap';
 import { DefectDialog, DefectDetail } from './dialogs';
+import { QrPoints } from './QrPoints';
 import {
   DEFAULT_CATEGORIES, MAP_COLOR, PRIORITY, STATUS, STATUS_FILTER, cleanCategories, dateCH, defectStats, defectsCsv, filterDefects, fmtNo, isOpen, overdue,
   sortDefects, type DefectFilter, type StatusFilter
 } from './maengel';
 
-type View = 'liste' | 'karte' | 'kategorien';
+type View = 'liste' | 'karte' | 'qr' | 'kategorien';
 const WARN = 'M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0zM12 9.5v4.5M12 17.5h.01';
 const PDF_ICON = 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6';
 const CSV_ICON = 'M12 3v12M7 10l5 5 5-5M5 21h14';
@@ -33,7 +34,7 @@ const fileSafe = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').repla
 export default function Maengel({ edit, del }: ModProps) {
   const me = useMe();
   const [sp, setSp] = useSearchParams();
-  const views: View[] = edit ? ['liste', 'karte', 'kategorien'] : ['liste', 'karte'];
+  const views: View[] = edit ? ['liste', 'karte', 'qr', 'kategorien'] : ['liste', 'karte'];
   const view: View = views.includes(sp.get('ansicht') as View) ? (sp.get('ansicht') as View) : 'liste';
   const param = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
   const setView = (v: View) => param('ansicht', v === 'liste' ? null : v);
@@ -58,10 +59,11 @@ export default function Maengel({ edit, del }: ModProps) {
   const stats = useMemo(() => defectStats(all, today(), me.profile.id), [all, me.profile.id]);
   const usedCats = useMemo(() => [...new Set([...categories, ...all.map((d) => d.category).filter(Boolean)])], [categories, all]);
   const assignees = useMemo(() => people.filter((p) => all.some((d) => d.assignee_id === p.id)), [people, all]);
-  const filtered = f.status !== 'offen' || !!f.category || !!f.assignee || !!f.q.trim();
+  const filtered = f.status !== 'offen' || !!f.category || !!f.assignee || !!f.q.trim() || !!f.point;
 
   /** Beschreibung der Auswahl für Bericht und Dateiname */
-  const scope = [STATUS_FILTER.find((s) => s[0] === f.status)![1], f.category, f.assignee === 'ich' ? 'mir zugeteilt' : f.assignee === 'niemand' ? 'noch niemand zugeteilt'
+  const [pointName, setPointName] = useState('');
+  const scope = [STATUS_FILTER.find((s) => s[0] === f.status)![1], f.point && pointName ? `QR-Code «${pointName}»` : '', f.category, f.assignee === 'ich' ? 'mir zugeteilt' : f.assignee === 'niemand' ? 'noch niemand zugeteilt'
     : f.assignee ? `zugeteilt an ${name(f.assignee)}` : '', f.q.trim() ? `Suche «${f.q.trim()}»` : ''].filter(Boolean).join(' · ');
 
   const reload = () => { void defects.reload(); };
@@ -99,6 +101,7 @@ export default function Maengel({ edit, del }: ModProps) {
         <option value="niemand">Noch niemand zugeteilt</option>
         {assignees.filter((p) => p.id !== me.profile.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
       </select>
+      {f.point && <span className="pill sky">QR-Code «{pointName || 'gewählt'}»</span>}
       <SearchBox id="mf-q" value={f.q} onChange={(q) => setF((o) => ({ ...o, q }))} placeholder="Nr., Titel, Ort, Kunde" />
       {filtered && <button className="linkbtn" onClick={() => setF({ status: 'offen', category: '', assignee: '', q: '' })}>Filter zurücksetzen</button>}
     </div>
@@ -110,12 +113,12 @@ export default function Maengel({ edit, del }: ModProps) {
         <button className="btn pri" onClick={() => setCreating(true)}><Icon name="plus" size={18} />Mangel melden</button>
       </div>
       <Tabs label="Ansicht" value={view} onChange={setView} items={[
-        ['liste', 'Meldungen', stats.open], ['karte', 'Karte'], ...(edit ? [['kategorien', 'Kategorien']] as [View, string][] : [])
+        ['liste', 'Meldungen', stats.open], ['karte', 'Karte'], ...(edit ? [['qr', 'QR-Codes'], ['kategorien', 'Kategorien']] as [View, string][] : [])
       ]} />
       <ErrorBox msg={defects.err ?? customers.err} />
       {!defects.rows && !defects.err && <Spinner />}
 
-      {defects.rows && view !== 'kategorien' && (
+      {defects.rows && view !== 'kategorien' && view !== 'qr' && (
         <>
           <div className="kpis dfkpis">
             <button className="kpi" onClick={() => setF({ status: 'offen', category: '', assignee: '', q: '' })} aria-label={`${stats.open} offene Meldungen anzeigen`}>
@@ -146,6 +149,8 @@ export default function Maengel({ edit, del }: ModProps) {
             onOpen={setOpen} onCsv={csv} onPdf={() => void pdf([...shown].reverse(), false)} />
       )}
       {defects.rows && view === 'karte' && <Karte list={shown} onOpen={setOpen} />}
+      {view === 'qr' && edit && <QrPoints edit={edit} del={del} customers={customers.rows ?? []} sites={sites.rows ?? []} categories={categories} defects={all}
+        onShow={(p: DefectPoint) => { setPointName(p.name); setF({ status: 'alle', category: '', assignee: '', q: '', point: p.id }); setView('liste'); }} />}
       {view === 'kategorien' && edit && <Kategorien settings={settings} used={all} onSaved={() => void settings.reload()} />}
 
       {creating && <DefectDialog edit={edit} customers={customers.rows ?? []} sites={sites.rows ?? []} people={people} categories={categories}
@@ -185,6 +190,7 @@ function Liste({ list, edit, busy, cname, name, me, onOpen, onCsv, onPdf }: {
                     <button className="linkbtn" onClick={() => onOpen(d.id)}><b>{d.title}</b></button>
                     <div className="muted small">{[d.place, c].filter(Boolean).join(' · ') || 'Punkt auf der Karte'}</div>
                     {d.source === 'rundgang' && <span className="pill">Kontrollrundgang</span>}
+                    {d.source === 'qr' && <span className="pill sky">QR-Code</span>}
                   </td>
                   <td data-l="Kategorie">{d.category || <span className="muted">–</span>}</td>
                   <td data-l="Priorität"><span className={'pill ' + PRIORITY[d.priority][1]}>{PRIORITY[d.priority][0]}</span></td>

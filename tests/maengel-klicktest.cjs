@@ -16,7 +16,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4990);
 const URL = 'http://localhost:4990/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v30';
+const KEY = 'trick2-demo-v31';
 const PHOTO = path.join(__dirname, 'fixtures', 'bestellliste-foto.jpg');
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
@@ -62,6 +62,15 @@ const byTitle = (d, t) => d.data.defects.find((x) => x.title === t);
 
   // ---------- Admin: Übersicht ----------
   await login(p, 'Firmen-Admin');
+  // Die Meldung per QR-Code der Demo prüft tests/qrmeldung-klicktest.cjs: hier entfernen, damit Zahlen und Nummern gleich bleiben
+  await p.evaluate((k) => {
+    const d = JSON.parse(localStorage.getItem(k)), qr = new Set(d.data.defects.filter((x) => x.source === 'qr').map((x) => x.id));
+    d.data.defects = d.data.defects.filter((x) => !qr.has(x.id));
+    for (const t of ['defect_events', 'defect_photos']) d.data[t] = d.data[t].filter((x) => !qr.has(x.defect_id));
+    delete d.defectNo;
+    localStorage.setItem(k, JSON.stringify(d));
+  }, KEY);
+  await p.reload(); await p.waitForSelector('.tiles');
   ok(await p.locator('.tiles a', { hasText: 'Mängelmeldungen' }).count() === 1, 'Kachel «Mängelmeldungen»');
   await p.locator('.tiles a', { hasText: 'Mängelmeldungen' }).click();
   await p.waitForSelector('table[aria-label="Meldungen"]');

@@ -54,6 +54,8 @@ export interface DefectFilter {
   status: StatusFilter; category: string;
   /** '' = alle, 'ich' = mir zugeteilt, 'niemand' = noch niemand, sonst Person */
   assignee: string; q: string;
+  /** nur Meldungen eines QR-Codes (Meldepunkt) */
+  point?: string;
 }
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
 
@@ -63,6 +65,7 @@ export function filterDefects<T extends Defect>(list: T[], f: DefectFilter, me: 
   return list.filter((d) => {
     if (f.status === 'offen' ? !isOpen(d) : f.status !== 'alle' && d.status !== f.status) return false;
     if (f.category && d.category !== f.category) return false;
+    if (f.point && d.point_id !== f.point) return false;
     if (f.assignee === 'ich' ? d.assignee_id !== me : f.assignee === 'niemand' ? !!d.assignee_id : f.assignee && d.assignee_id !== f.assignee) return false;
     if (!words.length) return true;
     const hay = fold([fmtNo(d.no), d.title, d.description, d.place, d.category, ...names(d)].join(' '));

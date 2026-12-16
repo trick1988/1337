@@ -7,7 +7,7 @@ export function Tabs<K extends string>({ value, onChange, items, label }: { valu
   return (
     <div className="tabs" role="tablist" aria-label={label}>
       {items.map(([k, t, n]) => (
-        <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>
+        <button key={k} type="button" role="tab" aria-selected={value === k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>
           {t}{n ? <span className="cnt">{n}</span> : null}
         </button>
       ))}

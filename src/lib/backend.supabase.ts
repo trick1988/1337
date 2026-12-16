@@ -3,6 +3,7 @@ import type { AuditEntry, Backend, BackupBundle, BackupFile, BackupRun, Company,
 import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
+import type { QrApi, QrForm } from '../modules/maengel/qr';
 
 type Row = Record<string, unknown>;
 
@@ -303,6 +304,29 @@ export function supabaseBackend(url: string, key: string): Backend {
     async setMailPassword(password) { return !!check(await sb.rpc('set_mail_password', { pw: password })); },
     async mailPasswordSet() { return !!check(await sb.rpc('mail_password_set')); },
     geocode: (p) => cachedGeocode(p, geocodeSwiss),
-    publicLeadApi: () => httpApi()
+    publicLeadApi: () => httpApi(),
+    publicDefectApi: () => qrApi(url.replace(/\/+$/, '') + '/functions/v1/trick2-meldung')
+  };
+}
+
+/** Mangel per QR-Code melden: Edge Function trick2-meldung (ohne Login) */
+function qrApi(base: string): QrApi {
+  const fail = async (r: Response): Promise<never> => {
+    const j = await r.json().catch(() => null) as { error?: string } | null;
+    throw new Error(j?.error || 'Die Meldung konnte nicht gesendet werden. Bitte später nochmals versuchen.');
+  };
+  return {
+    async load(token) {
+      const r = await fetch(`${base}?p=${encodeURIComponent(token)}`);
+      if (r.status === 404) return null;
+      if (!r.ok) await fail(r);
+      return (await r.json()) as QrForm;
+    },
+    async submit(p) {
+      const r = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+      if (!r.ok) await fail(r);
+      const j = await r.json() as { no?: number | null };
+      return { no: typeof j.no === 'number' ? j.no : null };
+    }
   };
 }

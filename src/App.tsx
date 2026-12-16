@@ -15,6 +15,8 @@ import Billing from './pages/superadmin/Billing';
 import Backup from './pages/superadmin/Backup';
 import { RecoveryScreen, ResetFromLink } from './pages/Account';
 import PublicLead from './pages/PublicLead';
+import PublicDefect from './pages/PublicDefect';
+import { tokenOf } from './modules/maengel/qr';
 import Register from './pages/Register';
 
 export default function App() {
@@ -26,6 +28,9 @@ export default function App() {
   // Anfrageformular für Kundinnen und Kunden: ohne Login, auch wenn auf dem Gerät jemand angemeldet ist
   const pub = /^\/anfrage\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
   if (pub) return <PublicLead slug={pub[1].toLowerCase()} />;
+  // Mangel per QR-Code melden (trick2.com/melden/<schluessel>): ohne Login, auch wenn auf dem Gerät jemand angemeldet ist
+  const qr = tokenOf(pathname);
+  if (qr) return <PublicDefect token={qr} />;
   // Firma registrieren: öffentlich, nur eine Anmeldung bei Trick2 (0034_registrierung.sql)
   if (/^\/registrieren\/?$/.test(pathname)) return <Register />;
   if (loading) return <div className="boot"><LogoMark size={44} /><Spinner /></div>;

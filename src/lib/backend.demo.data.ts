@@ -7,10 +7,11 @@ import { isPersonModule } from './modules';
 import { totals } from '../modules/buchhaltung/invoice';
 import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
+import { formError, reportPlace, type QrApi, type QrForm } from '../modules/maengel/qr';
 import { customerMail, internalMail, firstName, readTargets, MAX_MESSAGE, type NotifyInfo } from '../../supabase/functions/trick2-mail/notify';
 
 interface Ctx {
-  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number>; meterNo?: Record<string, number> };
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number>; meterNo?: Record<string, number>; qrRate?: { p: string; at: number }[] };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { email?: string; perms?: PermMap })[];
@@ -19,7 +20,7 @@ interface Ctx {
   /** Eine Datei wird gelöscht (für die Sicherung der Demo) */
   fileGone?: (path: string, url: string) => void;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'notifyJob' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'notifyJob' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi' | 'publicDefectApi'>;
 
 // Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
 // Andere Adressen sucht die Demo direkt dort (falls erreichbar).
@@ -91,8 +92,9 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   checkpoints: { customer_id: null, place: '', task: '', active: true, created_by: null },
   patrol_routes: { customer_id: null, notes: '', points: [], in_order: false, minutes: null, active: true, created_by: null },
   defects: { no: 0, description: '', category: '', priority: 'normal', status: 'neu', customer_id: null, place: '', lat: null, lng: null, assignee_id: null, due_on: null,
-    source: 'intern', patrol_scan_id: null, job_id: null, done_note: '', done_at: null, done_by: null, created_by: null },
+    source: 'intern', patrol_scan_id: null, job_id: null, done_note: '', done_at: null, done_by: null, created_by: null, point_id: null, reporter_name: '', reporter_contact: '' },
   defect_photos: { phase: 'meldung', created_by: null },
+  defect_points: { customer_id: null, site_id: null, place: '', lat: null, lng: null, category: '', active: true, created_by: null },
   defect_settings: { categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering', 'Spielplatz',
     'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'] },
   guard_entries: { no: 0, kind: 'vorkommnis', category: '', priority: 'normal', body: '', customer_id: null, site_id: null, object_name: '', occurred_at: null, services: [],
@@ -118,9 +120,9 @@ const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null'], ['qc_checks', 'customer_id', 'null'], ['machines', 'customer_id', 'null']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null'], ['qc_checks', 'customer_id', 'null'], ['machines', 'customer_id', 'null'], ['defect_points', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null'], ['qc_checks', 'site_id', 'null'], ['machines', 'site_id', 'null']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null'], ['qc_checks', 'site_id', 'null'], ['machines', 'site_id', 'null'], ['defect_points', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null'], ['qc_checks', 'job_id', 'null'], ['service_logs', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -139,6 +141,7 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   patrol_routes: [['patrol_runs', 'route_id', 'null']],
   patrol_runs: [['patrol_scans', 'run_id', 'del']],
   patrol_scans: [['defects', 'patrol_scan_id', 'null']],
+  defect_points: [['defects', 'point_id', 'null']],
   // Mängelmeldungen (wie die Fremdschlüssel in 0037_maengel.sql)
   defects: [['defect_photos', 'defect_id', 'del'], ['defect_events', 'defect_id', 'del']],
   // Wachbuch (wie die Fremdschlüssel in 0038_wachbuch.sql); Einträge selbst löscht niemand
@@ -366,6 +369,8 @@ export function demoData(ctx: Ctx): DataApi {
       }
       case 'defect_events': return op === 'r' && has('maengel');
       case 'defect_settings': return op === 'r' ? has('maengel') : op !== 'd' && has('maengel', true);
+      // Meldepunkte (QR-Codes, 0046_qr_meldung.sql): sehen mit Zugriff, ändern mit «bearbeiten», löschen mit «löschen»
+      case 'defect_points': return op === 'r' ? has('maengel') : op === 'd' ? hasDel('maengel') : has('maengel', true);
       // Wachbuch (wie die Policies in 0038_wachbuch.sql): erfassen mit Zugriff, nie ändern oder löschen (nur über die Funktionen);
       // Fotos nur die Person, die den Eintrag erfasst hat, in der ersten Stunde; Dienstanweisungen mit «bearbeiten»
       case 'guard_entries': return (op === 'r' || op === 'i') && has('wachbuch');
@@ -1131,7 +1136,15 @@ export function demoData(ctx: Ctx): DataApi {
     return fail('Unbekannte Funktion.');
   }
   // Mängelmeldungen (wie defects_guard, defects_log, defect_photos_guard, defect_settings_guard und die Funktionen in 0037_maengel.sql)
-  let defectFromScan = false;
+  let defectFromScan = false, defectFromQr = false;
+  const QR_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const qrToken = () => {
+    for (;;) {
+      const b = crypto.getRandomValues(new Uint8Array(16));
+      const tk = Array.from(b, (v) => QR_ALPHA[v % 31]).join('');
+      if (!rowsOf('defect_points').some((y) => y.token === tk)) return tk;
+    }
+  };
   const PRIO_TXT: Record<string, string> = { tief: 'Tief', normal: 'Normal', hoch: 'Hoch', dringend: 'Dringend' };
   const defectEvent = (d: Row, kind: string, text: string) => rowsOf('defect_events').push({ id: newId(), company_id: d.company_id, created_at: new Date().toISOString(),
     defect_id: d.id, profile_id: uid() || null, person_name: ctx.me()?.full_name ?? '', kind, text });
@@ -1154,6 +1167,24 @@ export function demoData(ctx: Ctx): DataApi {
       x.categories = cats; x.updated_at = new Date().toISOString();
       return;
     }
+    if (t === 'defect_points') {
+      // wie defect_points_guard: Schlüssel setzt die Datenbank, Kunde und Einsatzort der eigenen Firma
+      if (old) for (const k of ['company_id', 'token', 'created_by', 'created_at']) x[k] = old[k];
+      else Object.assign(x, { token: qrToken(), created_by: uid(), created_at: new Date().toISOString() });
+      x.updated_at = new Date().toISOString();
+      const name = String(x.name ?? '').trim(), place = String(x.place ?? '').trim(), category = String(x.category ?? '').trim();
+      Object.assign(x, { name, place, category, active: x.active !== false });
+      if (name.length < 2 || name.length > 80) fail('Bitte einen Namen mit 2 bis 80 Zeichen angeben.');
+      if (place.length > 200 || category.length > 60) fail('Der Text ist zu lang.');
+      if ((x.lat == null) !== (x.lng == null)) fail('Bitte den Punkt auf der Karte neu setzen.');
+      if (x.site_id) {
+        const st = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id) ?? fail('Einsatzort nicht gefunden.');
+        if (!x.customer_id) x.customer_id = st.customer_id;
+        else if (st.customer_id !== x.customer_id) fail('Der Einsatzort gehört nicht zu diesem Kunden.');
+      }
+      if (x.customer_id && !rowsOf('customers').some((c) => c.id === x.customer_id && c.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+      return;
+    }
     if (t !== 'defects') return;
     const edit = has('maengel', true);
     if (!old) {
@@ -1162,11 +1193,15 @@ export function demoData(ctx: Ctx): DataApi {
       x.no = ctr[cid] = Math.max(ctr[cid] ?? 0, ...rowsOf('defects').filter((y) => y.company_id === x.company_id).map((y) => Number(y.no))) + 1;
       x.created_by = uid(); x.created_at = new Date().toISOString();
       Object.assign(x, { done_at: null, done_by: null, done_note: '' });
-      if (!defectFromScan) { x.source = 'intern'; x.patrol_scan_id = null; }
-      if (!edit) Object.assign(x, { status: 'neu', assignee_id: null, due_on: null, job_id: null });
+      if (defectFromQr) Object.assign(x, { source: 'qr', patrol_scan_id: null, status: 'neu', assignee_id: null, due_on: null, job_id: null });
+      else {
+        Object.assign(x, { point_id: null, reporter_name: '', reporter_contact: '' });
+        if (!defectFromScan) { x.source = 'intern'; x.patrol_scan_id = null; }
+      }
+      if (!edit && !defectFromQr) Object.assign(x, { status: 'neu', assignee_id: null, due_on: null, job_id: null });
       else if (['erledigt', 'abgelehnt'].includes(String(x.status))) x.status = 'neu';
     } else {
-      for (const k of ['company_id', 'no', 'created_by', 'created_at', 'source', 'patrol_scan_id']) x[k] = old[k];
+      for (const k of ['company_id', 'no', 'created_by', 'created_at', 'source', 'patrol_scan_id', 'point_id', 'reporter_name', 'reporter_contact']) x[k] = old[k];
       for (const k of ['status', 'done_at', 'done_by', 'done_note']) x[k] = old[k]; // Status nur über defect_status
     }
     x.updated_at = new Date().toISOString();
@@ -2702,6 +2737,65 @@ export function demoData(ctx: Ctx): DataApi {
             street: t(p.street, 120) || null, zip: t(p.zip, 10) || null, city: t(p.city, 80) || null, wish: t(p.wish, 200) || null,
             source, source_detail: t(p.source_detail, 300) || null, photos, created_by: null });
           await ctx.done();
+        }
+      };
+    },
+    // Mangel per QR-Code melden wie die Edge Function trick2-meldung und defect_qr_report in 0046_qr_meldung.sql (ohne Login)
+    publicDefectApi(): QrApi {
+      const GONE = 'Dieser QR-Code ist nicht (mehr) aktiv. Bitte melden Sie den Mangel direkt bei der Verwaltung.';
+      const pointOf = (token: string) => {
+        const pt = rowsOf('defect_points').find((y) => y.token === String(token).trim().toLowerCase() && y.active === true);
+        if (!pt) return null;
+        const c = ctx.company(String(pt.company_id));
+        return c.status === 'gesperrt' || !c.modules.includes('maengel') ? null : { pt, c };
+      };
+      const cats = (co: unknown) => (rowsOf('defect_settings').find((y) => y.company_id === co)?.categories as string[] | undefined)
+        ?? (DEFAULTS.defect_settings!.categories as string[]);
+      return {
+        async load(token) {
+          await ctx.wait();
+          const hit = pointOf(token);
+          if (!hit) return null;
+          const st = rowsOf('company_settings').find((y) => y.company_id === hit.pt.company_id) ?? {} as Row;
+          const logo = st.logo_path ? S().files[String(st.logo_path)] ?? null : null;
+          return { company: hit.c.name, logo, phone: (st.phone as string) ?? null, name: String(hit.pt.name), place: String(hit.pt.place ?? ''),
+            category: String(hit.pt.category ?? ''), categories: cats(hit.pt.company_id) } satisfies QrForm;
+        },
+        async submit(p) {
+          await ctx.wait();
+          const hit = pointOf(p.p) ?? fail(GONE);
+          if (p.website || !(p.t >= 2000)) return { no: null };          // Spam-Programm: still verwerfen
+          const t = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+          const pay = { title: t(p.title, 120), description: String(p.description ?? '').trim().slice(0, 2000), room: t(p.room, 80), name: t(p.name, 80),
+            contact: t(p.contact, 120), photos: (Array.isArray(p.photos) ? p.photos : []).filter((b) => typeof b === 'string' && b.length > 0) };
+          const e = formError(pay);
+          if (e) fail(e);
+          const pt = hit!.pt, co = String(pt.company_id), now = Date.now();
+          // Grenzen wie defect_qr_report: 5 pro Stunde und Absender (Demo: dieses Gerät), 30 pro Tag und Meldepunkt
+          const rate = (S().qrRate ?? []).filter((r) => r.at > now - 864e5);
+          S().qrRate = rate;
+          if (rate.filter((r) => r.at > now - 36e5).length >= 5) fail('Sie haben in der letzten Stunde schon mehrere Meldungen gesendet. Bitte später erneut versuchen.');
+          if (rate.filter((r) => r.p === pt.id).length >= 30) fail('Heute sind hier schon sehr viele Meldungen eingegangen. Bitte morgen erneut versuchen oder die Verwaltung direkt kontaktieren.');
+          rate.push({ p: String(pt.id), at: now });
+          let category = t(p.category, 60);
+          if (!category || !(cats(co).includes(category) || category === pt.category)) category = String(pt.category ?? '');
+          const at = new Date().toISOString();
+          const x = { ...DEFAULTS.defects, id: newId(), company_id: co, created_at: at, title: pay.title, description: pay.description, category, priority: 'normal',
+            customer_id: pt.customer_id ?? null, place: reportPlace(String(pt.place ?? ''), String(pt.name), pay.room), lat: pt.lat ?? null, lng: pt.lng ?? null,
+            point_id: pt.id, reporter_name: pay.name, reporter_contact: pay.contact } as Row;
+          defectFromQr = true;
+          try { defectGuard('defects', x); } finally { defectFromQr = false; }
+          x.created_by = null;
+          rowsOf('defects').push(x);
+          rowsOf('defect_events').push({ id: newId(), company_id: co, created_at: at, defect_id: x.id, profile_id: null, person_name: pay.name || 'Ohne Namen',
+            kind: 'erfasst', text: `per QR-Code «${String(pt.name)}»` });
+          for (const b64 of pay.photos.slice(0, 3)) {
+            const path = `${co}/shared/${newId()}-qr-meldung.jpg`;
+            S().files[path] = 'data:image/jpeg;base64,' + b64;
+            rowsOf('defect_photos').push({ id: newId(), company_id: co, created_at: at, defect_id: x.id, path, phase: 'meldung', created_by: null });
+          }
+          await ctx.done();
+          return { no: Number(x.no) };
         }
       };
     },

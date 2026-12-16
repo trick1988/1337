@@ -852,6 +852,18 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     'Lager Keller, Gang hinten', null, null, 'e1', 12, '07:10', null, null, 'abgelehnt', 'Sache der Liegenschaftsverwaltung, Hotel hat sie informiert.');
   defect(7, 'Schlagloch in der Zufahrt', 'Schlagloch bei der Einfahrt Tor 1, etwa 40 cm breit und 10 cm tief, Gefahr für Stapler.', 'Strasse / Weg', 'hoch', cL,
     'Zufahrt Tor 1', 47.5217, 8.7401, 'a1', 0, '07:30', null, 3, 'neu');
+  // Meldepunkte mit QR-Code (0046_qr_meldung.sql): Mieter und Nutzer melden ohne Anmeldung (Beispiele, frei erfunden)
+  const siteAreal = sites.find((x) => x.name === 'Areal Industriestrasse')!, sitePers = sites.find((x) => x.name === 'Personalhaus')!;
+  const defect_points = [
+    r({ token: 'hxpkr4wdgm2tqa7c', name: 'Logistikzentrum – Garderoben und WC', customer_id: cL, site_id: siteAreal.id, place: 'Industriestrasse 40, 8404 Winterthur',
+      lat: 47.49696, lng: 8.75961, category: '', active: true, created_by: 'e1', updated_at: ts(day(-20)) }, ts(day(-20))),
+    r({ token: 'w9mbt5kfqv3znh8e', name: 'Personalhaus – Waschküche', customer_id: cH, site_id: sitePers.id, place: 'Seestrasse 90, 8002 Zürich',
+      lat: 47.35935, lng: 8.53194, category: 'Haustechnik', active: true, created_by: 'e1', updated_at: ts(day(-14)) }, ts(day(-14)))
+  ];
+  const d8x = defect(8, 'Händetrockner im Herren-WC defekt', 'Der Händetrockner beim Eingang läuft nicht mehr an, Papiertücher hat es auch keine.', 'Sanitär / Wasser', 'normal', cL,
+    'Industriestrasse 40, 8404 Winterthur – Garderobe Erdgeschoss', 47.49696, 8.75961, 'a1', 0, '06:42', null, null, 'neu', '',
+    { source: 'qr', created_by: null, point_id: defect_points[0].id, reporter_name: 'Sandra Huber', reporter_contact: '079 555 12 34' });
+  Object.assign(defect_events.find((x) => x.defect_id === d8x.id)!, { profile_id: null, person_name: 'Sandra Huber', text: 'per QR-Code «Logistikzentrum – Garderoben und WC»' });
   const defect_settings = [r({ categories: ['Gebäude', 'Haustechnik', 'Elektro / Beleuchtung', 'Sanitär / Wasser', 'Strasse / Weg', 'Grünanlage', 'Abfall / Littering',
     'Spielplatz', 'Vandalismus / Graffiti', 'Sicherheit', 'Winterdienst', 'Sonstiges'], updated_at: ts(day(-40)) }, ts(day(-40)))];
 
@@ -1205,7 +1217,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
 
 
   return {
-    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
+    data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings, defect_points,
       guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings,
       obj_books, obj_rooms, obj_tasks, obj_calc, qc_templates, qc_checks, absences },
     files: {

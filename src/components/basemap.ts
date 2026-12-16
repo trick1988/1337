@@ -153,8 +153,9 @@ function glLayer(L: typeof Leaflet, ml: typeof Maplibre, opts: GlOpts): GlLayer 
   return new (Layer as unknown as new (o: GlOpts) => GlLayer)(opts);
 }
 
-/** Hintergrundkarte mit Umschalter «Karte | Luftbild» (oben rechts) auf eine Leaflet-Karte setzen */
-export function addBaseMap(L: typeof Leaflet, m: Leaflet.Map) {
+/** Hintergrundkarte mit Umschalter «Karte | Luftbild» (oben rechts) auf eine Leaflet-Karte setzen.
+ *  Gibt zurück, welche Ansicht gerade gewählt ist. */
+export function addBaseMap(L: typeof Leaflet, m: Leaflet.Map): { kind: () => BaseKind } {
   let kind = savedBase(), cur: Leaflet.Layer | null = null, turn = 0, gone = false;
   const failed = new Set<BaseKind>();
   const buttons: Partial<Record<BaseKind, HTMLButtonElement>> = {};
@@ -203,4 +204,114 @@ export function addBaseMap(L: typeof Leaflet, m: Leaflet.Map) {
   });
   new Toggle({ position: 'topright' }).addTo(m);
   show(kind);
+  return { kind: () => kind };
+}
+
+// ---------- Kartenausschnitt als Bild (Monitoringpläne und Zonen «Karte benutzen») ----------
+
+export interface MapShot { blob: Blob; width: number; height: number }
+/** Sichtbarer Ausschnitt einer Karte: Mitte, Leaflet-Zoomstufe und Grösse in Bildschirmpixeln */
+export interface MapView { lat: number; lng: number; zoom: number; w: number; h: number; kind: BaseKind }
+const LONG = 2400; // längste Seite des Bildes, wie bei hochgeladenen Plänen
+
+/** Den Ausschnitt als Bild zeichnen: dieselbe Ansicht, schärfer (bis 2400 Pixel), mit Quellenangabe «© swisstopo».
+ *  Vektorkarte mit MapLibre; ohne WebGL oder wenn das nicht klappt, aus den Rasterkacheln von swisstopo. */
+export async function mapSnapshot(v: MapView): Promise<MapShot> {
+  const scale = Math.min(4, LONG / Math.max(v.w, v.h));
+  const W = Math.round(v.w * scale), H = Math.round(v.h * scale);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d');
+  if (!ctx) throw new Error('Kartenausschnitt kann auf diesem Gerät nicht erstellt werden.');
+  const ml = await loadGl();
+  const drawn = ml ? await glShot(ml, v, scale, ctx, W, H) : false;
+  if (!drawn) await rasterShot(v, ctx, W, H);
+  stamp(ctx, W, H, scale);
+  const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', 0.9));
+  if (!blob) throw new Error('Kartenausschnitt konnte nicht gespeichert werden.');
+  return { blob, width: W, height: H };
+}
+
+/** Vektorkarte unsichtbar neben dem Bildschirm zeichnen und abwarten, bis alles geladen ist */
+function glShot(ml: typeof Maplibre, v: MapView, scale: number, ctx: CanvasRenderingContext2D, W: number, H: number): Promise<boolean> {
+  // Luftbild: eine halbe Stufe näher zeichnen, damit die Fotokacheln in voller Auflösung kommen (sonst nur vergrössert);
+  // die Schrift wird dafür etwas kleiner. Die Vektorkarte wird einfach feiner gezeichnet.
+  const d = v.kind === 'luft' ? Math.max(0, Math.min(Math.log2(scale), 0.6)) : 0;
+  const cw = Math.round(v.w * 2 ** d), ch = Math.round(v.h * 2 ** d);
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;top:0;left:${-cw - 200}px;width:${cw}px;height:${ch}px;pointer-events:none`;
+    document.body.appendChild(box);
+    let gl: Maplibre.Map | null = null, styled = false, done = false;
+    const end = (ok: boolean) => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      if (ok && gl) { try { ctx.drawImage(gl.getCanvas(), 0, 0, W, H); } catch { ok = false; } }
+      try { gl?.remove(); } catch { /* schon entfernt */ }
+      box.remove();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => end(false), 30000);
+    try {
+      gl = new ml.Map({
+        container: box, style: STYLE[v.kind], center: [v.lng, v.lat], zoom: v.zoom - 1 + d, pixelRatio: scale / 2 ** d,
+        interactive: false, attributionControl: false, fadeDuration: 0,
+        canvasContextAttributes: { preserveDrawingBuffer: true },
+        transformConstrain: (center, zoom) => ({ center, zoom })
+      });
+    } catch { end(false); return; }
+    gl.on('styledata', () => { styled = true; });
+    gl.on('error', () => { if (!styled) end(false); });
+    gl.once('idle', () => end(true));
+  });
+}
+
+const tileImg = (url: string) => new Promise<HTMLImageElement>((ok, fail) => {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => ok(img);
+  img.onerror = () => fail(new Error('Kachel fehlt'));
+  img.src = url;
+});
+
+/** Rasterkacheln (Landeskarte bzw. SWISSIMAGE) zusammensetzen */
+async function rasterShot(v: MapView, ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const r = RASTER[v.kind];
+  const z = Math.max(0, Math.min(r.maxNativeZoom, Math.round(v.zoom + Math.log2(W / v.w))));
+  const f = 2 ** (z - v.zoom);   // Kachelpixel pro Bildschirmpixel
+  const world = 256 * 2 ** z;
+  const sin = Math.sin((v.lat * Math.PI) / 180);
+  const cx = ((v.lng + 180) / 360) * world;
+  const cy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world;
+  const x0 = cx - (v.w * f) / 2, y0 = cy - (v.h * f) / 2;
+  const k = W / (v.w * f);       // Kachelpixel → Bildpunkte
+  ctx.fillStyle = '#eef2f6';
+  ctx.fillRect(0, 0, W, H);
+  const jobs: (() => Promise<boolean>)[] = [];
+  for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + v.w * f) / 256); tx++) {
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + v.h * f) / 256); ty++) {
+      const url = r.url.replace('{z}', String(z)).replace('{x}', String(tx)).replace('{y}', String(ty));
+      // ganze Bildpunkte: keine feinen Linien zwischen den Kacheln
+      const px = Math.round((tx * 256 - x0) * k), py = Math.round((ty * 256 - y0) * k);
+      const pw = Math.round(((tx + 1) * 256 - x0) * k) - px, ph = Math.round(((ty + 1) * 256 - y0) * k) - py;
+      jobs.push(() => tileImg(url).then((img) => { ctx.drawImage(img, px, py, pw, ph); return true; }, () => false));
+    }
+  }
+  let next = 0, okCount = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < jobs.length) { if (await jobs[next++]()) okCount++; }
+  }));
+  if (!okCount) throw new Error('Die Karte von swisstopo ist gerade nicht erreichbar. Bitte später erneut versuchen.');
+}
+
+/** Quellenangabe unten rechts ins Bild schreiben (Bedingung von swisstopo) */
+function stamp(ctx: CanvasRenderingContext2D, W: number, H: number, scale: number) {
+  const fs = Math.round(11 * scale), pad = Math.round(4 * scale), t = '© swisstopo';
+  ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  const tw = ctx.measureText(t).width;
+  ctx.fillStyle = 'rgba(255, 255, 255, .85)';
+  ctx.fillRect(W - tw - pad * 3, H - fs - pad * 2, tw + pad * 3, fs + pad * 2);
+  ctx.fillStyle = '#12294A';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(t, W - tw - pad * 1.5, H - pad - fs / 2);
 }
