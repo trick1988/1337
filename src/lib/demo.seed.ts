@@ -1157,6 +1157,33 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   qC(tWhg, 'Liegenschaft Lindenstrasse 5–9', -9, 'a1', qcBuild(wa, wc, [[2, 5, 'leicht', 'Silikonfuge Badewanne verfärbt'], [3, 0, 'leicht', 'Kratzer beim Fenster (Parkett)'],
     [6, 4, 'na'], [6, 5, 'na'], [7, 2, 'na'], [7, 5, 'na']]), { title: 'Wohnungsabnahme 2. OG links', present: 'Peter Graf (Verwaltung), Mieterin',
     note: 'Wohnung sauber übergeben. Silikonfuge ersetzt die Verwaltung.', signer_name: 'Peter Graf', sign_path: qcSign });
+  // Ferien und Abwesenheiten (0044_abwesenheiten.sql): Marcos Herbstferien (gebucht), Daniels bewilligte Ferien mit Buchung bei den Löhnen,
+  // Ana krank gemeldet (von Sandra erfasst, Schichten noch eingeplant), offene Anträge von Marco, Nina und Sandra, Beat im WK, abgelehnter Antrag von Daniel.
+  // Eigene IDs, damit die IDs der übrigen Beispieldaten gleich bleiben.
+  let an = 0;
+  const ab = (who: string, kind: string, from: string, to: string, days: number, status: string, o: Record<string, unknown> = {}): Row => {
+    const created = (o.created_at as string) ?? ts(from < today ? from : day(-2), '07:40');
+    const x = { id: 'ab' + ++an, company_id: C, profile_id: who, kind, date_from: from, date_to: to, days, note: '', status, reply: '',
+      decided_by: null, decided_at: null, leave_id: null, created_by: who, created_at: created, updated_at: created, ...o } as Row;
+    if (status !== 'offen' && !o.decided_at) x.decided_at = created;
+    if (status === 'bewilligt' && kind === 'ferien' && !x.leave_id) {
+      const le = { id: 'le-' + x.id, company_id: C, profile_id: who, kind: 'ferien', date: from, date_to: to, amount: days,
+        note: 'Ferien bewilligt' + (x.note ? `: ${String(x.note)}` : ''), created_by: x.decided_by, created_at: x.decided_at } as LeaveEntry;
+      leave_entries.push(le);
+      x.leave_id = le.id;
+    }
+    return x;
+  };
+  const absences: Row[] = [
+    ab('e2', 'ferien', on(prev, 8), on(prev, 10), 3, 'bewilligt', { note: 'Herbstferien', decided_by: 'e1', leave_id: leave_entries[0].id, created_at: ts(on(prev, 1), '08:10') }),
+    ab('e4', 'ferien', day(14), day(18), 5, 'bewilligt', { note: 'Familienbesuch', decided_by: 'e1', reply: 'Schöne Ferien!', created_at: ts(day(-12), '16:20') }),
+    ab('e5', 'krank', day(2), day(3), 2, 'bewilligt', { created_by: 'e1', decided_by: 'e1', created_at: ts(day(2) < today ? day(2) : day(-1), '06:55') }),
+    ab('e2', 'ferien', day(21), day(25), 5, 'offen', { note: 'Skiferien', created_at: ts(day(-1), '19:05') }),
+    ab('e6', 'frei', day(9), day(9), 0.5, 'offen', { note: 'Zahnarzt am Nachmittag', created_at: ts(day(-1), '12:30') }),
+    ab('e1', 'ferien', day(35), day(39), 5, 'offen', { created_at: ts(day(-3), '10:15') }),
+    ab('e7', 'militaer', day(28), day(32), 5, 'bewilligt', { note: 'WK', decided_by: 'a1', created_at: ts(day(-40), '09:00') }),
+    ab('e4', 'ferien', day(-30), day(-28), 3, 'abgelehnt', { decided_by: 'e1', reply: 'Inventur in dieser Woche, bitte eine andere Woche wählen.', created_at: ts(day(-45), '17:30') })
+  ];
   const qcFiles = {
     [qcGlas]: photoSvg('Glastür Empfang', day(-21), 0), [qcDusche]: photoSvg('Duschen Herren', day(-3), 2),
     [qcSign]: svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="560" height="176" viewBox="0 0 560 176"><rect width="560" height="176" fill="#fff"/>'
@@ -1167,7 +1194,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
       guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings,
-      obj_books, obj_rooms, obj_tasks, obj_calc, qc_templates, qc_checks },
+      obj_books, obj_rooms, obj_tasks, obj_calc, qc_templates, qc_checks, absences },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, ...qcFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),

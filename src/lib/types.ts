@@ -275,7 +275,7 @@ export interface Backend {
     | 'defect_status' | 'defect_comment' | 'defect_from_scan'
     | 'guard_note' | 'guard_void' | 'guard_visible' | 'guard_read' | 'guard_order_ack'
     | 'key_out' | 'key_back' | 'key_pass' | 'key_lost' | 'key_found' | 'key_customer' | 'key_check'
-    | 'job_notify_info', args: Record<string, unknown>): Promise<T>;
+    | 'job_notify_info' | 'absence_decide' | 'absent_people', args: Record<string, unknown>): Promise<T>;
   /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
   /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;

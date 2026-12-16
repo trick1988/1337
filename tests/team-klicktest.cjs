@@ -8,7 +8,7 @@ const srv = http.createServer((q, s) => { let f = path.join(root, decodeURICompo
 const URL = 'http://localhost:4986/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-const KEY = 'trick2-demo-v28';
+const KEY = 'trick2-demo-v29';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -82,6 +82,8 @@ const center = (loc) => loc.evaluate((e) => e.scrollIntoView({ block: 'center', 
   ok(tj && tj.assignee_id === 'e2' && tj.team_ids.join() === 'e5,e6', 'Gespeichert: Marco verantwortlich, Ana und Nina dabei');
   for (const n of ['Marco Keller', 'Ana Gashi', 'Nina Roth']) ok(await seen(cell(n).locator('.jcard', { hasText: 'Team-Test Dachboden' })), `Im Wochenplan bei ${n}`);
   await p.screenshot({ path: S + 'team-woche.png', fullPage: true });
+  // Das ganzseitige Foto macht das Fenster kurz schmal, die Einsatzplanung springt dann auf «Tag»: zurück auf «Woche»
+  await p.getByRole('tablist', { name: 'Zeitraum' }).getByRole('tab', { name: 'Woche' }).click();
 
   // Aus Ninas Zeile zu Beat ziehen: nur Nina wird ersetzt
   let src = cell('Nina Roth').locator('.jcard', { hasText: 'Team-Test Dachboden' });

@@ -1631,3 +1631,27 @@ input.zmvalue { font-size: 22px; font-weight: 700; letter-spacing: .02em; font-v
   .qcbtns { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .qcb { min-width: 0; height: 42px; }
 }
+
+/* ---------- Ferien und Abwesenheiten (0044_abwesenheiten.sql) ---------- */
+.sp-abs { display: block; margin-bottom: 4px; padding: 4px 7px; border-radius: 8px; font-size: 12px; font-weight: 600; line-height: 1.25;
+  color: var(--navy); background: repeating-linear-gradient(135deg, var(--sky) 0 6px, var(--sky-2) 6px 12px); border: 1px solid #c9dbf5; }
+.sp-abs.open { background: #fff; border: 1px dashed var(--amber); color: var(--amber); }
+.sp-abs.sm { display: inline-block; padding: 1px 5px; font-size: 11px; margin: 0 0 2px; }
+.sp-abs.track { position: absolute; inset: 4px 4px auto auto; z-index: 1; margin: 0; pointer-events: none; }
+.sp-cell.clash, .sp-drow.clash .sp-track { box-shadow: inset 0 0 0 2px var(--amber-bg); }
+.sp-cal .d .sp-abs.sm { align-self: flex-start; }
+.sp-myday .sp-abs { display: inline-block; margin-bottom: 6px; }
+.abs-banner { margin: 0 0 12px; }
+.abs-bar { gap: 8px; flex-wrap: wrap; }
+.abs-row { align-items: flex-start; }
+.abs-row .lmain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.abs-row .lmain > b { display: inline; }
+.abs-row .pill { align-self: flex-start; }
+.abs-reply { color: var(--navy); background: var(--sky); border-radius: 8px; padding: 4px 8px; align-self: flex-start; }
+.abs-warn { color: var(--amber); }
+.abs-act { flex-shrink: 0; justify-content: flex-end; }
+.abs-days { align-items: end; }
+.abs-days > span { padding-bottom: 12px; }
+.abskpis .kpi { align-content: start; }
+.abskpis .kpi > span.small { font-size: 12.5px; }
+@media (max-width: 640px) { .abs-row { flex-wrap: wrap; } .abs-act { width: 100%; justify-content: flex-start; } }

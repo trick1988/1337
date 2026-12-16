@@ -11,6 +11,8 @@ import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customer
 import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, toMin, today } from '../shared';
 import { addr } from '../../components/kit';
 import { LAST_QUARTER, QUARTERS, hhmm, isQuarter, snap15 } from './route';
+import { useAbsent } from '../personal/Abwesenheiten';
+import { absentOn, absentPhrase } from '../personal/absences';
 
 export interface JobDraft {
   customer_id?: string; assignee_id?: string; date?: string; start_time?: string;
@@ -109,6 +111,8 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const startOpts = opts(f.start_time, QUARTERS.filter((t) => toMin(t) < LAST_QUARTER));
   const endOpts = opts(end, QUARTERS.filter((t) => toMin(t) > toMin(f.start_time)));
   const crew = [...(f.assignee_id ? [f.assignee_id] : []), ...team.filter((x) => x !== f.assignee_id)];
+  // Abwesenheiten (Ferien, Krankheit …): nur «abwesend», den Grund sieht nur, wer die Person plant
+  const absent = useAbsent(f.date, f.date, !!f.date && crew.length > 0);
   const toggle = (id: string) => setTeam((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
   // Überschneidungen für alle eingeteilten Personen
   const clash = crew.flatMap((p) => jobs.filter((j) => j.id !== initial?.id && onJob(j, p) && j.date === f.date && j.status !== 'abgesagt'
@@ -235,6 +239,7 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
           <div className="fl"><label htmlFor="j-u">Bis *</label><select id="j-u" required value={end} onChange={set('end_time')}>{endOpts.map((t) => <option key={t} value={t}>{t} Uhr</option>)}</select></div>
         </div>
         <span className="muted small tickhint">Termine im 15-Minuten-Takt: volle Stunde, Viertel nach, halb, Viertel vor.</span>
+        {crew.map((p) => ({ p, a: absentOn(absent.rows, p, f.date) })).filter((x) => x.a).map(({ p, a }) => <p key={'ab' + p} className="warn">Achtung: {people.find((x) => x.id === p)?.full_name} ist an diesem Tag {absentPhrase(a!)}.</p>)}
         {clash.map(({ p, j }) => <p key={p} className="warn">Achtung: {people.find((x) => x.id === p)?.full_name} hat zur selben Zeit schon «{j.title}» ({j.start_time}–{j.end_time}).</p>)}
 
         <div className="fl"><span className="flab" id="j-bl">Nach dem Einsatz</span>

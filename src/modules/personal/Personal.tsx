@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { Icon } from '../../components/Icon';
 import { Empty, FileButton, Tabs, useConfirm } from '../../components/kit';
 import { Avatar, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { DOC_KINDS, type Doc, type DocKind, type LeaveEntry, type PaySettings, type Payslip } from '../../lib/data';
+import { DOC_KINDS, type Absence, type Doc, type DocKind, type LeaveEntry, type PaySettings, type Payslip } from '../../lib/data';
 import { openFile, prepareDocument } from '../../lib/files';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
@@ -16,6 +16,7 @@ import { balances, fr, monthLabel, todayYm, ym } from '../buchhaltung/payroll';
 import { openPayslipPdf } from '../buchhaltung/payslipOpen';
 import { addMonths, due } from '../flotte/common';
 import { today } from '../shared';
+import { Abwesenheiten, usePlans } from './Abwesenheiten';
 
 export default function Personal(p: ModProps) {
   return (
@@ -40,16 +41,23 @@ export function docState(kind: DocKind, docs: Doc[]) {
   return { level: 1, cls: 'green', short: `bis ${dateCH(doc.valid_until).slice(3)}`, text: `Gültig bis ${dateCH(doc.valid_until)}`, doc };
 }
 
+type Tab = 'mein' | 'team' | 'abw' | 'lohn';
 function Start(_: ModProps) {
   const me = useMe();
   // Team-Übersicht: wer die Dokumente anderer sehen darf (Admin, «Alle» oder ausgewählte Personen)
   const team = seesOthers(me, 'mitarbeiterbereich');
-  const [tab, setTab] = useState<'mein' | 'team' | 'lohn'>(team ? 'team' : 'mein');
-  const items: ['mein' | 'team' | 'lohn', string][] = [...(team ? [['team', 'Team-Übersicht'] as ['team', string]] : []), ['mein', 'Meine Dokumente'], ['lohn', 'Meine Lohnabrechnungen']];
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(sp.get('tab') === 'abw' ? 'abw' : team ? 'team' : 'mein');
+  // Offene Anträge, die ich bewillige (Zahl am Reiter «Abwesenheiten»)
+  const plans = usePlans();
+  const open = useRows<Absence>('absences', { eq: { status: 'offen' } });
+  const pending = (open.rows ?? []).filter((a) => plans(a.profile_id)).length;
+  const items: [Tab, string, number?][] = [...(team ? [['team', 'Team-Übersicht'] as [Tab, string]] : []), ['mein', 'Meine Dokumente'], ['abw', 'Abwesenheiten', pending], ['lohn', 'Meine Lohnabrechnungen']];
   return (
     <AppShell title="Mitarbeiterbereich" back="/">
       <div className="toolbar"><Tabs label="Ansicht" value={tab} onChange={setTab} items={items} /></div>
-      {tab === 'team' && team ? <Team /> : tab === 'lohn' ? <MyPay /> : <PersonDocs profileId={me.profile.id} self canEdit canDel />}
+      {tab === 'team' && team ? <Team /> : tab === 'lohn' ? <MyPay /> : tab === 'abw' ? <Abwesenheiten own onChange={() => void open.reload()} />
+        : <PersonDocs profileId={me.profile.id} self canEdit canDel />}
     </AppShell>
   );
 }

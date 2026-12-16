@@ -110,7 +110,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   obj_calc: { rate: 0, extra_pct: 0, material: 0, notes: '', updated_by: null },
   qc_templates: { kind: 'reinigung', areas: [], criteria: [], target: 85, notes: '', active: true, created_by: null },
   qc_checks: { template_id: null, kind: 'reinigung', customer_id: null, site_id: null, object_name: '', checked_on: null, inspector_id: null, inspector_name: '', present: '',
-    target: 85, items: [], status: 'offen', score: null, note: '', signer_name: '', sign_path: null, closed_at: null, closed_by: null, job_id: null, created_by: null }
+    target: 85, items: [], status: 'offen', score: null, note: '', signer_name: '', sign_path: null, closed_at: null, closed_by: null, job_id: null, created_by: null },
+  absences: { kind: 'ferien', note: '', status: 'offen', reply: '', decided_by: null, decided_at: null, leave_id: null, created_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
@@ -151,7 +152,9 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   obj_books: [['obj_rooms', 'book_id', 'del'], ['obj_tasks', 'book_id', 'del'], ['obj_calc', 'book_id', 'del']],
   obj_rooms: [['obj_tasks', 'room_id', 'del']],
   // Qualitätskontrolle (wie die Fremdschlüssel in 0043_qualitaet.sql): ohne Vorlage bleibt die Kontrolle erhalten
-  qc_templates: [['qc_checks', 'template_id', 'null']]
+  qc_templates: [['qc_checks', 'template_id', 'null']],
+  // Abwesenheiten (wie die Fremdschlüssel in 0044_abwesenheiten.sql): löscht die Lohnverwaltung die Ferienbuchung, bleibt die Abwesenheit
+  leave_entries: [['absences', 'leave_id', 'null']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -194,6 +197,9 @@ export function demoData(ctx: Ctx): DataApi {
     if ((need === 'bearbeiten' && !p.edit) || (need === 'loeschen' && !p.del)) return false;
     return p.scope === 'alle' || pid === uid() || (p.scope === 'personen' && p.people.includes(String(pid)));
   };
+  // Wer plant (und bewilligt) die Abwesenheiten einer Person? (wie can_plan_person in 0044_abwesenheiten.sql)
+  const canPlanPerson = (pid: unknown) => !!pid && ctx.people().some((p) => p.id === pid && p.company_id === myCo() && p.role !== 'superadmin')
+    && (isAdmin() || (pid !== uid() && has('personalplanung', true) && (leadsPerson(pid) || canPerson('personalplanung', pid, 'bearbeiten'))));
   const scopeAll = (k: ModuleKey) => has(k) && (isAdmin() || !isPersonModule(k) || ctx.me()!.perms[k]?.scope === 'alle');
   const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   const assetVisible = (k: 'fahrzeuge' | 'maschinen', x: Row) =>
@@ -393,6 +399,11 @@ export function demoData(ctx: Ctx): DataApi {
         if (op === 'r' || op === 'i') return has('qualitaet');
         if (op === 'u') return has('qualitaet', true) || (has('qualitaet') && x.created_by === uid());
         return hasDel('qualitaet') || (has('qualitaet') && x.created_by === uid() && x.status === 'offen');
+      // Abwesenheiten (wie die Policies in 0044_abwesenheiten.sql): eigene beantragen; wer die Person plant, bewilligt und erfasst
+      case 'absences':
+        if (op === 'r') return x.profile_id === uid() || canPlanPerson(x.profile_id) || canPayroll();
+        if (op === 'd') return canPlanPerson(x.profile_id) && (isAdmin() || hasDel('personalplanung'));
+        return (x.profile_id === uid() && has('mitarbeiterbereich')) || canPlanPerson(x.profile_id);
     }
     return false;
   }
@@ -1678,6 +1689,93 @@ export function demoData(ctx: Ctx): DataApi {
     } else fail('Ungültiger Status.');
     x.updated_at = now;
   }
+  // Ferien und Abwesenheiten (wie absences_guard, absences_book, absence_decide und absent_people in 0044_abwesenheiten.sql)
+  const ABS_KINDS = ['ferien', 'kompensation', 'krank', 'unfall', 'militaer', 'weiterbildung', 'frei', 'unbezahlt'];
+  let absDecide = false;
+  const absDay = (v: unknown) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : NaN; };
+  const absCh = (v: unknown) => String(v).split('-').reverse().join('.');
+  function absGuard(t: Table, x: Row, old?: Row) {
+    if (t !== 'absences') return;
+    const now = new Date().toISOString();
+    if (old) {
+      for (const k of ['company_id', 'profile_id', 'created_by', 'created_at']) x[k] = old[k];
+      if (!absDecide) {
+        for (const k of ['status', 'reply', 'decided_by', 'decided_at', 'leave_id']) x[k] = old[k];
+        if (old.status !== 'offen' && ['kind', 'date_from', 'date_to', 'days', 'note'].some((k) => String(x[k] ?? '') !== String(old[k] ?? ''))) fail('Nur offene Anträge lassen sich ändern.');
+      }
+    } else {
+      Object.assign(x, { created_by: uid(), created_at: now, leave_id: null });
+      // Wer die Person plant, erfasst die Abwesenheit gleich bewilligt (z. B. Krankmeldung am Telefon)
+      if (x.status === 'bewilligt' && canPlanPerson(x.profile_id)) Object.assign(x, { decided_by: uid(), decided_at: now, reply: '' });
+      else Object.assign(x, { status: 'offen', decided_by: null, decided_at: null, reply: '' });
+    }
+    x.updated_at = now;
+    x.note = String(x.note ?? '').trim();
+    if (!personIn(x.company_id, x.profile_id)) fail('Diese Person gehört nicht zur Firma.');
+    if (!old && !ctx.people().some((p) => p.id === x.profile_id && p.active)) fail('Für geschlossene Konten lassen sich keine Abwesenheiten erfassen.');
+    if (!ABS_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+    if (String(x.note).length > 300) fail('Die Bemerkung ist zu lang (höchstens 300 Zeichen).');
+    const a = absDay(x.date_from), b = absDay(x.date_to);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) fail('Bitte Beginn und Ende angeben.');
+    if (b < a) fail('Das Enddatum liegt vor dem Beginn.');
+    if (b - a > 366) fail('Eine Abwesenheit dauert höchstens ein Jahr.');
+    const d = Number(x.days);
+    if (!(d > 0) || !Number.isInteger(d * 2) || d > b - a + 1) fail('Ungültige Anzahl Tage (in halben Tagen, höchstens so viele wie Kalendertage).');
+    x.days = d;
+    // Keine zwei offenen oder bewilligten Abwesenheiten derselben Person zur gleichen Zeit
+    if (['offen', 'bewilligt'].includes(String(x.status))) {
+      const o = rowsOf('absences').filter((y) => y.profile_id === x.profile_id && y.id !== x.id && ['offen', 'bewilligt'].includes(String(y.status))
+        && String(y.date_from) <= String(x.date_to) && String(y.date_to) >= String(x.date_from)).sort((p, q) => String(p.date_from).localeCompare(String(q.date_from)))[0];
+      if (o) fail(`Für diese Zeit gibt es schon eine Abwesenheit (${absCh(o.date_from)} – ${absCh(o.date_to)}).`);
+    }
+  }
+  /** Bewilligte Ferien als Ferientage bei den Löhnen buchen; beim Widerrufen entfernen */
+  function absBook(prev: Row | null, x: Row) {
+    if (x.status === 'bewilligt' && x.kind === 'ferien' && !x.leave_id && (!prev || prev.status !== 'bewilligt')) {
+      const le = { id: newId(), company_id: x.company_id, profile_id: x.profile_id, kind: 'ferien', date: x.date_from, date_to: x.date_to, amount: Number(x.days),
+        note: ('Ferien bewilligt' + (x.note ? `: ${String(x.note)}` : '')).slice(0, 300), created_by: x.decided_by ?? null, created_at: new Date().toISOString() } as Row;
+      rowsOf('leave_entries').push(le);
+      x.leave_id = le.id;
+    } else if (prev && prev.status === 'bewilligt' && x.status !== 'bewilligt' && prev.leave_id) {
+      removeRow('leave_entries', String(prev.leave_id));
+    }
+  }
+  async function absenceDecide(a: Record<string, unknown>) {
+    await ctx.wait();
+    const co = myCo();
+    const x = rowsOf('absences').find((y) => y.id === a.p_id && y.company_id === co);
+    if (!x || !(x.profile_id === uid() || canPlanPerson(x.profile_id))) return fail('Abwesenheit nicht gefunden.');
+    const st = String(a.p_status ?? ''), reply = String(a.p_reply ?? '').trim();
+    if (!['bewilligt', 'abgelehnt', 'zurueckgezogen'].includes(st)) fail('Ungültiger Status.');
+    if (reply.length > 300) fail('Die Antwort ist zu lang (höchstens 300 Zeichen).');
+    if (st === 'zurueckgezogen') {
+      if (x.profile_id !== uid()) fail('Zurückziehen kann nur die Person selbst.');
+      if (x.status !== 'offen') fail('Nur offene Anträge lassen sich zurückziehen.');
+    } else {
+      if (!canPlanPerson(x.profile_id)) fail('Bewilligen dürfen der Admin und wer die Person in der Personalplanung plant.');
+      if (st === 'bewilligt' && x.status !== 'offen') fail('Nur offene Anträge lassen sich bewilligen.');
+      if (st === 'abgelehnt' && !['offen', 'bewilligt'].includes(String(x.status))) fail('Dieser Antrag ist schon erledigt.');
+      if (st === 'abgelehnt' && reply.length < 3) fail('Bitte den Grund angeben.');
+    }
+    const prev = clone(x), now = new Date().toISOString();
+    const next = { ...x, status: st, reply, decided_by: st === 'zurueckgezogen' ? null : uid(), decided_at: st === 'zurueckgezogen' ? null : now } as Row;
+    absDecide = true;
+    try { absGuard('absences', next, x); } finally { absDecide = false; }
+    Object.assign(x, next);
+    absBook(prev, x);
+    await ctx.done();
+  }
+  function absentPeople(a: Record<string, unknown>) {
+    const co = myCo(), from = String(a.p_from ?? ''), to = String(a.p_to ?? ''), span = absDay(to) - absDay(from);
+    if (!co || !(has('einsatzplanung') || has('personalplanung')) || !(span >= 0 && span <= 400)) return [];
+    return rowsOf('absences')
+      .filter((x) => x.company_id === co && ctx.people().some((p) => p.id === x.profile_id && p.active) && String(x.date_from) <= to && String(x.date_to) >= from
+        && (x.status === 'bewilligt' || (x.status === 'offen' && canPlanPerson(x.profile_id))))
+      .sort((p, q) => String(p.date_from).localeCompare(String(q.date_from)))
+      .map((x) => ({ profile_id: x.profile_id, date_from: x.date_from, date_to: x.date_to, status: x.status,
+        kind: x.profile_id === uid() || canPlanPerson(x.profile_id) || canPayroll() ? x.kind : 'abwesend' }));
+  }
+
   async function keyRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
     const co = myCo();
     const edit = has('schluessel', true);
@@ -2261,7 +2359,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x); qcGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x); qcGuard(t, x); absGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -2274,6 +2372,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'defects') defectLog(null, x);
       if (t === 'key_items') keyLog(x, 'neu', {});
       if (t === 'meter_readings') meterSync(x.meter_id, x);
+      if (t === 'absences') absBook(null, x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -2284,7 +2383,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!); qcGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!); qcGuard(t, next, x!); absGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -2298,6 +2397,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'defects') defectLog(prev, x!);
       if (t === 'key_items') keyChanged(prev, x!);
       if (t === 'meter_readings') meterSync(x!.meter_id);
+      if (t === 'absences') absBook(prev, x!);
       planRefSync(t, x!);
       await ctx.done();
     },
@@ -2314,6 +2414,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
       if (t === 'payments') paySync(x!.invoice_id, true);
       if (t === 'meter_readings') meterSync(x!.meter_id);
+      if (t === 'absences' && x!.leave_id) removeRow('leave_entries', String(x!.leave_id));
       await ctx.done();
     },
     async rpc(fn, args) {
@@ -2322,6 +2423,8 @@ export function demoData(ctx: Ctx): DataApi {
       if (fn.startsWith('guard_')) return (await guardRpc(fn, args)) as never;
       if (fn.startsWith('key_')) return (await keyRpc(fn, args)) as never;
       if (fn === 'job_notify_info') return jobNotifyInfo(args.p_job) as never;
+      if (fn === 'absence_decide') return (await absenceDecide(args)) as never;
+      if (fn === 'absent_people') { await ctx.wait(); return clone(absentPeople(args)) as never; }
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();

@@ -3,11 +3,12 @@ import { useState } from 'react';
 import { useMe } from '../../auth/AuthContext';
 import { Check, ErrorBox, Modal } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Shift, ShiftBreak, ShiftGroup, ShiftType } from '../../lib/data';
+import type { AbsentPerson, Shift, ShiftBreak, ShiftGroup, ShiftType } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { COLORS, WD, addDays, breakMin, checkShift, clash, fromMin, hm, hoursText, overnight, planDates, sortBreaks, span, timeText, toMin, workMin } from '../../lib/shifts';
 import { canDelete } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
+import { absentOn, absentPhrase } from '../personal/absences';
 
 const COLOR_NAMES = ['Blau', 'Marineblau', 'Petrol', 'Grün', 'Orange', 'Rot', 'Violett', 'Pink'];
 export interface Section { key: string; title: string; color: string; group: ShiftGroup | null; people: Employee[] }
@@ -58,8 +59,8 @@ function Summary({ start, end, breaks }: { start: string; end: string; breaks: S
 }
 
 /** Eine Schicht eintragen oder ändern */
-export function ShiftDialog({ initial, preset, people, types, shifts, onClose, onDone }: {
-  initial?: Shift; preset?: { profile_id: string; date: string }; people: Employee[]; types: ShiftType[]; shifts: Shift[];
+export function ShiftDialog({ initial, preset, people, types, shifts, absent = [], onClose, onDone }: {
+  initial?: Shift; preset?: { profile_id: string; date: string }; people: Employee[]; types: ShiftType[]; shifts: Shift[]; absent?: AbsentPerson[];
   onClose: () => void; onDone: (msg: string) => void;
 }) {
   const mayDel = canDelete(useMe(), 'personalplanung');
@@ -72,6 +73,7 @@ export function ShiftDialog({ initial, preset, people, types, shifts, onClose, o
   const [sure, setSure] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((o) => ({ ...o, [k]: v }));
   const who = people.find((p) => p.id === f.profile_id);
+  const ab = f.date ? absentOn(absent, f.profile_id, f.date) : null;
 
   function pickType(id: string) {
     const t = types.find((x) => x.id === id);
@@ -106,6 +108,7 @@ export function ShiftDialog({ initial, preset, people, types, shifts, onClose, o
             <select id="sh-p" value={f.profile_id} onChange={(e) => set('profile_id', e.target.value)}>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></div>
           <div className="fl"><label htmlFor="sh-d">Datum</label><input id="sh-d" type="date" required value={f.date} onChange={(e) => set('date', e.target.value)} /></div>
         </div>
+        {ab && <p className="warn" role="status">{who?.full_name ?? 'Diese Person'} ist am {dateCH(f.date)} {absentPhrase(ab)}.</p>}
         <div className="fl"><label htmlFor="sh-t">Schichtart</label>
           <select id="sh-t" value={f.type_id} onChange={(e) => pickType(e.target.value)}>
             {types.map((t) => <option key={t.id} value={t.id}>{t.code} · {t.name} ({timeText(t)})</option>)}

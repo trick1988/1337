@@ -16,7 +16,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4990);
 const URL = 'http://localhost:4990/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v28';
+const KEY = 'trick2-demo-v29';
 const PHOTO = path.join(__dirname, 'fixtures', 'bestellliste-foto.jpg');
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };

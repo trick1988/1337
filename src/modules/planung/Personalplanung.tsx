@@ -9,7 +9,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, Tabs } from '../../components/kit';
 import { Avatar, ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import type { Shift, ShiftGroup, ShiftGroupMember, ShiftType } from '../../lib/data';
+import type { Absence, AbsentPerson, Shift, ShiftGroup, ShiftGroupMember, ShiftType } from '../../lib/data';
 import { dateCH, localISO } from '../../lib/format';
 import { usePeople, useRows } from '../../lib/hooks';
 import { canPerson, moduleByKey, seesOthers } from '../../lib/modules';
@@ -19,10 +19,12 @@ import {
 } from '../../lib/shifts';
 import type { Employee } from '../../lib/types';
 import type { ModProps } from '../../pages/ModulePage';
+import { Abwesenheiten, useAbsent, usePlans } from '../personal/Abwesenheiten';
+import { absentOn, absentText, kindCode } from '../personal/absences';
 import { BulkDialog, GroupDialog, type Section, ShiftDialog, TypeDialog } from './dialogs';
 
 const today = () => localISO(new Date());
-type Tab = 'plan' | 'mein' | 'gruppen' | 'arten';
+type Tab = 'plan' | 'mein' | 'gruppen' | 'arten' | 'abw';
 type Dlg = null | { k: 'shift'; s?: Shift; preset?: { profile_id: string; date: string } } | { k: 'bulk' } | { k: 'group'; g?: ShiftGroup } | { k: 'type'; t?: ShiftType };
 
 export default function Personalplanung({ edit }: ModProps) {
@@ -43,6 +45,11 @@ export default function Personalplanung({ edit }: ModProps) {
   const types = useRows<ShiftType>('shift_types', { order: ['start_time', 'asc'] });
   const shifts = useRows<Shift>('shifts', { gte: ['date', addDays(from, -1)], lte: ['date', addDays(to, 1)], order: ['date', 'asc'] });
   const { active, byId } = usePeople();
+  // Abwesenheiten (0044_abwesenheiten.sql): im Plan anzeigen; offene Anträge, die ich bewillige
+  const absent = useAbsent(from, to, tab === 'plan' || tab === 'mein');
+  const plans = usePlans();
+  const openAbs = useRows<Absence>('absences', { eq: { status: 'offen' } }, edit);
+  const pendingAbs = (openAbs.rows ?? []).filter((a) => plans(a.profile_id)).length;
   const err = groups.err ?? members.err ?? types.err ?? shifts.err;
   const loading = !groups.rows || !members.rows || !types.rows || !shifts.rows;
 
@@ -100,8 +107,8 @@ export default function Personalplanung({ edit }: ModProps) {
     } catch (e) { toast((e as Error).message, true); }
   }
 
-  const tabs: [Tab, string][] = edit
-    ? [['plan', 'Schichtplan'], ...(memberOf ? [['mein', 'Mein Plan'] as [Tab, string]] : []), ['gruppen', 'Gruppen'], ['arten', 'Schichtarten']]
+  const tabs: [Tab, string, number?][] = edit
+    ? [['plan', 'Schichtplan'], ...(memberOf ? [['mein', 'Mein Plan'] as [Tab, string]] : []), ['abw', 'Abwesenheiten', pendingAbs], ['gruppen', 'Gruppen'], ['arten', 'Schichtarten']]
     : viewer ? [['mein', 'Mein Plan'], ['plan', 'Team']] : [];
   const actions = edit && (tab === 'plan' || tab === 'gruppen' || tab === 'arten') && (
     tab === 'plan' ? <button className="btn pri" disabled={!plannable.length} onClick={() => setDlg({ k: 'bulk' })}><Icon name="plus" size={18} /><span className="hide-s">Einteilen</span></button>
@@ -117,7 +124,7 @@ export default function Personalplanung({ edit }: ModProps) {
       <ErrorBox msg={err} />
       {loading && !err && <Spinner />}
       {!loading && tab === 'mein' && (
-        <MyPlan uid={uid} view={view} setView={setView} cur={cur} setCur={setCur} shifts={allShifts.filter((s) => s.profile_id === uid)} typeById={typeById}
+        <MyPlan uid={uid} view={view} setView={setView} cur={cur} setCur={setCur} shifts={allShifts.filter((s) => s.profile_id === uid)} typeById={typeById} absent={absent.rows}
           groups={(groups.rows ?? []).filter((g) => (members.rows ?? []).some((m) => m.group_id === g.id && m.profile_id === uid))} />
       )}
       {!loading && tab === 'plan' && viewer && !allSections.length && <Empty icon={moduleByKey('personalplanung')!.icon}>Keine weiteren Personen freigegeben.</Empty>}
@@ -140,10 +147,11 @@ export default function Personalplanung({ edit }: ModProps) {
                   <button className="btn sm" onClick={() => window.print()}>Drucken</button>
                 </div>
               </div>
+              {edit && pendingAbs > 0 && <p className="warn abs-banner noprint">{pendingAbs === 1 ? 'Ein Abwesenheitsantrag wartet' : `${pendingAbs} Abwesenheitsanträge warten`} auf Ihre Bewilligung. <button className="linkbtn" onClick={() => setTab('abw')}>Ansehen</button></p>}
               <Legend types={types.rows ?? []} />
               {view === 'tag'
-                ? <DayBoard ro={!edit} day={cur} sections={sections} shifts={allShifts} typeById={typeById} onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => { if (edit) setDlg({ k: 'shift', s }); }} />
-                : <GridBoard ro={!edit} month={view === 'monat'} days={daysBetween(from, to)} sections={sections} shifts={allShifts} typeById={typeById}
+                ? <DayBoard ro={!edit} day={cur} sections={sections} shifts={allShifts} typeById={typeById} absent={absent.rows} onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => { if (edit) setDlg({ k: 'shift', s }); }} />
+                : <GridBoard ro={!edit} month={view === 'monat'} days={daysBetween(from, to)} sections={sections} shifts={allShifts} typeById={typeById} absent={absent.rows}
                     onAdd={(p, d) => setDlg({ k: 'shift', preset: { profile_id: p, date: d } })} onOpen={(s) => { if (edit) setDlg({ k: 'shift', s }); }} />}
               {edit && <p className="muted small noprint">Klicken Sie in ein Feld, um eine Schicht einzutragen, oder auf eine Schicht, um sie samt Pausen zu ändern. Mit «Einteilen» planen Sie mehrere Personen für ganze Wochen oder Monate.</p>}
             </>
@@ -153,9 +161,10 @@ export default function Personalplanung({ edit }: ModProps) {
           onEdit={(g) => setDlg({ k: 'group', g })} onChange={() => { void members.reload(); void shifts.reload(); }} />
       )}
       {!loading && tab === 'arten' && edit && <Types types={types.rows ?? []} onEdit={(t) => setDlg({ k: 'type', t })} />}
+      {tab === 'abw' && edit && <Abwesenheiten own={false} onChange={() => { void openAbs.reload(); absent.reload(); }} />}
 
       {dlg?.k === 'shift' && <ShiftDialog initial={dlg.s} preset={dlg.preset} people={dlg.s && !plannable.some((p) => p.id === dlg.s!.profile_id) ? [...plannable, byId.get(dlg.s.profile_id)!].filter(Boolean) : plannable}
-        types={types.rows ?? []} shifts={allShifts} onClose={() => setDlg(null)} onDone={(m) => done(m)} />}
+        types={types.rows ?? []} shifts={allShifts} absent={absent.rows} onClose={() => setDlg(null)} onDone={(m) => done(m)} />}
       {dlg?.k === 'bulk' && <BulkDialog sections={sections.filter((s) => s.people.length)} types={types.rows ?? []} from={view === 'tag' ? weekRange(cur)[0] : from} to={view === 'tag' ? weekRange(cur)[1] : to} onClose={() => setDlg(null)} onDone={(m) => done(m)} />}
       {dlg?.k === 'group' && <GroupDialog initial={dlg.g} isAdmin={isAdmin} uid={uid} leaders={leaders} onClose={() => setDlg(null)} onDone={(m) => done(m, true)} />}
       {dlg?.k === 'type' && <TypeDialog initial={dlg.t} onClose={() => setDlg(null)} onDone={(m) => done(m, true)} />}
@@ -196,13 +205,23 @@ const nameOf = (s: Shift, typeById: Map<string, ShiftType>) => s.label || (s.typ
 const codeOf = (s: Shift, typeById: Map<string, ShiftType>) => (s.type_id && typeById.get(s.type_id)?.code) || (s.label ? s.label.slice(0, 3) : '•');
 const tip = (s: Shift, typeById: Map<string, ShiftType>) => `${nameOf(s, typeById)} ${timeText(s)} · Pausen: ${breaksText(s.breaks)} · ${hoursText(workMin(s))}${s.note ? ' · ' + s.note : ''}`;
 
+/** Abwesenheit im Plan: bewilligt voll, beantragt gestrichelt; Grund nur, wo erlaubt (sonst «abwesend») */
+function AbsChip({ a, who, day, small, track }: { a: AbsentPerson; who: string; day: string; small?: boolean; track?: boolean }) {
+  const text = absentText(a);
+  return (
+    <span className={'sp-abs' + (a.status === 'offen' ? ' open' : '') + (small ? ' sm' : '') + (track ? ' track' : '')} title={text} aria-label={`${who}, ${dateCH(day)}: ${text}`}>
+      {small ? kindCode(a.kind) : text}
+    </span>
+  );
+}
+
 function PersonCell({ p }: { p: Employee }) {
   return <span className="sp-person"><Avatar name={p.full_name} small /><span><b>{p.full_name}</b><small>{p.job_title ?? ''}</small></span></span>;
 }
 
 /** Woche oder Monat: Mitarbeitende untereinander, Tage nebeneinander */
-function GridBoard({ ro, month, days, sections, shifts, typeById, onAdd, onOpen }: {
-  ro?: boolean; month: boolean; days: string[]; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
+function GridBoard({ ro, month, days, sections, shifts, typeById, absent, onAdd, onOpen }: {
+  ro?: boolean; month: boolean; days: string[]; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>; absent: AbsentPerson[];
   onAdd: (pid: string, d: string) => void; onOpen: (s: Shift) => void;
 }) {
   const t = today();
@@ -235,8 +254,10 @@ function GridBoard({ ro, month, days, sections, shifts, typeById, onAdd, onOpen 
                   <th className="sp-name" scope="row"><PersonCell p={p} /></th>
                   {days.map((d) => {
                     const list = at.get(p.id + '|' + d) ?? [];
+                    const ab = absentOn(absent, p.id, d);
                     return (
-                      <td key={d} className={'sp-cell' + (d === t ? ' today' : '') + (weekday(d) > 4 ? ' we' : '')}>
+                      <td key={d} className={'sp-cell' + (d === t ? ' today' : '') + (weekday(d) > 4 ? ' we' : '') + (ab && list.length ? ' clash' : '')}>
+                        {ab && <AbsChip a={ab} who={p.full_name} day={d} small={month} />}
                         {list.map((s) => {
                           const c = colorOf(s, typeById);
                           return month
@@ -262,8 +283,8 @@ function GridBoard({ ro, month, days, sections, shifts, typeById, onAdd, onOpen 
 }
 
 /** Tag: Zeitstrahl pro Person mit Pausen */
-function DayBoard({ ro, day, sections, shifts, typeById, onAdd, onOpen }: {
-  ro?: boolean; day: string; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>;
+function DayBoard({ ro, day, sections, shifts, typeById, absent, onAdd, onOpen }: {
+  ro?: boolean; day: string; sections: Section[]; shifts: Shift[]; typeById: Map<string, ShiftType>; absent: AbsentPerson[];
   onAdd: (pid: string, d: string) => void; onOpen: (s: Shift) => void;
 }) {
   const ids = new Set(sections.flatMap((s) => s.people.map((p) => p.id)));
@@ -301,14 +322,16 @@ function DayBoard({ ro, day, sections, shifts, typeById, onAdd, onOpen }: {
           {sec.people.map((p) => {
             const mine = todays.filter((s) => s.profile_id === p.id);
             const prev = fromPrev.filter((s) => s.profile_id === p.id);
+            const ab = absentOn(absent, p.id, day);
             return (
-              <div key={sec.key + p.id} className="sp-drow">
+              <div key={sec.key + p.id} className={'sp-drow' + (ab && mine.length ? ' clash' : '')}>
                 <PersonCell p={p} />
                 <div className="sp-track">
+                  {ab && <AbsChip a={ab} who={p.full_name} day={day} track />}
                   {ticks.map((m) => <span key={m} className="sp-tick" style={{ left: pct(m) }} />)}
                   {prev.map((s) => bar(s, true, p))}
                   {mine.map((s) => bar(s, false, p))}
-                  {ro ? (!mine.length && <span className="muted small">frei</span>) : <button className="sp-free noprint" aria-label={`Schicht für ${p.full_name} am ${dateCH(day)} eintragen`} onClick={() => onAdd(p.id, day)}>{mine.length ? '' : 'frei · + eintragen'}</button>}
+                  {ro ? (!mine.length && !ab && <span className="muted small">frei</span>) : <button className="sp-free noprint" aria-label={`Schicht für ${p.full_name} am ${dateCH(day)} eintragen`} onClick={() => onAdd(p.id, day)}>{mine.length ? '' : 'frei · + eintragen'}</button>}
                 </div>
                 <span className="sp-sum">{(mine.reduce((n, s) => n + workMin(s), 0) / 60).toLocaleString('de-CH', { maximumFractionDigits: 1 })}</span>
               </div>
@@ -321,9 +344,10 @@ function DayBoard({ ro, day, sections, shifts, typeById, onAdd, onOpen }: {
 }
 
 /** Eigener Schichtplan (Mitarbeitende sehen nur diesen) */
-function MyPlan({ uid, view, setView, cur, setCur, shifts, typeById, groups }: {
-  uid: string; view: View; setView: (v: View) => void; cur: string; setCur: (d: string) => void; shifts: Shift[]; typeById: Map<string, ShiftType>; groups: ShiftGroup[];
+function MyPlan({ uid, view, setView, cur, setCur, shifts, typeById, groups, absent }: {
+  uid: string; view: View; setView: (v: View) => void; cur: string; setCur: (d: string) => void; shifts: Shift[]; typeById: Map<string, ShiftType>; groups: ShiftGroup[]; absent: AbsentPerson[];
 }) {
+  const abOn = (d: string) => absentOn(absent, uid, d);
   const t = today();
   const [from, to] = range(view, cur);
   const upcoming = useRows<Shift>('shifts', { eq: { profile_id: uid }, gte: ['date', addDays(t, -1)], order: ['date', 'asc'], limit: 12 });
@@ -360,7 +384,8 @@ function MyPlan({ uid, view, setView, cur, setCur, shifts, typeById, groups }: {
       {view === 'tag' && (
         <section className="card">
           <h2>{when(cur)}</h2>
-          {byDay(cur).length ? byDay(cur).map((s) => <Detail key={s.id} s={s} />) : <p className="muted">Frei – keine Schicht geplant.</p>}
+          {abOn(cur) && <p><AbsChip a={abOn(cur)!} who="Sie" day={cur} /></p>}
+          {byDay(cur).length ? byDay(cur).map((s) => <Detail key={s.id} s={s} />) : !abOn(cur) && <p className="muted">Frei – keine Schicht geplant.</p>}
         </section>
       )}
       {view === 'woche' && (
@@ -370,7 +395,7 @@ function MyPlan({ uid, view, setView, cur, setCur, shifts, typeById, groups }: {
             return (
               <div key={d} className={'sp-myday' + (d === t ? ' today' : '') + (list.length ? '' : ' free')}>
                 <span className="sp-mdate"><b>{WD[weekday(d)]}</b> {dateCH(d).slice(0, 6)}</span>
-                <div>{list.length ? list.map((s) => <Detail key={s.id} s={s} />) : <span className="muted">frei</span>}</div>
+                <div>{abOn(d) && <AbsChip a={abOn(d)!} who="Sie" day={d} />}{list.length ? list.map((s) => <Detail key={s.id} s={s} />) : !abOn(d) && <span className="muted">frei</span>}</div>
               </div>
             );
           })}
@@ -386,6 +411,7 @@ function MyPlan({ uid, view, setView, cur, setCur, shifts, typeById, groups }: {
               <button key={d} role="gridcell" className={'d' + (d === t ? ' today' : '') + (weekday(d) > 4 ? ' we' : '')} onClick={() => { setCur(d); setView('tag'); }}
                 aria-label={`${dateCH(d)}: ${list.length ? list.map((s) => `${nameOf(s, typeById)} ${timeText(s)}`).join(', ') : 'frei'}`}>
                 <span className="n">{parseISO(d).getDate()}</span>
+                {abOn(d) && <AbsChip a={abOn(d)!} who="Sie" day={d} small />}
                 {list.map((s) => { const c = colorOf(s, typeById); return <span key={s.id} className="sp-mini" style={{ background: c, color: ink(c) }}>{codeOf(s, typeById)} <small>{hm(s.start_time)}</small></span>; })}
               </button>
             );

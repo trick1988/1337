@@ -13,7 +13,8 @@ export type Table =
   | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
   | 'key_items' | 'key_moves'
   | 'meters' | 'meter_readings'
-  | 'obj_books' | 'obj_rooms' | 'obj_tasks' | 'obj_calc' | 'qc_templates' | 'qc_checks';
+  | 'obj_books' | 'obj_rooms' | 'obj_tasks' | 'obj_calc' | 'qc_templates' | 'qc_checks'
+  | 'absences';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -447,6 +448,21 @@ export interface QcCheck extends Row {
   /** Nacharbeit als Auftrag in der Einsatzplanung */
   job_id: string | null; created_by: string | null; updated_at: string;
 }
+
+// ---------- Ferien und Abwesenheiten (0044_abwesenheiten.sql) ----------
+export type AbsenceKind = 'ferien' | 'kompensation' | 'krank' | 'unfall' | 'militaer' | 'weiterbildung' | 'frei' | 'unbezahlt';
+export type AbsenceStatus = 'offen' | 'bewilligt' | 'abgelehnt' | 'zurueckgezogen';
+export interface Absence extends Row {
+  profile_id: string; kind: AbsenceKind; date_from: string; date_to: string;
+  /** Arbeitstage (in halben Tagen) */
+  days: number; note: string; status: AbsenceStatus;
+  /** Antwort beim Bewilligen, Begründung beim Ablehnen */
+  reply: string; decided_by: string | null; decided_at: string | null;
+  /** Ferienbuchung bei den Löhnen (bewilligte Ferien) */
+  leave_id: string | null; created_by: string | null; updated_at: string;
+}
+/** absent_people: wer im Zeitraum abwesend ist; den Grund sieht nur, wer die Person plant (sonst «abwesend») */
+export interface AbsentPerson { profile_id: string; date_from: string; date_to: string; kind: AbsenceKind | 'abwesend'; status: 'offen' | 'bewilligt' }
 
 // ---------- Meldung nach dem Einsatz (0040_meldung.sql) ----------
 /** Angaben für «Meldung an …» (job_notify_info): nur für erledigte Aufträge und wer sie abschliessen darf */

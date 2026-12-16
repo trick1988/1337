@@ -14,7 +14,7 @@ interface DemoUser extends Profile { password: string; perms: PermMap }
 interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; reg?: CompanyRegistration[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string>; /** letzte Mängel-Nummer pro Firma (0037) */ defectNo?: Record<string, number>; /** letzte Wachbuch-Nummer pro Firma (0038) */ guardNo?: Record<string, number>; /** letzte Schlüssel-Nummer pro Firma (0039) */ keyNo?: Record<string, number>; /** letzte Nummer einer Messstelle pro Firma (0041) */ meterNo?: Record<string, number> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v28';  // v28: Qualitätskontrolle (0043); v27: Objektbuch (0042); v26: Zählerstände (0041); v25: Schlüssel (0039); v24: Wachbuch (0038); v23: Mängelmeldungen (0037); v22: Kontrollrundgänge (0036); v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
+const KEY = 'trick2-demo-v29';  // v29: Ferien und Abwesenheiten (0044); v28: Qualitätskontrolle (0043); v27: Objektbuch (0042); v26: Zählerstände (0041); v25: Schlüssel (0039); v24: Wachbuch (0038); v23: Mängelmeldungen (0037); v22: Kontrollrundgänge (0036); v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
