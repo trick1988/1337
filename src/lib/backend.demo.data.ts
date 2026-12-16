@@ -10,7 +10,7 @@ import type { FormApi, PublicForm } from '../anfrage/widget';
 import { customerMail, internalMail, firstName, readTargets, MAX_MESSAGE, type NotifyInfo } from '../../supabase/functions/trick2-mail/notify';
 
 interface Ctx {
-  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number> };
+  store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number>; meterNo?: Record<string, number> };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
   people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { email?: string; perms?: PermMap })[];
@@ -100,16 +100,19 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   guard_entry_photos: { created_by: null },
   guard_orders: { site_id: null, body: '', file_path: null, file_name: null, version: 1, created_by: null, updated_by: null },
   key_items: { no: 0, kind: 'schluessel', qty: 1, customer_id: null, site_id: null, object_name: '', storage: '', notes: '', photo_path: null, status: 'da',
-    holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: null }
+    holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: null },
+  meters: { no: 0, kind: 'strom', mode: 'zaehler', unit: 'kWh', factor: 1, meter_no: '', customer_id: null, site_id: null, object_name: '', location: '', cycle: 'monat',
+    capacity: null, calib_until: null, notes: '', active: true, last_value: null, last_at: null, created_by: null },
+  meter_readings: { kind: 'ablesung', old_value: null, new_meter_no: '', photo_path: null, note: '', profile_id: null, person_name: '', updated_at: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -134,7 +137,9 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   guard_entries: [['guard_entry_photos', 'entry_id', 'del'], ['guard_entry_notes', 'entry_id', 'del']],
   guard_orders: [['guard_order_acks', 'order_id', 'del']],
   // Schlüssel (wie die Fremdschlüssel in 0039_schluessel.sql): mit dem Schlüssel geht sein Verlauf
-  key_items: [['key_moves', 'key_id', 'del']]
+  key_items: [['key_moves', 'key_id', 'del']],
+  // Zählerstände (wie die Fremdschlüssel in 0041_zaehler.sql): mit der Messstelle gehen ihre Ablesungen
+  meters: [['meter_readings', 'meter_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -198,7 +203,7 @@ export function demoData(ctx: Ctx): DataApi {
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
     ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p],
     ['defect_photos', (x, p) => x.path === p], ['guard_entry_photos', (x, p) => x.path === p], ['guard_orders', (x, p) => x.file_path === p],
-    ['key_items', (x, p) => x.photo_path === p], ['key_moves', (x, p) => x.sign_path === p]
+    ['key_items', (x, p) => x.photo_path === p], ['key_moves', (x, p) => x.sign_path === p], ['meter_readings', (x, p) => x.photo_path === p]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -209,7 +214,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -356,6 +361,14 @@ export function demoData(ctx: Ctx): DataApi {
       // wer den Schlüssel hat, ändern nur die Funktionen (rpc); den Verlauf nur lesen
       case 'key_items': return op === 'r' ? has('schluessel') : op === 'd' ? hasDel('schluessel') : has('schluessel', true);
       case 'key_moves': return op === 'r' && has('schluessel');
+      // Zählerstände (wie die Policies in 0041_zaehler.sql): Messstellen mit «bearbeiten», löschen mit «löschen»; ablesen mit Zugriff;
+      // Ablesungen korrigieren mit «bearbeiten» (löschen mit «löschen») oder die eigene in den ersten 24 Stunden
+      case 'meters': return op === 'r' ? has('zaehler') : op === 'd' ? hasDel('zaehler') : has('zaehler', true);
+      case 'meter_readings': {
+        if (op === 'r' || op === 'i') return has('zaehler');
+        const own = has('zaehler') && x.profile_id === uid() && Date.now() - Date.parse(String(x.created_at)) < 864e5;
+        return own || (op === 'd' ? hasDel('zaehler') : has('zaehler', true));
+      }
     }
     return false;
   }
@@ -1347,6 +1360,104 @@ export function demoData(ctx: Ctx): DataApi {
     if ((o.photo_path ?? null) !== (n.photo_path ?? null)) what.push('Foto geändert');
     if (what.length) keyLog(n, 'geaendert', { note: what.join('; ') });
   }
+  // Zählerstände (wie meters_guard, meter_readings_guard und meter_readings_after in 0041_zaehler.sql)
+  const METER_KINDS = ['strom', 'wasser', 'warmwasser', 'gas', 'waerme', 'kaelte', 'oel', 'pv', 'andere'];
+  const METER_CYCLES = ['woche', 'monat', 'quartal', 'halbjahr', 'jahr', 'keins'];
+  /** Zahl wie in den Fehlermeldungen der Datenbank: 12’345.6 */
+  const mNum = (v: unknown) => { const [i, f = ''] = Math.abs(Number(v)).toFixed(3).split('.'); const fr = f.replace(/0+$/, ''); return i.replace(/\B(?=(\d{3})+(?!\d))/g, '’') + (fr ? '.' + fr : ''); };
+  const mWhen = (iso: unknown) => new Date(String(iso)).toLocaleString('de-CH', { timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+  function meterGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'meters') {
+      const now = new Date().toISOString();
+      if (old) {
+        for (const k of ['company_id', 'no', 'last_value', 'last_at', 'created_by', 'created_at', 'object_name']) x[k] = old[k];
+        if (x.mode !== old.mode && rowsOf('meter_readings').some((r) => r.meter_id === old.id)) fail('Zählwerk oder Füllstand lässt sich nach der ersten Ablesung nicht mehr umstellen.');
+      } else {
+        const ctr = (S().meterNo ??= {}), cid = String(x.company_id);
+        x.no = ctr[cid] = Math.max(ctr[cid] ?? 0, ...rowsOf('meters').filter((y) => y.company_id === x.company_id).map((y) => Number(y.no))) + 1;
+        Object.assign(x, { last_value: null, last_at: null, created_by: uid(), created_at: now });
+      }
+      x.updated_at = now;
+      for (const k of ['label', 'unit', 'meter_no', 'location', 'notes']) x[k] = String(x[k] ?? '').trim();
+      if (String(x.label).length < 2 || String(x.label).length > 120) fail('Bitte eine Bezeichnung mit 2 bis 120 Zeichen angeben.');
+      if (!METER_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+      if (x.mode !== 'zaehler' && x.mode !== 'bestand') fail('Ungültige Messart.');
+      if (!METER_CYCLES.includes(String(x.cycle))) fail('Ungültiges Intervall.');
+      if (String(x.unit).length < 1 || String(x.unit).length > 12) fail('Bitte eine Einheit angeben (höchstens 12 Zeichen).');
+      const fac = Number(x.factor ?? 1);
+      x.factor = fac;
+      if (!(fac > 0 && fac <= 100000)) fail('Der Faktor liegt zwischen 0 und 100’000.');
+      if (String(x.meter_no).length > 60 || String(x.location).length > 120) fail('Zählernummer oder Standort ist zu lang.');
+      if (String(x.notes).length > 2000) fail('Die Notiz ist zu lang (höchstens 2000 Zeichen).');
+      x.capacity = x.mode === 'zaehler' || x.capacity == null || x.capacity === '' ? null : Number(x.capacity);
+      if (x.capacity != null && !(Number(x.capacity) > 0 && Number(x.capacity) < 1e9)) fail('Bitte einen gültigen Tankinhalt angeben.');
+      x.active = x.active !== false;
+      if (x.site_id && !x.customer_id) x.customer_id = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id)?.customer_id ?? null;
+      let cust = '', site = '';
+      if (x.customer_id) cust = String((rowsOf('customers').find((c) => c.id === x.customer_id && c.company_id === x.company_id) ?? fail('Kunde nicht gefunden.')).name);
+      if (x.site_id) site = String((rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id) ?? fail('Einsatzort nicht gefunden.')).name ?? '').trim();
+      if (!old || (x.customer_id ?? null) !== (old.customer_id ?? null) || (x.site_id ?? null) !== (old.site_id ?? null)) x.object_name = [cust, site].filter(Boolean).join(' · ').slice(0, 250);
+      return;
+    }
+    if (t !== 'meter_readings') return;
+    if (old) {
+      for (const k of ['company_id', 'meter_id', 'profile_id', 'person_name', 'created_at']) x[k] = old[k];
+      if (x.kind !== old.kind) fail('Die Art der Ablesung lässt sich nicht ändern.');
+      x.updated_at = new Date().toISOString();
+    }
+    const m = rowsOf('meters').find((y) => y.id === x.meter_id && y.company_id === myCo());
+    if (!m || !has('zaehler')) return fail('Messstelle nicht gefunden.');
+    if (!old) {
+      Object.assign(x, { company_id: m.company_id, profile_id: uid(), person_name: ctx.me()?.full_name ?? '', created_at: new Date().toISOString(), updated_at: null });
+      if (!m.active) fail('Diese Messstelle ist stillgelegt.');
+    }
+    if (!['ablesung', 'wechsel', 'lieferung'].includes(String(x.kind))) fail('Ungültige Art.');
+    x.note = String(x.note ?? '').trim(); x.new_meter_no = String(x.new_meter_no ?? '').trim();
+    if (String(x.note).length > 500 || String(x.new_meter_no).length > 60) fail('Die Notiz ist zu lang (höchstens 500 Zeichen).');
+    const v = Number(x.value);
+    x.value = v;
+    if (!Number.isFinite(v) || v < 0 || v >= 1e12) fail('Bitte einen gültigen Stand angeben.');
+    x.read_at = new Date(x.read_at ? String(x.read_at) : Date.now()).toISOString();
+    const t0 = Date.parse(String(x.read_at));
+    if (t0 > Date.now() + 10 * 6e4) fail('Der Zeitpunkt der Ablesung liegt in der Zukunft.');
+    if (t0 < Date.parse('2000-01-01T00:00:00Z')) fail('Bitte einen gültigen Zeitpunkt angeben.');
+    if (x.photo_path && x.photo_path !== (old?.photo_path ?? null) && !inCompany(x.company_id, x.photo_path)) fail('Ungültiges Foto.');
+    const mine = rowsOf('meter_readings').filter((r) => r.meter_id === x.meter_id && r.id !== x.id);
+    if (mine.some((r) => Date.parse(String(r.read_at)) === t0 && (r.kind === 'lieferung') === (x.kind === 'lieferung'))) fail('Für diesen Zeitpunkt gibt es schon eine Ablesung.');
+    if (x.kind === 'lieferung') {
+      if (m.mode !== 'bestand') fail('Lieferungen gibt es nur bei einem Füllstand (z. B. Heizöltank).');
+      if (!(v > 0)) fail('Bitte die gelieferte Menge angeben.');
+      x.old_value = null; x.new_meter_no = '';
+      return;
+    }
+    if (x.kind === 'wechsel') {
+      if (!has('zaehler', true)) fail('Einen Zählerwechsel erfasst nur, wer die Zählerstände bearbeiten darf.');
+      if (m.mode !== 'zaehler') fail('Einen Zählerwechsel gibt es nur bei einem Zählwerk.');
+      if (x.old_value == null || x.old_value === '') fail('Bitte den Endstand des alten Zählers angeben.');
+      const ov = Number(x.old_value);
+      x.old_value = ov;
+      if (!Number.isFinite(ov) || ov < 0 || ov >= 1e12) fail('Bitte den Endstand des alten Zählers angeben.');
+    } else { x.old_value = null; x.new_meter_no = ''; }
+    if (m.mode === 'bestand') return;
+    const line = mine.filter((r) => r.kind !== 'lieferung').sort((a, b) => Date.parse(String(a.read_at)) - Date.parse(String(b.read_at)));
+    const prev = [...line].reverse().find((r) => Date.parse(String(r.read_at)) < t0), next = line.find((r) => Date.parse(String(r.read_at)) > t0);
+    const base = x.kind === 'wechsel' ? Number(x.old_value) : Number(x.value);
+    if (prev && base < Number(prev.value)) {
+      fail(`Der Stand ${mNum(base)} ist kleiner als die Ablesung vom ${mWhen(prev.read_at)} (${mNum(prev.value)}). Ein Zählwerk läuft nicht rückwärts. Bei einem neuen Zähler «Zählerwechsel» wählen.`);
+    }
+    const nv = next ? Number(next.kind === 'wechsel' ? next.old_value : next.value) : null;
+    if (next && nv != null && Number(x.value) > nv) fail(`Der Stand ${mNum(x.value)} ist grösser als die spätere Ablesung vom ${mWhen(next.read_at)} (${mNum(nv)}).`);
+  }
+  /** Letzten Stand der Messstelle nachführen; nach einem Zählerwechsel die neue Zählernummer übernehmen */
+  function meterSync(meterId: unknown, wechsel?: Row) {
+    const m = rowsOf('meters').find((y) => y.id === meterId);
+    if (!m) return;
+    const last = rowsOf('meter_readings').filter((r) => r.meter_id === meterId && r.kind !== 'lieferung')
+      .sort((a, b) => Date.parse(String(b.read_at)) - Date.parse(String(a.read_at)) || String(b.created_at).localeCompare(String(a.created_at)))[0];
+    m.last_value = last ? Number(last.value) : null;
+    m.last_at = last ? last.read_at : null;
+    if (wechsel?.kind === 'wechsel' && wechsel.new_meter_no) m.meter_no = wechsel.new_meter_no;
+  }
   async function keyRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
     const co = myCo();
     const edit = has('schluessel', true);
@@ -1930,7 +2041,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -1942,6 +2053,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'checkpoints') rowsOf('checkpoint_codes').push({ id: x.id, checkpoint_id: x.id, company_id: co, code: newPatrolCode(), created_at: x.created_at });
       if (t === 'defects') defectLog(null, x);
       if (t === 'key_items') keyLog(x, 'neu', {});
+      if (t === 'meter_readings') meterSync(x.meter_id, x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -1952,7 +2064,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
@@ -1965,6 +2077,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'payslips') claimSync(x!);
       if (t === 'defects') defectLog(prev, x!);
       if (t === 'key_items') keyChanged(prev, x!);
+      if (t === 'meter_readings') meterSync(x!.meter_id);
       planRefSync(t, x!);
       await ctx.done();
     },
@@ -1980,6 +2093,7 @@ export function demoData(ctx: Ctx): DataApi {
       removeRow(t, id);
       if (t === 'dunnings') { dunSync(x!.invoice_id); paySync(x!.invoice_id, false); }
       if (t === 'payments') paySync(x!.invoice_id, true);
+      if (t === 'meter_readings') meterSync(x!.meter_id);
       await ctx.done();
     },
     async rpc(fn, args) {

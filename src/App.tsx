@@ -71,6 +71,7 @@ export default function App() {
       {/* QR-Code eines Kontrollpunkts (auch mit der normalen Handykamera gescannt) */}
       <Route path="/k/:code" element={<CodeLink />} />
       <Route path="/s/:id" element={<KeyLink />} />
+      <Route path="/z/:id" element={<MeterLink />} />
       {me.profile.role === 'admin' && <Route path="/verwaltung" element={<Team />} />}
       {me.profile.role === 'admin' && <Route path="/einstellungen" element={<Settings />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -88,4 +89,10 @@ function CodeLink() {
 function KeyLink() {
   const { id = '' } = useParams();
   return <Navigate to={`/m/schluessel?id=${encodeURIComponent(id)}`} replace />;
+}
+
+/** QR-Code auf dem Etikett einer Messstelle (#/z/ID): weiter zum Ablesen */
+function MeterLink() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/m/zaehler?id=${encodeURIComponent(id)}&ablesen=1`} replace />;
 }

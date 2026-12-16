@@ -1425,3 +1425,45 @@ tr.off td b { color: var(--muted-2); }
   .objpick { padding: 14px; }
   .objsites { padding-left: 0; }
 }
+
+/* ---------- Zählerstände ---------- */
+.cksw.zmcur, .ckbar.zmcur { background: #2563EB; }
+.cksw.zmprev, .ckbar.zmprev { background: #7B96D6; }
+.cksw.part, .ckbar.part { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .55) 0 3px, transparent 3px 6px); }
+.zmchart .cklegend .btn { margin-left: auto; }
+.zmkpis { margin: 14px 0 12px; }
+.zmkpis button.kpi:disabled { cursor: default; }
+.zmkpis .kpi small { display: block; margin-top: 2px; font-size: 12px; }
+.wbdayh .zmall { margin-left: auto; }
+.zmlist li.crit .kyno { background: #fdecea; color: var(--red); }
+.zmnum { font-variant-numeric: tabular-nums; color: var(--navy); }
+.zmhead { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--sky); color: var(--navy); }
+.zmhead b { overflow-wrap: anywhere; }
+.zmlast { margin: 0; font-size: 14px; color: var(--muted-2); }
+.zmlast b { color: var(--navy); font-variant-numeric: tabular-nums; }
+input.zmvalue { font-size: 22px; font-weight: 700; letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--navy); min-height: 52px; }
+.zmhint { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--sky); color: var(--navy); font-size: 14px; }
+.zmhint.warn { background: var(--amber-bg); color: var(--amber); }
+.zmwarn.bad { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdecea; color: var(--red); font-size: 14px; }
+.zmfacts dd { font-variant-numeric: tabular-nums; }
+.zmyear { align-items: center; gap: 6px; margin: 6px 0 8px; }
+.zmyear .dfh { margin: 0; }
+.zmyear .iconbtn { width: 34px; height: 34px; }
+.zmy { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--navy); }
+.zmyears td, .zmtbl td { font-variant-numeric: tabular-nums; vertical-align: top; }
+.zmtbl tr.zmflag td { background: #fff7f6; }
+.zmnote { max-width: 320px; overflow-wrap: anywhere; }
+.zmact { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+.zmact .iconbtn { width: 34px; height: 34px; }
+.zmthumb { width: 40px; height: 40px; padding: 0; overflow: hidden; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; flex: none; }
+.zmthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.zmpresets { gap: 6px; }
+.zmpresets .btn.on { background: var(--sky); border-color: var(--blue); color: var(--navy); }
+@media (max-width: 640px) {
+  .zmlist li { grid-template-columns: 52px minmax(0, 1fr); }
+  .zmlist li > .btn { grid-column: 2; justify-self: start; }
+  .wbdayh .zmall { margin-left: 0; }
+  .zmnote { max-width: 200px; }
+}
+.zmfacts { margin-top: 12px; }
+.zmfacts dd > .muted.small { display: block; font-weight: 400; }

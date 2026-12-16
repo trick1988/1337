@@ -11,10 +11,10 @@ import { demoBackup, type BackupStore } from './backend.demo.backup';
 
 interface DemoCompany extends Omit<Company, 'used' | 'admin_name'> { extra_used: number }
 interface DemoUser extends Profile { password: string; perms: PermMap }
-interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; reg?: CompanyRegistration[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string>; /** letzte Mängel-Nummer pro Firma (0037) */ defectNo?: Record<string, number>; /** letzte Wachbuch-Nummer pro Firma (0038) */ guardNo?: Record<string, number>; /** letzte Schlüssel-Nummer pro Firma (0039) */ keyNo?: Record<string, number> }
+interface DemoDB { companies: DemoCompany[]; users: DemoUser[]; audit: AuditEntry[]; licreq?: LicenseRequest[]; reg?: CompanyRegistration[]; t2?: T2Store; bk?: BackupStore; session: string | null; seq: number; data: Record<string, Row[]>; files: Record<string, string>; /** letzte Mängel-Nummer pro Firma (0037) */ defectNo?: Record<string, number>; /** letzte Wachbuch-Nummer pro Firma (0038) */ guardNo?: Record<string, number>; /** letzte Schlüssel-Nummer pro Firma (0039) */ keyNo?: Record<string, number>; /** letzte Nummer einer Messstelle pro Firma (0041) */ meterNo?: Record<string, number> }
 
 export const DEMO_PASSWORD = 'demo1234';
-const KEY = 'trick2-demo-v25';  // v25: Schlüssel (0039); v24: Wachbuch (0038); v23: Mängelmeldungen (0037); v22: Kontrollrundgänge (0036); v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
+const KEY = 'trick2-demo-v26';  // v26: Zählerstände (0041); v25: Schlüssel (0039); v24: Wachbuch (0038); v23: Mängelmeldungen (0037); v22: Kontrollrundgänge (0036); v21: Biozid-Nachweis (0027), Vorlagen für Offerten und Rechnungen (0028); v20: Module pro Firma; v19: Lizenz-Anfragen (0019); v18: Chatgruppe «Techniker»; v17: Rechte pro Person (0018)
 const ALL = MODULES.map((m) => m.key);
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
 const nowISO = () => new Date().toISOString();
@@ -37,7 +37,7 @@ function seed(): DemoDB {
   const u = (id: string, company_id: string | null, role: Profile['role'], full_name: string, email: string, job_title: string, perms: PermMap = {}, active = true): DemoUser =>
     ({ id, company_id, role, full_name, email, job_title, active, created_at: '2026-02-01T08:00:00Z', password: DEMO_PASSWORD, perms });
   // Techniker/in: überall nur die eigenen Einträge, Monitoring bearbeiten, nichts löschen
-  const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'spesen', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel'], ['monitoring']);
+  const tech = P(['einsatzplanung', 'monitoring', 'zeiterfassung', 'spesen', 'personalplanung', 'lager', 'fahrzeuge', 'nachrichten', 'mitarbeiterbereich', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel', 'zaehler'], ['monitoring']);
   const mod = seedModuleData();
   return {
     seq: 100, session: null, ...mod,
@@ -52,8 +52,8 @@ function seed(): DemoDB {
     users: [
       u('sa', null, 'superadmin', 'Trick2 Inhaber', 'inhaber@trick2.ch', 'Softwareinhaber'),
       u('a1', 'c1', 'admin', 'Reto Meier', 'reto.meier@muster-sb.ch', 'Geschäftsführer'),
-      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten', 'spesen', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'spesen', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel'],
-        { all: ['einsatzplanung', 'zeiterfassung', 'spesen', 'fahrzeuge', 'maschinen', 'rundgaenge'], del: ['anfragen', 'vertraege', 'lager', 'kunden', 'einsatzplanung', 'monitoring', 'personalplanung', 'zeiterfassung', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel'] })) },
+      { ...u('e1', 'c1', 'mitarbeiter', 'Sandra Meier', 'sandra.meier@muster-sb.ch', 'Disponentin', P(['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'fahrzeuge', 'mitarbeiterbereich', 'maschinen', 'nachrichten', 'spesen', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel', 'zaehler'], ['anfragen', 'vertraege', 'lager', 'kunden', 'buchhaltung', 'zeiterfassung', 'personalplanung', 'einsatzplanung', 'monitoring', 'spesen', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel', 'zaehler'],
+        { all: ['einsatzplanung', 'zeiterfassung', 'spesen', 'fahrzeuge', 'maschinen', 'rundgaenge'], del: ['anfragen', 'vertraege', 'lager', 'kunden', 'einsatzplanung', 'monitoring', 'personalplanung', 'zeiterfassung', 'biozid', 'rundgaenge', 'maengel', 'wachbuch', 'schluessel', 'zaehler'] })) },
       { ...u('e2', 'c1', 'mitarbeiter', 'Marco Keller', 'marco.keller@muster-sb.ch', 'Techniker', tech), price_free: true },
       u('e3', 'c1', 'mitarbeiter', 'Lea Brunner', 'lea.brunner@muster-sb.ch', 'Technikerin', P(['kunden', 'zeiterfassung', 'spesen', 'personalplanung', 'einsatzplanung', 'monitoring', 'mitarbeiterbereich', 'nachrichten', 'biozid'], ['monitoring', 'personalplanung'],
         { del: ['personalplanung'], people: { zeiterfassung: ['e4', 'e5'] } })),
@@ -394,8 +394,8 @@ export function resetDemo() { try { localStorage.removeItem(KEY); } catch { /* e
 export const DEMO_ACCOUNTS = [
   { email: 'inhaber@trick2.ch', label: 'Superadmin', who: 'Trick2 Inhaber' },
   { email: 'reto.meier@muster-sb.ch', label: 'Firmen-Admin', who: 'Reto Meier · Muster Schädlingsbekämpfung AG' },
-  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · 19 Module (ohne Cockpit) · Teamleiterin · gibt Spesen frei' },
-  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 14 Module · Gruppe A · trägt Preise selbst ein' },
+  { email: 'sandra.meier@muster-sb.ch', label: 'Disponentin', who: 'Sandra Meier · 20 Module (ohne Cockpit) · Teamleiterin · gibt Spesen frei' },
+  { email: 'marco.keller@muster-sb.ch', label: 'Techniker', who: 'Marco Keller · 15 Module · Gruppe A · trägt Preise selbst ein' },
   { email: 'nina.roth@muster-sb.ch', label: 'Lernende', who: 'Nina Roth · 4 Module · Gruppe B' },
   { email: 'beat.hug@muster-sb.ch', label: 'Buchhaltung', who: 'Beat Hug · verwaltet die Löhne · Cockpit und Ausgaben' }
 ];

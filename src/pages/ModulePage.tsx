@@ -22,6 +22,7 @@ const VIEWS: Partial<Record<ModuleKey, ComponentType<ModProps>>> = {
   maengel: lazy(() => import('../modules/maengel/Maengel')),
   wachbuch: lazy(() => import('../modules/wachbuch/Wachbuch')),
   schluessel: lazy(() => import('../modules/schluessel/Schluessel')),
+  zaehler: lazy(() => import('../modules/zaehler/Zaehler')),
   zeiterfassung: lazy(() => import('../modules/zeit/Zeit')),
   spesen: lazy(() => import('../modules/spesen/Spesen')),
   personalplanung: lazy(() => import('../modules/planung/Personalplanung')),

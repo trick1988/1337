@@ -946,14 +946,116 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   kItem('Hintereingang Produktion', 'schluessel', 'Produktion Marktgasse', { storage: 'Schlüsseltresor Büro, Fach 4', checked_at: ts(dAgo(10), '17:15') }, ts(day(-30), '08:00'));
   kItem('Ersatzschlüssel Büro Tössfeldstrasse', 'schluessel', null, { storage: 'Schlüsseltresor Büro, Fach 1', notes: 'Nur für Notfälle.' }, ts(day(-200), '08:00'));
 
+  // Zählerstände (0041_zaehler.sql): Messstellen der Verwaltung und des Logistikzentrums mit gut einem Jahr Ablesungen (frei erfunden):
+  // Wasser mit Ausreisser, Öltank fast leer mit Lieferungen, Wärmezähler mit abgelaufener Eichung, Strom überfällig, PV mit Zählerwechsel
+  const meters: Row[] = [], meter_readings: Row[] = [];
+  const zPhoto = `${C}/shared/demo-zaehler-wasser.svg`;
+  /** gleicher Tag k Monate früher (Monatsende beachtet) */
+  const monthsAgo = (d: string, k: number) => {
+    const [y, m, dd] = d.split('-').map(Number), f = new Date(Date.UTC(y, m - 1 - k, 1));
+    const last = new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + 1, 0)).getUTCDate();
+    return `${f.getUTCFullYear()}-${String(f.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`;
+  };
+  const month = (d: string) => Number(d.slice(5, 7)) - 1;
+  const HEAT = [1.8, 1.6, 1.3, 0.8, 0.4, 0.2, 0.15, 0.15, 0.35, 0.8, 1.3, 1.7], SUN = [0.3, 0.5, 0.9, 1.2, 1.5, 1.6, 1.7, 1.5, 1.1, 0.7, 0.35, 0.25];
+  const LIGHT = [1.25, 1.2, 1.1, 1, 0.9, 0.85, 0.85, 0.85, 0.9, 1, 1.15, 1.25];
+  const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+  let zNo = 0;
+  const meter = (site: string, o: Record<string, unknown>) => {
+    const st = siteOf(site), cu = customers.find((c) => c.id === st.customer_id)!;
+    const m = r({ no: ++zNo, kind: 'strom', mode: 'zaehler', unit: 'kWh', factor: 1, meter_no: '', customer_id: cu.id, site_id: st.id, object_name: `${String(cu.name)} · ${String(st.name)}`,
+      location: '', cycle: 'monat', capacity: null, calib_until: null, notes: '', active: true, last_value: null, last_at: null, created_by: 'a1', updated_at: ts(day(-500), '08:00'), ...o }, ts(day(-500), '08:00'));
+    meters.push(m);
+    return m;
+  };
+  const reading = (m: Row, at: string, value: number, by: string, o: Record<string, unknown> = {}) =>
+    meter_readings.push(r({ meter_id: m.id, kind: 'ablesung', read_at: at, value, old_value: null, new_meter_no: '', photo_path: null, note: '', profile_id: by, person_name: who(by), updated_at: null, ...o }, at));
+  /** Ablesungen alle `step` Monate, die letzte vor `lastAgo` Tagen; use(Tag, i) = Verbrauch bis zu diesem Tag (Zählwerk) */
+  const readSeries = (m: Row, n: number, step: number, lastAgo: number, start: number, use: (d: string, i: number) => number, by: (i: number) => string, extra?: (d: string, i: number, v: number) => number) => {
+    const last = dAgo(lastAgo);
+    let v = start;
+    for (let i = n; i >= 0; i--) {
+      const d = monthsAgo(last, i * step);
+      if (i < n) v = round(v + use(d, i), 1);
+      if (extra) v = extra(d, i, v);
+      reading(m, ts(d, i % 2 ? '07:40' : '08:15'), v, by(i));
+    }
+  };
+  const noise = (i: number, k: number) => 1 + 0.05 * Math.sin(i * 1.7 + k);
+  // MFH Schaffhauserstrasse 120
+  const zS = meter('MFH Schaffhauserstrasse 120', { label: 'Allgemeinstrom Treppenhaus und Keller', meter_no: 'EKZ 41 552 093', location: 'Keller, Elektroverteilung', calib_until: '2031-12-31' });
+  readSeries(zS, 15, 1, 9, 48210, (d, i) => 205 * LIGHT[month(d)] * noise(i, 1), (i) => (i % 3 ? 'e2' : 'e1'));
+  const zW = meter('MFH Schaffhauserstrasse 120', { label: 'Kaltwasser Hauptzähler', kind: 'wasser', unit: 'm³', meter_no: 'WZ 2019-88731', location: 'Keller, Wasserzählerraum', calib_until: '2029-06-30',
+    notes: 'Absperrhahn links neben dem Zähler.' });
+  readSeries(zW, 15, 1, 3, 3120.5, (_d, i) => (i === 0 ? 2.3 : 1) * 94 * noise(i, 2), (i) => (i % 3 ? 'e2' : 'e1'));
+  Object.assign(meter_readings[meter_readings.length - 1], { photo_path: zPhoto, note: 'Viel höher als sonst: WC im 2. OG läuft dauernd. Verwaltung informiert.' });
+  const zO = meter('MFH Schaffhauserstrasse 120', { label: 'Heizöltank', kind: 'oel', mode: 'bestand', unit: 'l', capacity: 8000, location: 'Tankraum UG', notes: 'Lieferant: Brennstoffe Winterthur AG, 052 555 09 90' });
+  {
+    // Füllstand rückwärts gerechnet: heute 1’290 l (16 %); eine Lieferung à 5’000 l, sobald der Tank davor über 6’000 l hätte
+    const last = dAgo(6), dates = Array.from({ length: 16 }, (_, j) => monthsAgo(last, 15 - j));
+    const used = dates.map((d, j) => (j === 0 ? 0 : round(620 * HEAT[month(d)] * noise(j, 3), 0)));
+    const deliv = new Set<number>();
+    let lvl = 1290;
+    const lv: number[] = [];
+    for (let j = 15; j >= 0; j--) {
+      lv[j] = lvl;
+      if (j === 0) break;
+      lvl += used[j];
+      if (lvl > 6000) { deliv.add(j); lvl -= 5000; }
+    }
+    dates.forEach((d, j) => {
+      // Lieferung 5 Tage vor der Ablesung
+      const at = new Date(Date.parse(ts(d, '10:30')) - 5 * 864e5).toISOString();
+      if (deliv.has(j)) meter_readings.push(r({ meter_id: zO.id, kind: 'lieferung', read_at: at, value: 5000, old_value: null,
+        new_meter_no: '', photo_path: null, note: `Lieferschein Nr. 24${j}17`, profile_id: 'a1', person_name: who('a1'), updated_at: null }, at));
+      reading(zO, ts(d, '08:05'), lv[j], j % 2 ? 'e2' : 'e1');
+    });
+  }
+  // Überbauung Wiesenpark: Wärme quartalsweise, Eichung abgelaufen
+  const zH = meter('Überbauung Wiesenpark', { label: 'Wärmezähler Heizzentrale', kind: 'waerme', unit: 'MWh', meter_no: 'Kamstrup 603 · 7712045', location: 'Heizzentrale UG', cycle: 'quartal',
+    calib_until: day(-61), notes: 'Eichung abgelaufen: Ersatz beim Lieferanten bestellt.' });
+  readSeries(zH, 8, 3, 20, 1184.2, (d) => [-2, -1, 0].reduce((s, k) => s + 9.5 * HEAT[(month(d) + 12 + k) % 12], 0), () => 'e1');
+  // Geschäftshaus Altstadt: Strom überfällig, Baustrom stillgelegt
+  const zA = meter('Geschäftshaus Altstadt', { label: 'Allgemeinstrom', meter_no: 'EKZ 41 118 450', location: 'Keller, Raum 2' });
+  readSeries(zA, 13, 1, 47, 12840, (d, i) => 96 * LIGHT[month(d)] * noise(i, 4), () => 'e2');
+  const zB = meter('Geschäftshaus Altstadt', { label: 'Baustrom Umbau Ladenlokal', meter_no: 'Provisorium 7', location: 'Hof', active: false, notes: 'Umbau abgeschlossen, Zähler ausgebaut.' });
+  readSeries(zB, 4, 1, 120, 0, (_d, i) => 410 * noise(i, 5), () => 'e1');
+  // Logistikzentrum: PV mit Zählerwechsel, Wandlerzähler (Faktor 40), Eichung bald fällig
+  const zP = meter('Areal Industriestrasse', { label: 'PV-Anlage Dach Halle A', kind: 'pv', meter_no: 'PV-2024-1108', location: 'Halle A, Wechselrichterraum' });
+  {
+    const last = dAgo(12);
+    let v = 15320;
+    for (let i = 15; i >= 0; i--) {
+      const d = monthsAgo(last, i);
+      if (i < 15) v = round(v + 3900 * SUN[month(d)] * noise(i, 6), 0);
+      if (i === 5) {
+        // Zählerwechsel: alter Zähler bis v, neuer Zähler startet bei 0
+        meter_readings.push(r({ meter_id: zP.id, kind: 'wechsel', read_at: ts(d, '09:30'), value: 0, old_value: v, new_meter_no: 'PV-2025-2231', photo_path: null,
+          note: 'Zähler vom Elektriker getauscht (Garantie).', profile_id: 'e1', person_name: who('e1'), updated_at: null }, ts(d, '09:30')));
+        v = 0;
+        continue;
+      }
+      reading(zP, ts(d, '08:20'), v, i % 2 ? 'e2' : 'e1');
+    }
+    zP.meter_no = 'PV-2025-2231';
+  }
+  const zL = meter('Areal Industriestrasse', { label: 'Strom Hallen B und C (Wandlerzähler)', factor: 40, meter_no: 'EKZ W 200/5 · 553 210', location: 'Trafostation',
+    calib_until: day(45), notes: 'Wandler 200/5 A: Anzeige × 40 = kWh.' });
+  readSeries(zL, 15, 1, 11, 21450.4, (_d, i) => (3100 / 40) * noise(i, 7), (i) => (i % 2 ? 'e2' : 'e1'));
+  // letzter Stand wie in der Datenbank
+  for (const m of meters) {
+    const last = meter_readings.filter((x) => x.meter_id === m.id && x.kind !== 'lieferung').sort((a, b) => String(b.read_at).localeCompare(String(a.read_at)))[0];
+    m.last_value = last ? last.value : null; m.last_at = last ? last.read_at : null;
+  }
+
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
-      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves },
+      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),
       [contPhoto]: photoSvg('Container', dAgo(9), 1), [contDone]: photoSvg('Neuer Deckel', dAgo(8), 2),
-      [notausgang]: photoSvg('Notausgang', dAgo(2), 0), [wPerson]: photoSvg('Abfallplatz', localISO(new Date(sStart)), 1),
+      [notausgang]: photoSvg('Notausgang', dAgo(2), 0), [zPhoto]: photoSvg('Wasserzähler', dAgo(3), 0), [wPerson]: photoSvg('Abfallplatz', localISO(new Date(sStart)), 1),
       [alarmplan]: miniPdf(['Muster Schädlingsbekämpfung AG', '', 'Alarmplan Logistikzentrum (Beispiel)', 'Einbruch: Polizei 117', 'Brand: Feuerwehr 118', 'Facility: Sabine Frei, 052 555 06 60']),
       [`${C}/shared/demo-offerte-dach.svg`]: offerSvg('dach'), [`${C}/shared/demo-offerte-storen.svg`]: offerSvg('storen'),
       [`${C}/shared/demo-anfrage-wespen.svg`]: offerSvg('dach'),

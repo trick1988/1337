@@ -11,7 +11,8 @@ export type Table =
   | 'checkpoints' | 'checkpoint_codes' | 'patrol_routes' | 'patrol_runs' | 'patrol_scans'
   | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings'
   | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
-  | 'key_items' | 'key_moves';
+  | 'key_items' | 'key_moves'
+  | 'meters' | 'meter_readings';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -385,6 +386,25 @@ export type KeyMoveKind = 'neu' | 'geaendert' | 'ausgabe' | 'rueckgabe' | 'ueber
 export interface KeyMove extends Row {
   key_id: string; batch: string | null; kind: KeyMoveKind; to_id: string | null; to_name: string; from_name: string; due_at: string | null;
   note: string; sign_path: string | null; signer: string; profile_id: string | null; person_name: string;
+}
+
+// ---------- Zählerstände (0041_zaehler.sql) ----------
+export type MeterKind = 'strom' | 'wasser' | 'warmwasser' | 'gas' | 'waerme' | 'kaelte' | 'oel' | 'pv' | 'andere';
+/** zaehler = Zählwerk (Stand steigt); bestand = Füllstand (z. B. Öltank), sinkt beim Verbrauch, steigt mit Lieferungen */
+export type MeterMode = 'zaehler' | 'bestand';
+export type MeterCycle = 'woche' | 'monat' | 'quartal' | 'halbjahr' | 'jahr' | 'keins';
+/** Messstelle: Nummer (Z-1 …), Objektname und letzter Stand setzt die Datenbank */
+export interface Meter extends Row {
+  no: number; label: string; kind: MeterKind; mode: MeterMode; unit: string; factor: number; meter_no: string;
+  customer_id: string | null; site_id: string | null; object_name: string; location: string; cycle: MeterCycle;
+  capacity: number | null; calib_until: string | null; notes: string; active: boolean;
+  last_value: number | null; last_at: string | null; created_by: string | null; updated_at: string;
+}
+export type ReadingKind = 'ablesung' | 'wechsel' | 'lieferung';
+/** Ablesung; beim Zählerwechsel ist value der Startstand des neuen und old_value der Endstand des alten Zählers; Lieferung: value = Menge */
+export interface MeterReading extends Row {
+  meter_id: string; kind: ReadingKind; read_at: string; value: number; old_value: number | null; new_meter_no: string;
+  photo_path: string | null; note: string; profile_id: string | null; person_name: string; updated_at: string | null;
 }
 
 // ---------- Meldung nach dem Einsatz (0040_meldung.sql) ----------

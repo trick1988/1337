@@ -9,7 +9,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const srv = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s); }).listen(4974);
 const URL = 'http://localhost:4974/index.html';
 const S = (process.env.SHOTS || require('os').tmpdir()) + '/';
-const KEY = 'trick2-demo-v25';
+const KEY = 'trick2-demo-v26';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
@@ -101,7 +101,7 @@ async function register(p, o) {
   ok(await dlg.locator('#c-n').inputValue() === 'Claude-Test Wache GmbH' && await dlg.locator('#c-ae').inputValue() === 'claude-test-wache@example.ch' && await dlg.locator('#c-l').inputValue() === '7', 'Angaben übernommen (Name, E-Mail, 7 Lizenzen)');
   ok(await dlg.getByRole('radio', { name: /Sicherheitsdienst/ }).isChecked(), 'Maske Sicherheitsdienst vorgewählt');
   ok(await dlg.locator('#c-b').inputValue() === 'Sicherheitsdienst', 'Branche Sicherheitsdienst');
-  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 17 von 20 Modulen'), 'Module der Maske: 17 von 20');
+  ok((await text(dlg)).includes('Maske Sicherheitsdienst, 17 von 21 Modulen'), 'Module der Maske: 17 von 21');
   ok(await dlg.getByRole('checkbox', { name: /eigenes Passwort festlegen/ }).isChecked(), 'E-Mail «Passwort festlegen» ist angehakt');
   const ov2 = await overflow(p);
   ok(!ov2.length, 'Superadmin-Dialog: keine Schrift ragt aus einer Kachel (' + ov2.join(', ') + ')');
@@ -121,7 +121,7 @@ async function register(p, o) {
   // Anderes: Superadmin wählt von Hand
   await box.locator('.lreq').filter({ hasText: 'Claude-Test Gemeinde' }).getByRole('button', { name: 'Firma anlegen' }).click();
   ok(await dlg.getByRole('radio', { name: /Anderes/ }).isChecked(), 'Maske Anderes vorgewählt');
-  ok((await text(dlg)).includes('0 von 20'), 'Anderes: noch keine Module');
+  ok((await text(dlg)).includes('0 von 21'), 'Anderes: noch keine Module');
   await dlg.getByRole('button', { name: 'Anlegen', exact: true }).click();
   ok(await seen(dlg.getByText('Bitte mindestens ein Modul auswählen'), 3000), 'Anderes ohne Module: Hinweis');
   await dlg.locator('#c-b').selectOption('Gemeindeverwaltung');
