@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, Tabs, addr, mapsUrl, routeUrl, tel, useConfirm } from '../../components/kit';
 import { Avatar, ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { crewOf, onJob, type Customer, type CustomerDoc, type Job, type JobStatus, type Plan, type PlannerPrefs, type Shift, type Site } from '../../lib/data';
+import { crewOf, onJob, type Customer, type CustomerDoc, type Job, type JobStatus, type Machine, type Plan, type PlannerPrefs, type Shift, type Site } from '../../lib/data';
 import { firstName } from '../../lib/format';
 import { useNarrow, usePeople, useRows } from '../../lib/hooks';
 import { canDelete, canPerson, canUse, seesAll } from '../../lib/modules';
@@ -311,6 +311,8 @@ function JobDetail({ edit }: ModProps) {
   const plans = useRows<Plan>('plans', j?.site_id ? { eq: { site_id: j.site_id } } : { eq: { id: '-' } }, !!j?.site_id && canUse(me, 'monitoring'));
   const dayJobs = useRows<Job>('jobs', { eq: { date: j?.date ?? '-' } }, !!j);
   const docs = useRows<CustomerDoc>('customer_documents', { eq: { job_id: id } }, canUse(me, 'kunden') || canUse(me, 'einsatzplanung', true));
+  // Wartungsauftrag: Anlage beim Kunden (sichtbar mit der Maschinenverwaltung)
+  const plant = useRows<Machine>('machines', { eq: { id: j?.machine_id ?? '-' } }, !!j?.machine_id && canUse(me, 'maschinen')).rows?.[0];
   const [editing, setEditing] = useState(false);
   const [notify, setNotify] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -360,6 +362,8 @@ function JobDetail({ edit }: ModProps) {
         <section className="card">
           <h2>Einsatzort</h2>
           {s ? <><p><b>{s.name}</b><br />{where || <span className="muted">Keine Adresse</span>}</p>{s.notes && <p className="note">{s.notes}</p>}</> : <p className="muted">Kein Einsatzort angegeben.</p>}
+          {plant && <p className="jplant">Anlage: <Link to={`/m/maschinen/${plant.id}`}><b>{plant.name}</b></Link>{[plant.kind, plant.location].filter(Boolean).map((x) => ` · ${x}`).join('')}
+            {j.status !== 'erledigt' && j.status !== 'abgesagt' && <><br /><span className="muted small">Erledigt = Wartung im Protokoll der Anlage, nächster Termin wird gesetzt.</span></>}</p>}
           {where && <div className="row wrap"><a className="btn sm" href={mapsUrl(where)} target="_blank" rel="noreferrer">Karte</a><a className="btn sm" href={routeUrl([where])!} target="_blank" rel="noreferrer">Route planen</a></div>}
           <h3 className="mt">Kontaktperson vor Ort</h3>
           {j.contact_name || j.contact_phone || j.contact_email ? (

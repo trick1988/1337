@@ -3,9 +3,9 @@ import { useMe } from '../../auth/AuthContext';
 import { ErrorBox, Modal } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { backend } from '../../lib/backend';
-import { BILL_MODES, crewOf, onJob, type BillMode, type CompanySettings, type Customer, type Job, type Site } from '../../lib/data';
+import { BILL_MODES, crewOf, onJob, type BillMode, type CompanySettings, type Customer, type Job, type Machine, type Site } from '../../lib/data';
 import { useRows } from '../../lib/hooks';
-import { canPerson, seesAll } from '../../lib/modules';
+import { canPerson, canUse, seesAll } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
 import { CustomerFields, DupHint, SiteFields, blankCustomer, blankSite, customerRow, findExisting, siteRow, type CustomerDraft, type SiteDraft } from '../kunden/dialogs';
 import { CUSTOMER_KIND, clean, dayLabel, norm, sameAddress, similarCustomers, toMin, today } from '../shared';
@@ -18,6 +18,8 @@ export interface JobDraft {
   customer_id?: string; assignee_id?: string; date?: string; start_time?: string;
   /** z. B. aus einer Anfrage: Einsatzort, Arbeit, Bemerkung, Kontakt vor Ort, Abrechnung */
   site_id?: string; title?: string; notes?: string; contact_name?: string; contact_phone?: string; contact_email?: string; billing?: 'rechnung' | 'ohne';
+  /** Wartungsauftrag für eine Anlage beim Kunden (0045_anlagen.sql) */
+  machine_id?: string;
 }
 const OWN = '__own', NEW = '__new';
 
@@ -54,6 +56,10 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   // Weitere Mitarbeitende (z. B. Arbeiten zu zweit)
   const [team, setTeam] = useState<string[]>(initial?.team_ids ?? []);
   const [force, setForce] = useState(false);
+  // Anlage beim Kunden (Wartungsauftrag): wählbar mit der Maschinenverwaltung; bleibt sonst unverändert
+  const seeMachines = canUse(me, 'maschinen');
+  const machines = useRows<Machine>('machines', { order: ['name', 'asc'] }, seeMachines);
+  const [machineId, setMachineId] = useState(initial?.machine_id ?? draft?.machine_id ?? '');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const qRef = useRef<HTMLInputElement>(null);
@@ -84,14 +90,23 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
       if (src) setF((o) => ({ ...o, contact_name: src.kind === 'privat' ? src.name : src.contact ?? '', contact_phone: src.phone ?? '', contact_email: src.email ?? '' }));
     } else if (v === NEW) setF((o) => ({ ...o, contact_name: '', contact_phone: '', contact_email: '' }));
   }
+  /** Anlage passt nur zu ihrem Kunden; eine nicht sichtbare bleibt nur beim bisherigen Kunden */
+  function keepMachine(cid: string | null) {
+    setMachineId((mid) => {
+      if (!mid) return '';
+      const m = machines.rows?.find((x) => x.id === mid);
+      if (m) return !m.customer_id || m.customer_id === cid ? mid : '';
+      return cid && cid === (initial?.customer_id ?? draft?.customer_id) ? mid : '';
+    });
+  }
   function pickCustomer(c: Customer) {
-    setCustId(c.id); setNewC(null); setQ(''); setForce(false);
+    setCustId(c.id); setNewC(null); setQ(''); setForce(false); keepMachine(c.id);
     const list = sites.filter((s) => s.customer_id === c.id);
     chooseSite(list.length === 1 ? list[0].id : list.length ? '' : c.kind === 'liegenschaft' ? NEW : OWN, c, null);
   }
   function startNew(name: string) {
     const d = blankCustomer(name.trim(), 'firma');
-    setNewC(d); setCustId(''); setQ(''); setForce(false); chooseSite(OWN, undefined, d);
+    setNewC(d); setCustId(''); setQ(''); setForce(false); keepMachine(null); chooseSite(OWN, undefined, d);
   }
   // Kundenart gewechselt: Liegenschaftskunden haben immer eine eigene Liegenschaft als Einsatzort
   useEffect(() => { if (newC?.kind === 'liegenschaft' && siteSel === OWN) setSiteSel(NEW); }, [newC?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,6 +126,8 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
   const startOpts = opts(f.start_time, QUARTERS.filter((t) => toMin(t) < LAST_QUARTER));
   const endOpts = opts(end, QUARTERS.filter((t) => toMin(t) > toMin(f.start_time)));
   const crew = [...(f.assignee_id ? [f.assignee_id] : []), ...team.filter((x) => x !== f.assignee_id)];
+  const plants = (machines.rows ?? []).filter((m) => m.customer_id && m.customer_id === custId);
+  const curMachine = (machines.rows ?? []).find((m) => m.id === machineId);
   // Abwesenheiten (Ferien, Krankheit …): nur «abwesend», den Grund sieht nur, wer die Person plant
   const absent = useAbsent(f.date, f.date, !!f.date && crew.length > 0);
   const toggle = (id: string) => setTeam((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
@@ -148,7 +165,7 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
       }
       if (newC || siteSel === OWN || siteSel === NEW) onData();
       // 3. Auftrag
-      const row = { ...clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: crew[0] ?? null, billing: bill }), bill_mode: bill === 'rechnung' ? mode || null : null, team_ids: crew.slice(1) };
+      const row = { ...clean({ ...f, end_time: end, customer_id: c?.id ?? null, site_id: siteId, assignee_id: crew[0] ?? null, billing: bill }), bill_mode: bill === 'rechnung' ? mode || null : null, team_ids: crew.slice(1), machine_id: machineId || null };
       if (initial) { await backend.update('jobs', initial.id, row); onSaved({ ...initial, ...row } as Job, note); }
       else onSaved(await backend.insert<Job>('jobs', row), note);
     } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -203,6 +220,16 @@ export function JobDialog({ initial, draft, customers, sites, people, jobs, onCl
               <option value={NEW}>{kind === 'liegenschaft' ? '+ Neue Liegenschaft' : '+ Anderer / neuer Einsatzort'}</option>
             </select>
             {kind === 'liegenschaft' && cust && <span className="muted small">Die Verwaltung bleibt Rechnungsnehmer. Neue Liegenschaften werden ihr zugeordnet.</span>}
+          </div>
+        )}
+        {seeMachines && cust && (plants.length > 0 || !!curMachine) && (
+          <div className="fl"><label htmlFor="j-m">Anlage (Wartung)</label>
+            <select id="j-m" value={machineId} onChange={(e) => { const v = e.target.value; setMachineId(v); const m = plants.find((x) => x.id === v); if (m?.site_id && m.site_id !== siteSel) chooseSite(m.site_id); }}>
+              <option value="">– keine –</option>
+              {curMachine && !plants.includes(curMachine) && <option value={curMachine.id}>{curMachine.name}</option>}
+              {plants.map((m) => <option key={m.id} value={m.id}>{m.name}{m.kind ? ` (${m.kind})` : ''}</option>)}
+            </select>
+            {machineId && <span className="muted small">Ist der Auftrag erledigt, steht die Wartung im Protokoll der Anlage und der nächste Termin wird gesetzt.</span>}
           </div>
         )}
         {(cust || newC) && siteSel === NEW && (

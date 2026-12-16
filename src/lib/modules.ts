@@ -25,7 +25,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'personalplanung', label: 'Personalplanung', short: 'Personal­planung', icon: 'M3 4h18v16H3zM3 9h18M3 14.5h18M9 4v16M15 4v16', desc: 'Gruppen, Schichten und Pausen planen' },
   { key: 'lager', label: 'Lagerverwaltung', short: 'Lager', icon: 'M3 8l9-5 9 5v10l-9 5-9-5zM3 8l9 5 9-5M12 13v10', desc: 'Bestände, Mindestmengen, Buchungen' },
   { key: 'fahrzeuge', label: 'Fahrzeugverwaltung', short: 'Fahrzeuge', icon: 'M3 16V9l3-4h9l4 4h2v7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4', desc: 'Flotte, MFK, Fahrzeugausweise' },
-  { key: 'maschinen', label: 'Maschinenverwaltung', short: 'Maschinen', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12h2M3 12h2M12 3v2M12 19v2', desc: 'Geräte, Standorte, Wartung' },
+  { key: 'maschinen', label: 'Maschinenverwaltung', short: 'Maschinen', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 12h2M3 12h2M12 3v2M12 19v2', desc: 'Geräte, Anlagen beim Kunden, Wartung' },
   { key: 'nachrichten', label: 'Interne Nachrichten', short: 'Nachrichten', icon: 'M21 12a8 8 0 0 1-12 7l-6 2 2-6A8 8 0 1 1 21 12', desc: 'Direktnachrichten, Gruppen, Firmenchat' },
   { key: 'mitarbeiterbereich', label: 'Mitarbeiterbereich', short: 'Meine Dokumente', icon: 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6', desc: 'Ausweise, Auszüge und Verträge hochladen' },
   { key: 'buchhaltung', label: 'Buchhaltung', short: 'Buchhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', desc: 'Offerten, Rechnungen, Schnittstellen zu bexio & Co.' },

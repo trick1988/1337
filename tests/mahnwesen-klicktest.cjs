@@ -15,7 +15,7 @@ const srv = http.createServer((q, s) => {
 }).listen(4977);
 const URL = 'http://localhost:4977/index.html';
 const S = (process.env.SHOTS || os.tmpdir()) + '/';
-const KEY = 'trick2-demo-v29';
+const KEY = 'trick2-demo-v30';
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); };
@@ -98,6 +98,9 @@ ${credits.map((c, k) => `<Ntry><NtryRef>KT-E${k}</NtryRef><Amt Ccy="${c.ccy ?? '
   // ---------- Startseite und Buchhaltung ----------
   await login(p, 'Firmen-Admin');
   const fae = p.locator('.card', { hasText: 'Fällig' }).locator('li', { hasText: 'R-2026-038' });
+  // Die Startseite zeigt 5 Erinnerungen; überfällige Wartungen (Anlagen) können die Rechnung nach hinten schieben
+  const more = p.locator('.card', { hasText: 'Fällig' }).getByRole('button', { name: /weitere anzeigen/ });
+  if (!(await seen(fae, 2500)) && (await seen(more, 2000))) await more.click();
   ok(await seen(fae) && (await fae.innerText()).includes('jetzt mahnen'), 'Startseite: R-2026-038 überfällig, jetzt mahnen');
   await fae.locator('a').first().click();
   ok(await seen(p.locator('.top h1', { hasText: 'Mahnwesen' })), 'Startseite führt zum Mahnwesen');

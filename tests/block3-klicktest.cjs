@@ -83,7 +83,9 @@ async function grabPdf(ctx, click) {
 
   // --- Maschinen
   await go(p, '/m/maschinen'); await p.waitForSelector('.fleet');
-  ok(await p.locator('.fleet .li').count() === 4, '4 Maschinen');
+  ok(await p.locator('.fleet .li').count() === 8, '8 Einträge: eigene Geräte und Anlagen bei Kunden');
+  await p.getByRole('tab', { name: /^Eigene Geräte/ }).click();
+  ok(await p.locator('.fleet .li').count() === 4, '4 eigene Maschinen');
   ok((await p.locator('.remind').innerText()).includes('Hebebühne Teleskop'), 'Wartung fällig: Hebebühne');
   await p.locator('.fleet .li', { hasText: 'Hebebühne' }).click(); await p.waitForSelector('.vhead');
   await p.getByRole('button', { name: 'Wartung erfassen' }).click();
@@ -142,7 +144,7 @@ async function grabPdf(ctx, click) {
   await login(p, 'Firmen-Admin', false);
   await go(p, '/m/buchhaltung'); await p.waitForSelector('.kpis');
   const kp = await p.locator('.kpis').innerText();
-  const open = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('trick2-demo-v29')).data.invoices).filter((i) => i.kind === 'rechnung' && i.status === 'versendet').length);
+  const open = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('trick2-demo-v30')).data.invoices).filter((i) => i.kind === 'rechnung' && i.status === 'versendet').length);
   ok(kp.includes(`Offen (${open})`) && kp.includes('Überfällig (1)'), `Kennzahlen: ${open} offen, 1 überfällig`);
   ok(await p.locator('.inv.over').count() === 1 && (await p.locator('.inv.over').innerText()).includes('Überfällig'), 'Überfällige Rechnung markiert');
   await p.screenshot({ path: S + 'b3-7-buchhaltung.png' });

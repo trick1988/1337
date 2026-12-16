@@ -262,16 +262,29 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     r({ name: 'Kaltvernebler', kind: 'ULV-Gerät', serial: 'KV-2291-A', location: 'Werkstatt', assignee_id: null, service_date: inDays(60), interval_months: 12, notes: null, doc_path: null }),
     r({ name: 'Rückensprühgerät 15 l', kind: 'Sprühgerät', serial: 'RS-15-0042', location: 'Fahrzeug ZH 555 101', assignee_id: 'e2', service_date: inDays(9), interval_months: 12, notes: 'Dichtungen prüfen', doc_path: null }),
     r({ name: 'Hebebühne Teleskop', kind: 'Hebebühne', serial: 'HB-T12-77', location: 'Lager', assignee_id: null, service_date: inDays(-12), interval_months: 12, notes: 'Jährliche Prüfung durch Hersteller', doc_path: null }),
-    r({ name: 'Wärmebildkamera', kind: 'Messgerät', serial: 'WK-640-19', location: 'Büro', assignee_id: 'e5', service_date: null, interval_months: null, notes: null, doc_path: null })
+    r({ name: 'Wärmebildkamera', kind: 'Messgerät', serial: 'WK-640-19', location: 'Büro', assignee_id: 'e5', service_date: null, interval_months: null, notes: null, doc_path: null }),
+    // Anlagen bei Kunden (0045_anlagen.sql): Heizung, Lift, Lüftung, Feuerlöscher
+    r({ name: 'Heizung Lindenstrasse 5–9', kind: 'Heizung', serial: 'HV-UG2-88341', location: 'Heizraum UG', assignee_id: null, service_date: inDays(18), interval_months: 12, notes: 'Gas-Brennwertkessel, Schlüssel beim Hauswart', doc_path: null,
+      customer_id: cW, site_id: sW, maker: 'Hoval', model: 'UltraGas 2 (250)', built_year: 2016, warranty_until: null }),
+    r({ name: 'Personenlift Haus A', kind: 'Lift', serial: 'SL-3300-40117', location: 'Treppenhaus A', assignee_id: null, service_date: inDays(-3), interval_months: 6, notes: 'Notruf auf Zentrale aufgeschaltet', doc_path: null,
+      customer_id: cV, site_id: sV1, maker: 'Schindler', model: '3300', built_year: 2019, warranty_until: null }),
+    r({ name: 'Lüftung Tiefgarage', kind: 'Lüftung / Klima', serial: 'TV-FR-2210', location: 'Technikraum Tiefgarage', assignee_id: null, service_date: inDays(75), interval_months: 12, notes: 'Filter F7, Ersatz im Lager', doc_path: null,
+      customer_id: cV, site_id: sV2, maker: 'Systemair', model: 'Topvex FR', built_year: 2021, warranty_until: inDays(150) }),
+    r({ name: 'Feuerlöscher (8 Stück)', kind: 'Brandschutz / Feuerlöscher', serial: null, location: 'Alle Geschosse, je 2 pro Stock', assignee_id: null, service_date: inDays(40), interval_months: 24, notes: null, doc_path: null,
+      customer_id: cH, site_id: sH, maker: 'Minimax', model: 'PG 6', built_year: 2020, warranty_until: null })
   ];
-  const [v1, v2, v3] = vehicles, [m1, , m3] = machines;
+  const [v1, v2, v3] = vehicles, [m1, , m3, , aHeat, aLift] = machines;
+  // Wartungsauftrag für den fälligen Lift (erledigt = Eintrag im Protokoll der Anlage)
+  jobs.push({ ...job('Wartung: Personenlift Haus A', cV, sV1, 'e4', 9, '13:00', '14:00', 'Halbjährliche Wartung, Lift ca. 1 Stunde ausser Betrieb'), machine_id: aLift.id });
   const service_logs = [
     r({ vehicle_id: v1.id, kind: 'service', date: inDays(-320), km: 69800, cost: 680, note: 'Grosser Service, Bremsbeläge vorne' }),
     r({ vehicle_id: v2.id, kind: 'service', date: inDays(-353), km: 18400, cost: 290, note: null }),
     r({ vehicle_id: v2.id, kind: 'reparatur', date: inDays(-40), km: 30950, cost: 140, note: 'Winterreifen montiert' }),
     r({ vehicle_id: v3.id, kind: 'mfk', date: inDays(-735), km: 88100, cost: 75, note: 'Ohne Beanstandung' }),
     r({ machine_id: m1.id, kind: 'pruefung', date: inDays(-305), km: null, cost: 180, note: 'Düsen ersetzt' }),
-    r({ machine_id: m3.id, kind: 'pruefung', date: inDays(-377), km: null, cost: 420, note: 'Prüfprotokoll beim Hersteller' })
+    r({ machine_id: m3.id, kind: 'pruefung', date: inDays(-377), km: null, cost: 420, note: 'Prüfprotokoll beim Hersteller' }),
+    r({ machine_id: aHeat.id, kind: 'service', date: inDays(-347), km: null, cost: 380, note: 'Jahresservice, Abgasmessung in Ordnung' }),
+    r({ machine_id: aLift.id, kind: 'service', date: inDays(-186), km: null, cost: 260, note: 'Halbjährliche Wartung' })
   ];
 
   // Tankbelege und Quittungen (im persönlichen Ordner der Person, wie in 0009_fahrzeug_belege.sql)

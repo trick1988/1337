@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { FileButton, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, toast } from '../../components/ui';
@@ -7,7 +8,7 @@ import type { Machine, ServiceKind, ServiceLog, Vehicle } from '../../lib/data';
 import { isImagePath, openFile, prepareDocument } from '../../lib/files';
 import { chf, dateCH, daysUntil, intCH, localISO } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
-import { canPerson, seesAll } from '../../lib/modules';
+import { canPerson, canUse, seesAll } from '../../lib/modules';
 import type { Employee } from '../../lib/types';
 import { clean, today } from '../shared';
 
@@ -84,6 +85,7 @@ export function ServiceLogs({ vehicleId, machineId, edit, ver }: { vehicleId?: s
   const logs = useRows<ServiceLog>('service_logs', { eq: q, order: ['date', 'desc'] });
   useEffect(() => { if (ver) void logs.reload(); }, [ver]); // eslint-disable-line react-hooks/exhaustive-deps
   const { name } = usePeople();
+  const seeJobs = canUse(useMe(), 'einsatzplanung');
   const { confirm, dialog } = useConfirm();
   const total = (logs.rows ?? []).reduce((s, l) => s + Number(l.cost ?? 0), 0);
   async function del(l: ServiceLog) {
@@ -100,7 +102,7 @@ export function ServiceLogs({ vehicleId, machineId, edit, ver }: { vehicleId?: s
           <div key={l.id} className="move slog">
             <span className={'skind ' + l.kind}>{SERVICE_KIND[l.kind]}</span>
             <span className="lmain"><span>{dateCH(l.date)}{l.km != null ? ` · ${intCH(l.km)} km` : ''}{l.cost != null ? ` · ${chf(Number(l.cost))}` : ''}</span>
-              <span className="muted small">{[l.note, l.created_by ? name(l.created_by) : null].filter(Boolean).join(' · ')}</span></span>
+              <span className="muted small">{[l.note, l.created_by ? name(l.created_by) : null].filter(Boolean).join(' · ')}{l.job_id && seeJobs && <> · <Link to={`/m/einsatzplanung/auftrag/${l.job_id}`}>Auftrag ansehen</Link></>}</span></span>
             {edit && <button className="iconbtn" aria-label="Eintrag löschen" onClick={() => void del(l)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>}
           </div>
         ))}

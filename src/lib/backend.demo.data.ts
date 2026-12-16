@@ -44,7 +44,7 @@ export const DEMO_GEO: Record<string, GeoPoint> = {
 const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   customers: { kind: 'firma', contact: null, street: null, zip: null, city: null, email: null, phone: null, notes: null },
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
-  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null },
+  jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null, machine_id: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
   plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null, vehicle_id: null, machine_id: null, ref_name: null },
   plan_areas: { color: '#2563EB', note: null, assignee_id: null },
@@ -52,8 +52,8 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
   stock_moves: { note: null, job_id: null },
   vehicles: { make: null, model: null, driver_id: null, shared_with: [], mfk_date: null, service_date: null, km: null, insurance: null, notes: null, doc_path: null },
-  machines: { kind: null, serial: null, location: null, assignee_id: null, shared_with: [], service_date: null, interval_months: null, notes: null, doc_path: null },
-  service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
+  machines: { kind: null, serial: null, location: null, assignee_id: null, shared_with: [], service_date: null, interval_months: null, notes: null, doc_path: null, customer_id: null, site_id: null, maker: null, model: null, built_year: null, warranty_until: null },
+  service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null, job_id: null },
   documents: { valid_until: null, note: null, plan_id: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
   company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, central_email: null, treuhand: {},
@@ -118,17 +118,17 @@ const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null'], ['qc_checks', 'customer_id', 'null']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null'], ['qc_checks', 'customer_id', 'null'], ['machines', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null'], ['qc_checks', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null'], ['qc_checks', 'job_id', 'null']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null'], ['qc_checks', 'site_id', 'null'], ['machines', 'site_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null'], ['qc_checks', 'job_id', 'null'], ['service_logs', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
   stock_moves: [['biocide_uses', 'stock_move_id', 'null']],
   biocides: [['biocide_uses', 'biocide_id', 'null']],
   vehicles: [['service_logs', 'vehicle_id', 'del'], ['vehicle_receipts', 'vehicle_id', 'null'], ['plan_items', 'vehicle_id', 'null']],
-  machines: [['service_logs', 'machine_id', 'del'], ['plan_items', 'machine_id', 'null']],
+  machines: [['service_logs', 'machine_id', 'del'], ['plan_items', 'machine_id', 'null'], ['jobs', 'machine_id', 'null']],
   channels: [['channel_members', 'channel_id', 'del'], ['messages', 'channel_id', 'del']],
   shift_groups: [['shift_group_members', 'group_id', 'del']],
   shift_types: [['shifts', 'type_id', 'null']],
@@ -233,7 +233,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler') || has('objektbuch') || has('qualitaet');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler') || has('objektbuch') || has('qualitaet') || has('maschinen');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -1689,6 +1689,52 @@ export function demoData(ctx: Ctx): DataApi {
     } else fail('Ungültiger Status.');
     x.updated_at = now;
   }
+  // Anlagen beim Kunden (wie machines_place_guard, jobs_machine_guard, service_logs_job_guard und jobs_machine_done in 0045_anlagen.sql)
+  function plantGuard(t: Table, x: Row, old?: Row) {
+    if (t === 'machines') {
+      x.maker = squash(x.maker) || null; x.model = squash(x.model) || null;
+      if (String(x.maker ?? '').length > 120 || String(x.model ?? '').length > 120) fail('Hersteller und Modell: höchstens 120 Zeichen.');
+      if (x.built_year != null && !(Number.isInteger(Number(x.built_year)) && Number(x.built_year) >= 1900 && Number(x.built_year) <= 2100)) fail('Baujahr: 1900 bis 2100.');
+      if (x.built_year != null) x.built_year = Number(x.built_year);
+      x.customer_id ||= null; x.site_id ||= null; x.warranty_until ||= null;
+      if (old && x.customer_id === (old.customer_id ?? null) && x.site_id === (old.site_id ?? null)) return;
+      if (x.customer_id && !rowsOf('customers').some((c) => c.id === x.customer_id && c.company_id === x.company_id)) fail('Kunde nicht gefunden.');
+      if (x.site_id) {
+        const s = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id) ?? fail('Einsatzort nicht gefunden.');
+        if (!x.customer_id) x.customer_id = s.customer_id;
+        else if (x.customer_id !== s.customer_id) fail('Der Einsatzort gehört zu einem anderen Kunden.');
+      }
+      return;
+    }
+    if (t === 'jobs') {
+      x.machine_id ||= null;
+      if (!x.machine_id || (old && x.machine_id === (old.machine_id ?? null) && (x.customer_id ?? null) === (old.customer_id ?? null))) return;
+      const m = rowsOf('machines').find((y) => y.id === x.machine_id && y.company_id === x.company_id) ?? fail('Anlage nicht gefunden.');
+      if (uid() && (!old || x.machine_id !== old.machine_id) && !(has('maschinen') && assetVisible('maschinen', m))) fail('Anlage nicht gefunden.');
+      if (m.customer_id && x.customer_id && m.customer_id !== x.customer_id) fail('Die Anlage gehört zu einem anderen Kunden.');
+      return;
+    }
+    if (t === 'service_logs' && x.job_id && (!old || x.job_id !== (old.job_id ?? null))) fail('Der Auftrag wird beim Erledigen automatisch eingetragen.');
+  }
+  const plusMonths = (iso: string, n: number) => {
+    const [y, mo, d] = iso.split('-').map(Number);
+    const last = new Date(Date.UTC(y, mo - 1 + n + 1, 0)).getUTCDate();
+    const r = new Date(Date.UTC(y, mo - 1 + n, Math.min(d, last)));
+    return r.toISOString().slice(0, 10);
+  };
+  function plantDone(o: Row | null, x: Row) {
+    if (x.status !== 'erledigt' || !x.machine_id || (o && o.status === 'erledigt')) return;
+    if (rowsOf('service_logs').some((l) => l.job_id === x.id)) return;
+    const m = rowsOf('machines').find((y) => y.id === x.machine_id && y.company_id === x.company_id);
+    if (!m) return;
+    const date = String(x.date);
+    rowsOf('service_logs').push({ ...DEFAULTS.service_logs, id: newId(), company_id: x.company_id, created_at: new Date().toISOString(), machine_id: m.id, job_id: x.id,
+      kind: 'service', date, note: ('Auftrag: ' + String(x.title)).slice(0, 300), created_by: uid() || null });
+    if (m.interval_months != null) {
+      const nxt = plusMonths(date, Number(m.interval_months));
+      if (!m.service_date || nxt > String(m.service_date)) m.service_date = nxt;
+    } else if (m.service_date && String(m.service_date) <= date) m.service_date = null;
+  }
   // Ferien und Abwesenheiten (wie absences_guard, absences_book, absence_decide und absent_people in 0044_abwesenheiten.sql)
   const ABS_KINDS = ['ferien', 'kompensation', 'krank', 'unfall', 'militaer', 'weiterbildung', 'frei', 'unbezahlt'];
   let absDecide = false;
@@ -2359,7 +2405,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x); qcGuard(t, x); absGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x); qcGuard(t, x); absGuard(t, x); plantGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -2373,6 +2419,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'key_items') keyLog(x, 'neu', {});
       if (t === 'meter_readings') meterSync(x.meter_id, x);
       if (t === 'absences') absBook(null, x);
+      if (t === 'jobs') plantDone(null, x);
       if (t === 'stock_moves') { const item = rowsOf('stock_items').find((y) => y.id === x.item_id); if (item) item.qty = Number(item.qty) + Number(x.qty); }
       await ctx.done();
       return clone(x) as never;
@@ -2383,8 +2430,8 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!); qcGuard(t, next, x!); absGuard(t, next, x!);
-      if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!); qcGuard(t, next, x!); absGuard(t, next, x!); plantGuard(t, next, x!);
+      if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id', 'machine_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
       Object.assign(x!, next);
@@ -2398,6 +2445,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'key_items') keyChanged(prev, x!);
       if (t === 'meter_readings') meterSync(x!.meter_id);
       if (t === 'absences') absBook(prev, x!);
+      if (t === 'jobs') plantDone(prev, x!);
       planRefSync(t, x!);
       await ctx.done();
     },
@@ -2544,6 +2592,7 @@ export function demoData(ctx: Ctx): DataApi {
         const wasStatus = jb.status;
         Object.assign(jb, { status: 'erledigt', report: String(args.rep ?? '').trim() || null, done_at: now });
         leadsFromJob(jb, wasStatus);
+        plantDone({ ...jb, status: wasStatus }, jb);
         const site = rowsOf('sites').find((y) => y.id === jb.site_id);
         const d = String(jb.date).split('-').reverse().join('.');
         const title = `Rapport ${String(site?.street ?? '').trim() || site?.name || jb.title} – ${d}`;

@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, addr, mapsUrl, tel, useConfirm } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { crewOf, type Customer, type CustomerKind, type Job, type Plan, type Site } from '../../lib/data';
+import { crewOf, type Customer, type CustomerKind, type Job, type Machine, type Plan, type Site } from '../../lib/data';
 import { dateCH } from '../../lib/format';
 import { useRows, usePeople } from '../../lib/hooks';
 import { canDelete, canUse, moduleByKey } from '../../lib/modules';
@@ -14,6 +14,8 @@ import type { ModProps } from '../../pages/ModulePage';
 import { CUSTOMER_KIND, JOB_STATUS, today } from '../shared';
 import { CustomerDialog, KIND_ICON, SiteDialog } from './dialogs';
 import { CustomerDocs } from './Docs';
+import { makerModel } from '../flotte/anlagen';
+import { DuePill } from '../flotte/common';
 
 export default function Kunden(p: ModProps) {
   return (
@@ -71,6 +73,11 @@ function Detail({ edit }: ModProps) {
   const seeJobs = canUse(me, 'einsatzplanung'), seePlans = canUse(me, 'monitoring');
   const jobs = useRows<Job>('jobs', { eq: { customer_id: id }, order: ['date', 'desc'], limit: 30 }, seeJobs);
   const plans = useRows<Plan>('plans', { eq: { customer_id: id } }, seePlans);
+  // Anlagen beim Kunden (Maschinenverwaltung): Karte nur, wenn der Kunde Anlagen hat oder die Firma Anlagen führt
+  const seePlants = canUse(me, 'maschinen'), addPlants = canUse(me, 'maschinen', true);
+  const machines = useRows<Machine>('machines', { order: ['name', 'asc'] }, seePlants);
+  const plants = (machines.rows ?? []).filter((m) => m.customer_id === id);
+  const usesPlants = (machines.rows ?? []).some((m) => !!m.customer_id);
   const [dlg, setDlg] = useState<null | 'edit' | 'site' | Site>(null);
   const { confirm, dialog } = useConfirm();
   const c = cust.rows?.[0];
@@ -126,6 +133,19 @@ function Detail({ edit }: ModProps) {
               <span className="jdate">{dateCH(j.date)}<br /><span className="muted small">{j.start_time}–{j.end_time}</span></span>
               <span className="lmain"><b>{j.title}</b><span className="muted small">{crewOf(j).map(name).join(', ')}</span></span>
               <span className={'pill ' + JOB_STATUS[j.status][1]}>{JOB_STATUS[j.status][0]}</span>
+            </Link>
+          ))}
+        </section>
+      )}
+
+      {seePlants && (plants.length > 0 || (addPlants && usesPlants)) && (
+        <section className="card">
+          <div className="sechead"><h2>Anlagen</h2>{addPlants && <Link className="btn sm" to={`/m/maschinen?kunde=${c.id}`}><Icon name="plus" size={16} />Anlage</Link>}</div>
+          {!plants.length && <p className="muted">Noch keine Anlagen bei diesem Kunden (z. B. Heizung, Lift, Lüftung, Brandschutz).</p>}
+          {plants.map((m) => (
+            <Link key={m.id} to={`/m/maschinen/${m.id}`} className="jrow">
+              <span className="lmain"><b>{m.name}</b><span className="muted small">{[m.kind, sites.rows?.find((x) => x.id === m.site_id)?.name, makerModel(m)].filter(Boolean).join(' · ') || '–'}</span></span>
+              <DuePill label="Wartung" date={m.service_date} />
             </Link>
           ))}
         </section>

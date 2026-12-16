@@ -45,6 +45,8 @@ export interface Job extends Row {
   team_ids: string[];
   /** Einsatz aus einem Servicevertrag (0014_vertraege.sql) */
   contract_id?: string | null;
+  /** Wartungsauftrag für eine Anlage (0045_anlagen.sql): erledigt = Eintrag im Protokoll der Anlage */
+  machine_id?: string | null;
 }
 /** Alle Mitarbeitenden eines Auftrags: die verantwortliche Person zuerst, dann die weiteren */
 export const crewOf = (j: Pick<Job, 'assignee_id' | 'team_ids'>): string[] =>
@@ -71,9 +73,13 @@ export interface StockItem extends Row { name: string; sku: string | null; unit:
 export interface StockMove extends Row { item_id: string; qty: number; note: string | null; job_id: string | null; profile_id: string | null }
 /** shared_with: «freigegeben für» weitere Personen (0018_rechte_personen.sql) */
 export interface Vehicle extends Row { plate: string; make: string | null; model: string | null; driver_id: string | null; shared_with?: string[]; mfk_date: string | null; service_date: string | null; km: number | null; insurance: string | null; notes: string | null; doc_path: string | null }
-export interface Machine extends Row { name: string; kind: string | null; serial: string | null; location: string | null; assignee_id: string | null; shared_with?: string[]; service_date: string | null; interval_months: number | null; notes: string | null; doc_path: string | null }
+export interface Machine extends Row { name: string; kind: string | null; serial: string | null; location: string | null; assignee_id: string | null; shared_with?: string[]; service_date: string | null; interval_months: number | null; notes: string | null; doc_path: string | null;
+  /** Anlage beim Kunden (0045_anlagen.sql): Kunde und Einsatzort/Liegenschaft; leer = eigenes Gerät */
+  customer_id?: string | null; site_id?: string | null; maker?: string | null; model?: string | null; built_year?: number | null; warranty_until?: string | null }
 export type ServiceKind = 'service' | 'mfk' | 'reparatur' | 'pruefung';
-export interface ServiceLog extends Row { vehicle_id: string | null; machine_id: string | null; kind: ServiceKind; date: string; km: number | null; cost: number | null; note: string | null; created_by: string | null }
+export interface ServiceLog extends Row { vehicle_id: string | null; machine_id: string | null; kind: ServiceKind; date: string; km: number | null; cost: number | null; note: string | null; created_by: string | null;
+  /** vom erledigten Wartungsauftrag (0045_anlagen.sql), setzt nur die Datenbank */
+  job_id?: string | null }
 export type ReceiptKind = 'tankkarte' | 'tanken' | 'quittung';
 /** Tankbeleg oder Quittung zu einem Fahrzeug (0009_fahrzeug_belege.sql) */
 export interface VehicleReceipt extends Row { vehicle_id: string | null; plate: string; profile_id: string | null; kind: ReceiptKind; date: string; km: number; amount: number | null; note: string | null; file_path: string; file_name: string | null }
