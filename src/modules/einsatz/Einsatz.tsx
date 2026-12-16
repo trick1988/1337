@@ -16,6 +16,7 @@ import { JobDialog, type JobDraft } from './JobDialog';
 import { JobMaterial } from '../lager/dialogs';
 import { JobBiocides } from '../biozid/dialogs';
 import { CompleteDialog } from './Rapport';
+import { NotifyDialog } from './Notify';
 import { openFile } from '../../lib/files';
 import { DayRoute, CUP_ICON, TEAM_ICON, type RoutePerson } from './DayRoute';
 import { DayTimeline } from './DayTimeline';
@@ -311,6 +312,7 @@ function JobDetail({ edit }: ModProps) {
   const dayJobs = useRows<Job>('jobs', { eq: { date: j?.date ?? '-' } }, !!j);
   const docs = useRows<CustomerDoc>('customer_documents', { eq: { job_id: id } }, canUse(me, 'kunden') || canUse(me, 'einsatzplanung', true));
   const [editing, setEditing] = useState(false);
+  const [notify, setNotify] = useState(false);
   const { confirm, dialog } = useConfirm();
   const st = useStatus(() => void job.reload());
   const s = useMemo(() => sites.rows?.find((x) => x.id === j?.site_id), [sites.rows, j]);
@@ -346,7 +348,12 @@ function JobDetail({ edit }: ModProps) {
             {edit && <button className="btn" onClick={() => void st.set(j, 'abgesagt')}>Absagen</button>}
           </div>
         )}
-        {canStatus && (j.status === 'erledigt' || j.status === 'abgesagt') && <div><button className="btn sm" onClick={() => void st.set(j, 'geplant')}>Wieder öffnen</button></div>}
+        {canStatus && (j.status === 'erledigt' || j.status === 'abgesagt') && (
+          <div className="row wrap">
+            {j.status === 'erledigt' && <button className="btn sm" onClick={() => setNotify(true)}><Icon name="bell" size={16} />Meldung senden</button>}
+            <button className="btn sm" onClick={() => void st.set(j, 'geplant')}>Wieder öffnen</button>
+          </div>
+        )}
       </section>
 
       <div className="cogrid">
@@ -381,6 +388,7 @@ function JobDetail({ edit }: ModProps) {
           onClose={() => setEditing(false)} onData={() => { void customers.reload(); void sites.reload(); }}
           onSaved={(_j, note) => { setEditing(false); toast(note ? `${note} Auftrag gespeichert.` : 'Gespeichert.'); void job.reload(); }} />
       )}
+      {notify && <NotifyDialog job={j} customer={c} site={s} onClose={() => { setNotify(false); void docs.reload(); }} />}
       {st.dialog}
       {dialog}
     </AppShell>

@@ -26,7 +26,7 @@ export default function Settings() {
     rates: booked('einsatzplanung', 'buchhaltung'),
     vat: booked('buchhaltung', 'einsatzplanung', 'vertraege'),
     invoice: booked('buchhaltung', 'einsatzplanung', 'vertraege', 'anfragen'),
-    mail: booked('buchhaltung', 'anfragen'),
+    mail: booked('buchhaltung', 'anfragen', 'einsatzplanung'),
     work: booked('zeiterfassung', 'buchhaltung', 'cockpit')
   };
   const anyForm = Object.values(show).some(Boolean);
@@ -59,7 +59,7 @@ export default function Settings() {
     setF({
       mail_from: c?.mail_from ?? '', mail_name: c?.mail_name ?? '', smtp_host: c?.smtp_host ?? '', smtp_port: String(c?.smtp_port ?? 465), smtp_user: c?.smtp_user ?? '',
       hourly_rate: String(c?.hourly_rate ?? 120), travel_fee: String(c?.travel_fee ?? 0), vat_rate: String(c?.vat_rate ?? 8.1), payment_days: String(c?.payment_days ?? 30),
-      weekly_hours: String(c?.weekly_hours ?? 42), iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', invoice_text: c?.invoice_text ?? ''
+      weekly_hours: String(c?.weekly_hours ?? 42), central_email: c?.central_email ?? '', iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', invoice_text: c?.invoice_text ?? ''
     });
   }, [rows]);
   const set = (k: string) => (e: { target: { value: string } }) => setF((o) => ({ ...o!, [k]: e.target.value }));
@@ -86,11 +86,12 @@ export default function Settings() {
     if (nums.some(([, v]) => !Number.isFinite(v) || v < 0)) { setMsg('Bitte die Zahlen prüfen.'); return false; }
     if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return false; }
     if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return false; }
+    if (f.central_email.trim() && !validMail(f.central_email)) { setMsg('Bitte die E-Mail der Zentrale prüfen.'); return false; }
     const me2 = show.mail ? mailCheck() : null; if (me2) { setMailErr(me2); setMsg('Bitte die Angaben zum E-Mail-Versand prüfen (siehe oben).'); return false; }
     setBusy(true);
     try {
       const mailRow = { mail_mode: mailMode, mail_bcc: mailBcc, smtp_port: Number(f.smtp_port) === 587 ? 587 : 465, smtp_host: f.smtp_host.trim().toLowerCase() || null, ...Object.fromEntries(['mail_from', 'mail_name', 'smtp_user'].map((k) => [k, f[k].trim() || null])) };
-      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...mailRow, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
+      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...mailRow, central_email: f.central_email.trim().toLowerCase() || null, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
       if (cur) await backend.update('company_settings', cur.id, row); else await backend.insert('company_settings', row);
       // Passwort des Postfachs: verschlüsselt speichern oder entfernen (nie zurücklesbar)
       if (pwDrop) { setPwSet(await backend.setMailPassword('')); setPwDrop(false); }
@@ -132,6 +133,8 @@ export default function Settings() {
               <div className="fl"><label htmlFor="s-h">Stundenansatz (Fr.)</label><input id="s-h" inputMode="decimal" value={f.hourly_rate} onChange={set('hourly_rate')} /></div>
               <div className="fl"><label htmlFor="s-t">Anfahrtspauschale (Fr.)</label><input id="s-t" inputMode="decimal" value={f.travel_fee} onChange={set('travel_fee')} /><span className="muted small">0 = keine</span></div>
             </div>
+            <div className="fl"><label htmlFor="s-ze">E-Mail der Zentrale</label><input id="s-ze" type="email" maxLength={200} value={f.central_email} onChange={set('central_email')} placeholder="z. B. zentrale@firma.ch" />
+              <span className="muted small">Beim Abschliessen eines Auftrags kann man freiwillig «Meldung an …» wählen, auch an die Zentrale. Die E-Mail geht über das Postfach unter «E-Mail-Versand» (Direkt aus Trick2). Leer = Zentrale nicht wählbar.</span></div>
           </section>}
           {show.rates && <FlatRatesCard />}
           {show.vat && <section className="card" aria-label="Mehrwertsteuer">

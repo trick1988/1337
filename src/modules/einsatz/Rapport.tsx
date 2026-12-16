@@ -16,6 +16,7 @@ import { UseDialog } from '../biozid/dialogs';
 import { BookDialog, qtyFmt } from '../lager/dialogs';
 import { hours, toMin } from '../shared';
 import { billError, billPayload, BillPicker, billSummary, startBill, type BillState } from './BillPicker';
+import { emptySel, mailOn, notifyText, NotifyPicker, selError, sendNotify, usePickPeople, type NotifyOpts, type NotifySel } from './Notify';
 
 interface Ctx { customer?: Customer; site?: Site; rates: FlatRate[]; st: CompanySettings | null; moves: { name: string; unit: string; qty: number }[]; biocides?: BiocideUse[]; checks?: { total: number; bad: { code: string; label: string; status: string; note: string | null }[] } }
 
@@ -227,6 +228,19 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
   const [bill, setBill] = useState<BillState | null>(null);
   const free = me.profile.role === 'admin' || !!me.profile.price_free;
   const showBill = job.billing === 'rechnung' && !!job.customer_id;
+  // «Meldung an …»: freiwillig, nichts vorgewählt (Notify.tsx)
+  const pick = usePickPeople();
+  const [sel, setSel] = useState<NotifySel>(emptySel);
+  const nOpts: NotifyOpts | null = ctx && {
+    central: ctx.st?.central_email ?? '',
+    customer: job.customer_id ? { name: ctx.customer?.name ?? 'Kunde', email: ctx.customer?.email ?? '' } : null,
+    contactEmail: job.contact_email ?? '',
+    people: pick,
+    rapport: !!job.customer_id,
+    invoice: showBill,
+    mail: mailOn(ctx.st),
+    isAdmin: me.profile.role === 'admin'
+  };
   const reload = () => {
     void loadCtx(job, me).catch(() => ({ moves: [], rates: [], st: null }) as Ctx)
       .then((c) => { setCtx(c); setBill((b) => b ?? startBill(c.rates, free, job.bill_mode, c.st?.bill_mode)); });
@@ -251,7 +265,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
 
   /** Schliessen ohne Abschluss: mit Fotos, Unterschrift oder neuem Text erst nachfragen (ein Tipp neben den Dialog genügt sonst) */
   async function leave() {
-    const dirty = photos.length > 0 || !!r.sig || r.finding.trim() !== '' || r.work.trim() !== (job.report ?? '').trim() || !!bill?.items.length;
+    const dirty = photos.length > 0 || !!r.sig || r.finding.trim() !== '' || r.work.trim() !== (job.report ?? '').trim() || !!bill?.items.length || sel.rows.length > 0;
     if (dirty && !busy) {
       const what = photos.length ? `${photos.length === 1 ? 'Das Foto' : `Die ${photos.length} Fotos`} und die Eingaben gehen` : 'Die Eingaben gehen';
       if (!(await confirm(`Rapport schliessen, ohne abzuschliessen? ${what} verloren.`, 'Verwerfen'))) return;
@@ -266,12 +280,15 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
     // Abrechnung vor dem Hochladen prüfen, sonst bliebe bei einem Fehler ein Rapport ohne Abschluss liegen
     const billErr = showBill && bill ? billError(bill, free) : null;
     if (billErr) { setErr(billErr); return; }
+    // Meldung vorher prüfen: nach dem Abschliessen lässt sie sich nur noch im Auftrag korrigieren
+    const selErr = nOpts && sel.rows.length ? selError(sel, nOpts) : null;
+    if (selErr) { setErr(selErr); return; }
     const billText = showBill && bill ? billSummary(bill) : undefined;
+    const company = { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null };
     try {
       let path: string | null = null, fname: string | null = null;
       if (job.customer_id && ctx) {
         setBusy('Rapport wird erstellt …');
-        const company = { name: me.company?.name ?? 'Trick2', address: me.company?.address ?? null };
         const tech = (crewOf(job).length ? crewOf(job) : [me.profile.id]).map(name).join(', ');
         const logo = await companyLogo();
         let blob = await buildPdf(job, ctx, r, company, tech, logo, photos, billText);
@@ -292,14 +309,23 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
       const res = await backend.rpc<{ document_id: string | null; invoice_number: string | null; price_open?: boolean }>('complete_job',
         { j: job.id, rep, t_start: r.start, t_end: r.end, path, fname, bill: showBill && bill ? billPayload(bill, free) : null });
       const withPics = res.document_id && photos.length ? ` mit ${photos.length === 1 ? '1 Foto' : `${photos.length} Fotos`}` : '';
-      toast(`Erledigt. ${res.document_id ? `Rapport${withPics} beim Kunden unter «Dokumente» abgelegt.` : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt${res.price_open ? ' (Preis noch offen, bitte in der Buchhaltung eintragen)' : ''}.` : ''}`);
+      const done = `Erledigt. ${res.document_id ? `Rapport${withPics} beim Kunden unter «Dokumente» abgelegt.` : 'Rapport gespeichert.'}${res.invoice_number ? ` Rechnungsentwurf ${res.invoice_number} erstellt${res.price_open ? ' (Preis noch offen, bitte in der Buchhaltung eintragen)' : ''}.` : ''}`;
+      if (!sel.rows.length || !nOpts) { toast(done); onDone(); return; }
+      // Der Auftrag ist erledigt; klappt die Meldung nicht, lässt sie sich im Auftrag nochmals senden
+      setBusy('Meldung wird gesendet …');
+      try {
+        const { res: n, note } = await sendNotify(job.id, sel, nOpts, { settings: ctx?.st ?? null, company, customer: ctx?.customer ?? null, site: ctx?.site ?? null });
+        toast(`${done} ${notifyText(n, note)}`, n.failed.length > 0 && !n.sent.length);
+      } catch (e) {
+        toast(`${done} Die Meldung konnte nicht gesendet werden: ${(e as Error).message} Im Auftrag unter «Meldung senden» nochmals versuchen.`, true);
+      }
       onDone();
     } catch (e) { setErr((e as Error).message); setBusy(null); }
   }
 
   return (
     <Modal title={`Rapport: ${job.title}`} onClose={() => void leave()} wide
-      footer={<><button className="btn" onClick={() => void leave()}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx || !!adding}>{busy ?? 'Abschliessen und Rapport ablegen'}</button></>}>
+      footer={<><button className="btn" onClick={() => void leave()}>Abbrechen</button><button className="btn pri" onClick={() => void submit()} disabled={!!busy || !ctx || !!adding}>{busy ?? (sel.rows.length ? 'Abschliessen und melden' : 'Abschliessen und Rapport ablegen')}</button></>}>
       {!ctx ? <Spinner /> : (
         <div className="form">
           <p className="muted small">{[ctx.customer?.name, addr(ctx.site)].filter(Boolean).join(' · ') || 'Ohne Kunde'} · {dateCH(job.date)}</p>
@@ -353,6 +379,7 @@ export function CompleteDialog({ job, onClose, onDone }: { job: Job; onClose: ()
           )}
           <p className={'billnote ' + job.billing}>{job.billing === 'rechnung' ? `Mit Rechnung: Nach dem Abschliessen entsteht ein Rechnungsentwurf ${bill?.mode === 'pauschal' ? 'mit den gewählten Pauschalen' : 'mit Arbeitszeit und Material'} für die Buchhaltung.` : 'Ohne Rechnung: Es wird nur der Rapport abgelegt.'}</p>
           {!job.customer_id && <p className="warn">Dieser Auftrag hat keinen Kunden. Der Rapport wird nur am Auftrag gespeichert (ohne PDF und Fotos).</p>}
+          {nOpts && <NotifyPicker value={sel} onChange={(s) => { setSel(s); setErr(null); }} opts={nOpts} disabled={!!busy} />}
           <ErrorBox msg={err} />
         </div>
       )}

@@ -7,18 +7,19 @@ import { isPersonModule } from './modules';
 import { totals } from '../modules/buchhaltung/invoice';
 import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
+import { customerMail, internalMail, firstName, readTargets, MAX_MESSAGE, type NotifyInfo } from '../../supabase/functions/trick2-mail/notify';
 
 interface Ctx {
   store: () => { data: Record<string, Row[]>; files: Record<string, string>; seq: number; defectNo?: Record<string, number>; guardNo?: Record<string, number>; keyNo?: Record<string, number> };
   me: () => (Profile & { perms: PermMap }) | null;
   company: (id: string) => { status: string; modules: ModuleKey[]; name: string };
-  people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { perms?: PermMap })[];
+  people: () => (Pick<Profile, 'id' | 'company_id' | 'active' | 'role' | 'payroll' | 'fleet_all' | 'price_free' | 'full_name'> & { email?: string; perms?: PermMap })[];
   done: () => Promise<void>;
   wait: () => Promise<void>;
   /** Eine Datei wird gelöscht (für die Sicherung der Demo) */
   fileGone?: (path: string, url: string) => void;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'notifyJob' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi'>;
 
 // Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
 // Andere Adressen sucht die Demo direkt dort (falls erreichbar).
@@ -55,7 +56,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null },
   documents: { valid_until: null, note: null, plan_id: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, treuhand: {},
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, central_email: null, treuhand: {},
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: {}, exp_flats: [] },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -702,6 +703,9 @@ export function demoData(ctx: Ctx): DataApi {
     if (host != null && !validMailHost(host)) fail('Bitte den Postausgangsserver prüfen.');
     if (x.smtp_port != null && ![465, 587].includes(Number(x.smtp_port))) fail('Nur Port 465 (SSL) oder 587 (STARTTLS).');
     if (user != null && (user.length > 200 || /[\r\n]/.test(user))) fail('Bitte den Benutzernamen prüfen.');
+    // Zentrale für «Meldung an …» (cs_central_email in 0040_meldung.sql)
+    const central = txt(x.central_email);
+    if (central != null && (central.length > 200 || !validMail(central) || central !== central.trim())) fail('Bitte die E-Mail der Zentrale prüfen.');
   }
   // E-Mail-Versand: das Passwort speichert die Demo nie, nur dass eins hinterlegt wurde
   const mailSecrets = () => (S().data.mail_secrets ??= []);
@@ -717,8 +721,42 @@ export function demoData(ctx: Ctx): DataApi {
     if (!mailSecrets().some((x) => x.company_id === co)) fail('Bitte in den Einstellungen das Passwort des Postfachs speichern.');
     return { co: co!, from, bcc: st.mail_bcc !== false };
   }
-  function mailLog(co: string, invoice_id: string | null, kind: MailKind | 'test', to: string[], subject: string) {
-    rowsOf('mail_log').push({ id: newId(), company_id: co, created_at: new Date().toISOString(), invoice_id, kind, recipients: to.join(', '), subject, sent_by: uid() });
+  function mailLog(co: string, invoice_id: string | null, kind: MailKind | 'test' | 'meldung', to: string[], subject: string, job_id: string | null = null) {
+    rowsOf('mail_log').push({ id: newId(), company_id: co, created_at: new Date().toISOString(), invoice_id, job_id, kind, recipients: to.join(', '), subject, sent_by: uid() });
+  }
+  // «Meldung an …» nach dem Einsatz (wie job_notify_info und job_notify_push in 0040_meldung.sql und die Aktion job_notify in trick2-mail)
+  function notifyJobOf(id: unknown) {
+    const co = myCo() ?? fail('Auftrag nicht gefunden.');
+    const jb = rowsOf('jobs').find((y) => y.id === id && y.company_id === co) ?? fail('Auftrag nicht gefunden.');
+    if (!((has('einsatzplanung', true) && jobVisible(jb)) || (onCrew(jb) && has('einsatzplanung')))) fail('Auftrag nicht gefunden.');
+    if (jb.status !== 'erledigt') fail('Eine Meldung ist erst möglich, wenn der Auftrag erledigt ist.');
+    return { co, jb };
+  }
+  function jobNotifyInfo(id: unknown) {
+    const { co, jb } = notifyJobOf(id);
+    const st = { ...SETTINGS_DEFAULT, ...(rowsOf('company_settings').find((y) => y.company_id === co) ?? {}) } as Record<string, unknown>;
+    const cu = jb.customer_id ? rowsOf('customers').find((y) => y.id === jb.customer_id && y.company_id === co) : undefined;
+    const si = jb.site_id ? rowsOf('sites').find((y) => y.id === jb.site_id && y.company_id === co) : undefined;
+    const newest = (a: Row, b: Row) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''));
+    const doc = rowsOf('customer_documents').filter((d) => d.job_id === jb.id && d.company_id === co && d.kind === 'rapport').sort(newest)[0];
+    const inv = rowsOf('invoices').filter((d) => d.job_id === jb.id && d.company_id === co && d.kind === 'rechnung' && ['entwurf', 'versendet'].includes(String(d.status))).sort(newest)[0];
+    const pname = (pid: unknown) => ctx.people().find((p) => p.id === pid)?.full_name;
+    const str = (v: unknown) => String(v ?? '');
+    return {
+      company_id: co,
+      job: { id: jb.id, title: str(jb.title), date: str(jb.date), start_time: str(jb.start_time), end_time: str(jb.end_time), report: str(jb.report), billing: jb.billing,
+        contact_name: str(jb.contact_name), contact_email: str(jb.contact_email),
+        crew: [jb.assignee_id, ...(Array.isArray(jb.team_ids) ? jb.team_ids : [])].map(pname).filter((n): n is string => !!n) },
+      customer: cu ? { id: cu.id, name: str(cu.name), email: str(cu.email) } : null,
+      site: si ? { name: str(si.name), street: str(si.street), zip: str(si.zip), city: str(si.city) } : null,
+      central_email: str(st.central_email),
+      // Demo: der Versand wird nur simuliert, das Postfach gilt als eingerichtet
+      mail_ready: true,
+      rapport: doc ? { path: str(doc.file_path), name: str(doc.file_name) } : null,
+      invoice: inv ? { ...inv } : null,
+      sent: rowsOf('mail_log').filter((l) => l.job_id === jb.id && l.company_id === co).sort(newest).slice(0, 20)
+        .map((l) => ({ at: str(l.created_at), recipients: str(l.recipients), subject: str(l.subject), by: pname(l.sent_by) ?? '' }))
+    };
   }
   // wie doc_template_guard in 0028_vorlagen.sql
   function tplGuard(t: Table, x: Row, old?: Row) {
@@ -1949,6 +1987,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (fn.startsWith('defect_')) return (await defectRpc(fn, args)) as never;
       if (fn.startsWith('guard_')) return (await guardRpc(fn, args)) as never;
       if (fn.startsWith('key_')) return (await keyRpc(fn, args)) as never;
+      if (fn === 'job_notify_info') return jobNotifyInfo(args.p_job) as never;
       // Zonenplan an die zuständigen Personen verteilen (wie zone_plan_deliver in 0030_zonen_zuweisen.sql)
       if (fn === 'zone_plan_deliver') {
         const co = myCo();
@@ -2201,6 +2240,52 @@ export function demoData(ctx: Ctx): DataApi {
       mailLog(co, null, 'test', [from], 'Test-E-Mail');
       await ctx.done();
       return { from, to: [from], bcc: false, demo: true };
+    },
+    async notifyJob(input) {
+      const info = jobNotifyInfo(input.job_id) as unknown as NotifyInfo;
+      const tg = readTargets(input.targets, info);
+      const targets = typeof tg === 'string' ? fail(tg) : tg;
+      if (input.message.length > MAX_MESSAGE) fail(`Die Nachricht ist zu lang (höchstens ${MAX_MESSAGE} Zeichen).`);
+      const co = info.company_id;
+      const person = (id: string) => ctx.people().find((p) => p.id === id && p.company_id === co && p.active && p.role !== 'superadmin')
+        ?? fail('Eine gewählte Person gehört nicht (mehr) zur Firma.');
+      targets.forEach((t) => { if (t.type === 'person') person(t.id); });
+      if (targets.some((t) => t.type === 'kunde' && t.rechnung) && !input.invoice_pdf?.size) fail('Das PDF der Rechnung fehlt oder ist zu gross (höchstens 4.5 MB).');
+      await ctx.wait();
+      const jb = rowsOf('jobs').find((y) => y.id === input.job_id)!;
+      const sender = ctx.me()?.full_name ?? '', company = ctx.company(co).name;
+      // Push wie job_notify_push: nicht an sich selbst, höchstens eine pro Person und Auftrag in 10 Minuten
+      const box = rowsOf('push_outbox'), before = box.length, soon = Date.now() - 600e3;
+      targets.forEach((t) => {
+        if (t.type !== 'person' || box.some((b) => b.profile_id === t.id && b.kind === 'job' && b.op === 'done' && b.ref === jb.id && Date.parse(String(b.created_at)) > soon)) return;
+        pushAdd(co, t.id, 'job', 'done', jb.id, { ...jobData(jb), by: sender });
+      });
+      const sent: { label: string; to: string[] }[] = [];
+      for (const t of targets) {
+        const rapport = t.rapport && !!info.rapport;
+        let to: string[], label: string, m: { subject: string };
+        if (t.type === 'kunde') {
+          to = t.to; label = `Kunde (${info.customer?.name ?? ''})`;
+          m = customerMail(info, { sender, company, message: input.message, rapport, rechnung: t.rechnung });
+        } else if (t.type === 'zentrale') {
+          to = [info.central_email.trim().toLowerCase()]; label = 'Zentrale';
+          m = internalMail(info, { greet: '', sender, company, message: input.message, rapport });
+        } else {
+          const p = person(t.id);
+          if (!validMail(String(p.email ?? ''))) continue;
+          to = [String(p.email).toLowerCase()]; label = p.full_name;
+          m = internalMail(info, { greet: firstName(p.full_name), sender, company, message: input.message, rapport });
+        }
+        const withInv = t.type === 'kunde' && t.rechnung;
+        mailLog(co, withInv ? info.invoice!.id : null, withInv ? 'rechnung' : 'meldung', to, m.subject, jb.id);
+        if (withInv) {
+          const inv = rowsOf('invoices').find((y) => y.id === info.invoice!.id);
+          if (inv && inv.status === 'entwurf') Object.assign(inv, { status: 'versendet', sent_at: todayISO() });
+        }
+        sent.push({ label, to });
+      }
+      await ctx.done();
+      return { mail: true, pushed: box.length - before, sent, failed: [], from: 'info@muster-sb.example', demo: true };
     },
     async sendMail(input) {
       const { co, from, bcc } = mailSetup(false);

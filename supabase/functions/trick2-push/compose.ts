@@ -4,7 +4,7 @@
 // Person zu einer Push-Nachricht («5 Änderungen in Ihrer Planung»).
 
 export type PushKind = 'job' | 'shift' | 'zone' | 'test';
-export type PushOp = 'new' | 'moved' | 'changed' | 'removed' | 'cancelled' | 'test';
+export type PushOp = 'new' | 'moved' | 'changed' | 'removed' | 'cancelled' | 'test' | 'done';
 export interface PushMsg {
   id?: number;
   kind: PushKind;
@@ -44,12 +44,14 @@ export function render(m: PushMsg): PushText {
   const d = m.data ?? {};
   const url = urlOf(m);
   if (m.kind === 'job') {
-    const title = { new: 'Neuer Einsatz', moved: 'Einsatz verschoben', changed: 'Einsatz geändert', removed: 'Einsatz entfernt', cancelled: 'Einsatz abgesagt', test: 'Einsatz' }[m.op];
+    const title = { new: 'Neuer Einsatz', moved: 'Einsatz verschoben', changed: 'Einsatz geändert', removed: 'Einsatz entfernt', cancelled: 'Einsatz abgesagt', test: 'Einsatz', done: 'Auftrag erledigt' }[m.op];
+    // «Meldung an …» nach dem Einsatz (0040_meldung.sql): wer ihn abgeschlossen hat
+    if (m.op === 'done') return { title, body: join(d.title, when(d), d.place, d.by ? `gemeldet von ${s(d.by)}` : ''), url };
     const from = m.op === 'moved' && d.from_date ? `bisher ${[dayCH(d.from_date), hm(d.from_start)].filter(Boolean).join(' ')}` : '';
     return { title, body: join(d.title, when(d), d.place, from), url };
   }
   if (m.kind === 'shift') {
-    const title = { new: 'Neue Schicht', moved: 'Schicht verschoben', changed: 'Schicht geändert', removed: 'Schicht gelöscht', cancelled: 'Schicht gelöscht', test: 'Schicht' }[m.op];
+    const title = { new: 'Neue Schicht', moved: 'Schicht verschoben', changed: 'Schicht geändert', removed: 'Schicht gelöscht', cancelled: 'Schicht gelöscht', test: 'Schicht', done: 'Schicht' }[m.op];
     const from = m.op === 'moved' && d.from_date ? `bisher ${when({ date: d.from_date, start: d.from_start, end: d.from_end })}` : '';
     return { title, body: join(when(d), d.label, from), url };
   }
@@ -70,7 +72,8 @@ export function merge(msgs: PushMsg[]): PushMsg[] {
   const out: (PushMsg | null)[] = [];
   const at = new Map<string, number>();
   for (const m of sorted) {
-    const key = m.ref ? `${m.kind}:${m.ref}` : null;
+    // «erledigt» bleibt eine eigene Mitteilung (nicht mit Änderungen am Einsatz zusammengefasst)
+    const key = m.ref ? `${m.kind}:${m.ref}${m.op === 'done' ? ':done' : ''}` : null;
     const i = key != null ? at.get(key) : undefined;
     const prev = i != null ? out[i] : null;
     if (i == null || key == null) { if (key) at.set(key, out.length); out.push(m); continue; }
@@ -108,7 +111,7 @@ export function compose(msgs: PushMsg[]): PushPayload | null {
   if (kinds.size === 1 && ops.size === 1) {
     const k = list[0].kind, o = list[0].op;
     if (k === 'shift') title = o === 'new' ? `${n} neue Schichten` : o === 'removed' ? `${n} Schichten gelöscht` : `${n} Schichten geändert`;
-    if (k === 'job') title = o === 'new' ? `${n} neue Einsätze` : o === 'removed' ? `${n} Einsätze entfernt` : o === 'cancelled' ? `${n} Einsätze abgesagt` : `${n} Einsätze geändert`;
+    if (k === 'job') title = o === 'done' ? `${n} Aufträge erledigt` : o === 'new' ? `${n} neue Einsätze` : o === 'removed' ? `${n} Einsätze entfernt` : o === 'cancelled' ? `${n} Einsätze abgesagt` : `${n} Einsätze geändert`;
     if (k === 'zone') title = `${n} Zonenpläne`;
   }
   const lines = texts.slice(0, 4).map((t) => `${t.title}: ${t.body}`);

@@ -295,6 +295,11 @@ export function supabaseBackend(url: string, key: string): Backend {
       const r = await invoke({ action: 'test' }, 'trick2-mail');
       return { from: r.from, to: r.to, bcc: false };
     },
+    async notifyJob(input) {
+      const invoice_pdf = input.invoice_pdf ? await blobBase64(input.invoice_pdf) : undefined;
+      const r = await invoke({ action: 'job_notify', job_id: input.job_id, targets: input.targets, message: input.message, invoice_pdf }, 'trick2-mail');
+      return { mail: !!r.mail, pushed: Number(r.pushed ?? 0), sent: r.sent ?? [], failed: r.failed ?? [], from: r.from };
+    },
     async setMailPassword(password) { return !!check(await sb.rpc('set_mail_password', { pw: password })); },
     async mailPasswordSet() { return !!check(await sb.rpc('mail_password_set')); },
     geocode: (p) => cachedGeocode(p, geocodeSwiss),

@@ -127,6 +127,8 @@ export interface CompanySettings extends Row { iban: string | null; email: strin
   km_rate?: number; exp_receipt_min?: number | null; exp_limits?: Partial<Record<ClaimCategory, number>>; exp_flats?: FlatAllowance[];
   /** E-Mail-Versand der Belege (0011_mailversand.sql): eigenes Mail-Programm oder direkt über das Postfach der Firma */
   mail_mode?: MailMode; mail_from?: string | null; mail_name?: string | null; smtp_host?: string | null; smtp_port?: number; smtp_user?: string | null; mail_bcc?: boolean;
+  /** E-Mail der Zentrale für «Meldung an …» nach dem Einsatz (0040_meldung.sql) */
+  central_email?: string | null;
   /** Treuhand-Export (0022_treuhand.sql): Name und E-Mail der Treuhand, eigene Kontonummern */
   treuhand?: TreuhandSettings | null }
 /** Treuhand und Kontenplan für den Export: nur abweichende Kontonummern (Schlüssel wie ACCOUNTS in treuhand.ts) */
@@ -383,4 +385,21 @@ export type KeyMoveKind = 'neu' | 'geaendert' | 'ausgabe' | 'rueckgabe' | 'ueber
 export interface KeyMove extends Row {
   key_id: string; batch: string | null; kind: KeyMoveKind; to_id: string | null; to_name: string; from_name: string; due_at: string | null;
   note: string; sign_path: string | null; signer: string; profile_id: string | null; person_name: string;
+}
+
+// ---------- Meldung nach dem Einsatz (0040_meldung.sql) ----------
+/** Angaben für «Meldung an …» (job_notify_info): nur für erledigte Aufträge und wer sie abschliessen darf */
+export interface JobNotifyInfo {
+  company_id: string;
+  job: { id: string; title: string; date: string; start_time: string; end_time: string; report: string; billing: 'rechnung' | 'ohne'; contact_name: string; contact_email: string; crew: string[] };
+  customer: { id: string; name: string; email: string } | null;
+  site: { name: string; street: string; zip: string; city: string } | null;
+  central_email: string;
+  /** Postfach der Firma eingerichtet (sonst nur Push an Mitarbeitende) */
+  mail_ready: boolean;
+  rapport: { path: string; name: string } | null;
+  /** Rechnung zum Auftrag (Entwurf oder versendet) für das PDF */
+  invoice: Invoice | null;
+  /** bisher gesendete Meldungen (neueste zuerst) */
+  sent: { at: string; recipients: string; subject: string; by: string }[];
 }

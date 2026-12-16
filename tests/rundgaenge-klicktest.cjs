@@ -366,7 +366,7 @@ function cameraFile(text) {
   await m.goto(URL + '#/m/rundgaenge'); await m.waitForSelector('.objpick');
   ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Handy: Objekt-Auswahl ohne seitliches Scrollen');
   await m.screenshot({ path: S + 'rg-handy-wahl.png', fullPage: true });
-  await m.locator('.objpick .objlist > li > .objbtn', { hasText: 'Hotel Seeblick AG' }).click();
+  await m.locator('.objpick .objsec').last().locator('.objlist > li > .objbtn', { hasText: 'Hotel Seeblick AG' }).click(); // nur die Objekte (am Mittwoch hat Marco dort auch einen Auftrag)
   await m.waitForSelector('.rgcards');
   ok(await m.locator('.rgcard').count() === 1, 'Handy: Hotel gewählt, ein Rundgang');
   // QR-Code an einem anderen Objekt: Rundgang startet dort, das Objekt wechselt mit (auch fürs Wachbuch)

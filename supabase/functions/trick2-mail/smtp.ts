@@ -63,12 +63,14 @@ export interface MailParts {
   subject: string;
   text: string;
   attachment?: { name: string; bytes: Uint8Array; type: string };
+  /** mehrere Anhänge (z. B. Rapport und Rechnung); zusammen mit attachment möglich */
+  attachments?: { name: string; bytes: Uint8Array; type: string }[];
   date?: Date;
   /** «Antworten» geht an diese Adresse (z. B. die Kundin, die das Anfrageformular ausgefüllt hat) */
   replyTo?: string;
 }
 
-/** E-Mail im MIME-Format: Text (UTF-8) und optional ein Anhang */
+/** E-Mail im MIME-Format: Text (UTF-8) und optional Anhänge */
 export function buildMessage(m: MailParts): string {
   const date = (m.date ?? new Date()).toUTCString().replace(/GMT$/, '+0000');
   const domain = m.from.split('@')[1] ?? 'localhost';
@@ -84,11 +86,22 @@ export function buildMessage(m: MailParts): string {
     'MIME-Version: 1.0'
   ];
   const body = wrap76(b64Text(m.text.replace(/\r?\n/g, '\r\n')));
-  if (!m.attachment) {
+  const files = [...(m.attachment ? [m.attachment] : []), ...(m.attachments ?? [])];
+  if (!files.length) {
     return [...head, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', body, ''].join('\r\n');
   }
   const boundary = `=_t2_${crypto.randomUUID().replace(/-/g, '')}`;
-  const fn = safeFileName(m.attachment.name);
+  const parts = files.flatMap((f) => {
+    const fn = safeFileName(f.name);
+    return [
+      `--${boundary}`,
+      `Content-Type: ${f.type}; name="${fn}"`,
+      `Content-Disposition: attachment; filename="${fn}"`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrap76(b64(f.bytes))
+    ];
+  });
   return [
     ...head,
     'Content-Type: multipart/mixed;',
@@ -100,12 +113,7 @@ export function buildMessage(m: MailParts): string {
     'Content-Transfer-Encoding: base64',
     '',
     body,
-    `--${boundary}`,
-    `Content-Type: ${m.attachment.type}; name="${fn}"`,
-    `Content-Disposition: attachment; filename="${fn}"`,
-    'Content-Transfer-Encoding: base64',
-    '',
-    wrap76(b64(m.attachment.bytes)),
+    ...parts,
     `--${boundary}--`,
     ''
   ].join('\r\n');

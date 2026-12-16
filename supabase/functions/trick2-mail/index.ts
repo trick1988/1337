@@ -3,11 +3,14 @@
 // Absender ist die Adresse aus den Einstellungen (z. B. buchhaltung@firma.ch), nicht Trick2.
 // Das Passwort des Postfachs liegt verschlüsselt im Supabase Vault und wird nur hier mit der Service-Rolle gelesen.
 // Aktionen: send (Beleg senden, Admin oder Buchhaltung mit «bearbeiten») · test (Test-E-Mail an die Absenderadresse, nur Admin)
+// «Meldung an …» nach dem Einsatz (0040): job_notify (Zentrale, Mitarbeitende, Kunde mit Rapport und/oder Rechnung; wer den
+//   Auftrag abschliessen darf, prüft die Datenbank in job_notify_info; Mitarbeitende bekommen dazu eine Push-Nachricht)
 // Rechnungen von Trick2 an die Firmen (0021, nur Superadmin): trick2_invoice (Lizenzrechnung senden) · trick2_test (Test-E-Mail)
 //   Absender ist das Postfach aus «Rechnungen» (info@trick2.com), das Passwort liegt im Vault (trick2_mail_secret).
 // Deploy: supabase functions deploy trick2-mail
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildMessage, fromB64, safeFileName, sendSmtp, SmtpError } from './smtp.ts';
+import { customerMail, firstName, internalMail, readTargets, MAX_MESSAGE, type NotifyInfo } from './notify.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -88,6 +91,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return fail('Ungültige Anfrage.'); }
   const action = String(body.action ?? '');
   if (action === 'trick2_invoice' || action === 'trick2_test') return trick2(me, body, action);
+  if (action === 'job_notify') return jobNotify(me, caller, body);
   if (action !== 'send' && action !== 'test') return fail('Unbekannte Aktion.');
 
   // Admin oder Buchhaltung mit «bearbeiten», Firma nicht gesperrt (mail_company prüft das in der Datenbank)
@@ -232,4 +236,138 @@ async function trick2(me: { id: string; role: string }, body: Record<string, unk
       .eq('id', invoiceId);
   }
   return json({ ok: true, from, to, bcc: rcpt.length > to.length });
+}
+
+/** Postfach der Firma für den Versand; Text = Fehlermeldung */
+async function companySmtp(company: string): Promise<string | { from: string; fromName: string; host: string; port: 465 | 587; user: string; pass: string; bcc: boolean }> {
+  const { data: s } = await admin.from('company_settings')
+    .select('email, mail_mode, mail_from, mail_name, smtp_host, smtp_port, smtp_user, mail_bcc').eq('company_id', company).maybeSingle();
+  const setup = 'Der E-Mail-Versand ist noch nicht eingerichtet. Der Admin richtet ihn in den Einstellungen unter «E-Mail-Versand» ein (Direkt aus Trick2).';
+  if (!s || s.mail_mode !== 'smtp') return setup;
+  const from = String(s.mail_from || s.email || '').trim();
+  const host = String(s.smtp_host ?? '').trim().toLowerCase();
+  if (!EMAIL.test(from) || !host) return setup;
+  const { data: pass, error: pe } = await admin.rpc('mail_secret', { c: company });
+  if (pe || !pass) return setup;
+  const { data: co } = await admin.from('companies').select('name').eq('id', company).single();
+  try {
+    const ips = [...await Deno.resolveDns(host, 'A').catch(() => [] as string[]), ...await Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])];
+    if (ips.some(internalIp)) return `Der Mailserver «${host}» ist nicht erlaubt.`;
+  } catch { /* Namensauflösung hier nicht möglich: die Verbindung prüft es */ }
+  return { from, fromName: String(s.mail_name || co?.name || '').trim(), host, port: s.smtp_port === 587 ? 587 : 465, user: String(s.smtp_user || from).trim(), pass: String(pass), bcc: s.mail_bcc !== false };
+}
+
+/**
+ * «Meldung an …» nach dem Einsatz (0040_meldung.sql): Zentrale, Mitarbeitende (E-Mail an die Login-Adresse und Push) und Kunde
+ * (Rapport und/oder Rechnung), jede E-Mail mit eigenen Anhängen. Den Rapport liest die Function selbst aus dem Speicher,
+ * die Rechnung kommt als PDF aus der App (wie beim Rechnungsversand). Ohne eingerichtetes Postfach: nur Push an Mitarbeitende.
+ */
+// deno-lint-ignore no-explicit-any
+async function jobNotify(me: { id: string; role: string; company_id: string | null }, caller: any, body: Record<string, unknown>): Promise<Response> {
+  const jobId = String(body.job_id ?? '');
+  if (!UUID.test(jobId)) return fail('Auftrag fehlt.');
+  const { data: info, error: ie } = await caller.rpc('job_notify_info', { p_job: jobId });
+  if (ie || !info) return fail(ie?.message?.slice(0, 200) || 'Auftrag nicht gefunden.', 403);
+  const inf = info as NotifyInfo;
+  const targets = readTargets(body.targets, inf);
+  if (typeof targets === 'string') return fail(targets);
+  const message = String(body.message ?? '');
+  if (message.length > MAX_MESSAGE) return fail(`Die Nachricht ist zu lang (höchstens ${MAX_MESSAGE} Zeichen).`);
+  const company = inf.company_id;
+
+  // Mitarbeitende: nur aktive Personen der eigenen Firma, Adresse aus dem Profil
+  const ids = targets.flatMap((t) => (t.type === 'person' ? [t.id] : []));
+  if (ids.some((x) => !UUID.test(x))) return fail('Unbekannte Person.');
+  const { data: ppl } = ids.length
+    ? await admin.from('profiles').select('id, full_name, email, active, company_id, role').in('id', ids)
+    : { data: [] as { id: string; full_name: string; email: string; active: boolean; company_id: string; role: string }[] };
+  const people = new Map((ppl ?? []).filter((p) => p.active && p.company_id === company && p.role !== 'superadmin').map((p) => [p.id, p]));
+  if (ids.some((x) => !people.has(x))) return fail('Eine gewählte Person gehört nicht (mehr) zur Firma.');
+
+  const outside = targets.some((t) => t.type !== 'person');
+  if (!inf.mail_ready && outside) {
+    return fail('Der E-Mail-Versand ist noch nicht eingerichtet. Der Admin richtet ihn in den Einstellungen unter «E-Mail-Versand» ein (Direkt aus Trick2). Bis dahin erhalten nur Mitarbeitende eine Push-Nachricht.', 409);
+  }
+
+  // Push an die Mitarbeitenden (die Datenbank prüft nochmals und lässt die eigene Person weg)
+  let pushed = 0;
+  if (ids.length) {
+    const { data: n, error: pe } = await caller.rpc('job_notify_push', { p_job: jobId, p_people: ids });
+    if (pe) return fail(pe.message.slice(0, 200));
+    pushed = Number(n ?? 0);
+  }
+  const { data: sender } = await admin.from('profiles').select('full_name').eq('id', me.id).single();
+  const senderName = String(sender?.full_name ?? '').trim();
+  if (!inf.mail_ready) return json({ ok: true, mail: false, pushed, sent: [], failed: [] });
+
+  const smtp = await companySmtp(company);
+  if (typeof smtp === 'string') return fail(smtp, 409);
+  const mails = targets.filter((t) => t.type !== 'person' || EMAIL.test(String(people.get(t.id)?.email ?? '')));
+  // Höchstens 200 E-Mails in 24 Stunden pro Firma und 30 pro Auftrag (Schutz vor Missbrauch des Postfachs)
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const { count: nCo } = await admin.from('mail_log').select('id', { count: 'exact', head: true }).eq('company_id', company).gte('created_at', since);
+  if ((nCo ?? 0) + mails.length > DAY_LIMIT) return fail(`Heute wurden schon ${nCo} E-Mails gesendet (höchstens ${DAY_LIMIT} in 24 Stunden). Bitte morgen wieder versuchen.`, 429);
+  const { count: nJob } = await admin.from('mail_log').select('id', { count: 'exact', head: true }).eq('job_id', jobId).gte('created_at', since);
+  if ((nJob ?? 0) + mails.length > 30) return fail('Zu diesem Auftrag wurden heute schon viele Meldungen gesendet. Bitte morgen wieder versuchen.', 429);
+
+  // Anhänge: Rapport aus dem Speicher, Rechnung aus der App
+  type Att = { name: string; bytes: Uint8Array; type: string };
+  let rapport: Att | undefined, rechnung: Att | undefined;
+  if (mails.some((t) => t.rapport) && inf.rapport) {
+    const { data: file, error: fe } = await admin.storage.from('files').download(inf.rapport.path);
+    if (fe || !file) return fail('Der Rapport (PDF) konnte nicht gelesen werden.', 500);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length > 10_000_000 || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return fail('Der Rapport ist kein gültiges PDF oder zu gross.');
+    rapport = { name: safeFileName(inf.rapport.name || 'Rapport.pdf'), bytes, type: 'application/pdf' };
+  }
+  if (mails.some((t) => t.type === 'kunde' && t.rechnung)) {
+    const pdf = String(body.invoice_pdf ?? '');
+    if (!pdf || pdf.length > MAX_PDF * 1.4) return fail('Das PDF der Rechnung fehlt oder ist zu gross (höchstens 4.5 MB).');
+    let bytes: Uint8Array;
+    try { bytes = fromB64(pdf); } catch { return fail('Das PDF der Rechnung ist beschädigt.'); }
+    if (bytes.length > MAX_PDF || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return fail('Die Rechnung ist kein gültiges PDF.');
+    rechnung = { name: safeFileName(`Rechnung-${inf.invoice!.number}.pdf`), bytes, type: 'application/pdf' };
+  }
+
+  const companyName = smtp.fromName;
+  const sent: { label: string; to: string[] }[] = [], failed: { label: string; error: string }[] = [];
+  for (const t of mails) {
+    let to: string[], label: string, m: { subject: string; text: string };
+    const files: Att[] = [];
+    if (t.rapport && rapport) files.push(rapport);
+    if (t.type === 'kunde') {
+      if (t.rechnung && rechnung) files.push(rechnung);
+      to = t.to; label = `Kunde (${inf.customer?.name ?? ''})`;
+      m = customerMail(inf, { sender: senderName, company: companyName, message, rapport: !!(t.rapport && rapport), rechnung: !!(t.rechnung && rechnung) });
+    } else if (t.type === 'zentrale') {
+      to = [inf.central_email.trim().toLowerCase()]; label = 'Zentrale';
+      m = internalMail(inf, { greet: '', sender: senderName, company: companyName, message, rapport: !!(t.rapport && rapport) });
+    } else {
+      const p = people.get(t.id)!;
+      to = [String(p.email).trim().toLowerCase()]; label = p.full_name;
+      m = internalMail(inf, { greet: firstName(p.full_name), sender: senderName, company: companyName, message, rapport: !!(t.rapport && rapport) });
+    }
+    const rcpt = [...to];
+    if (smtp.bcc && t.type === 'kunde' && !rcpt.includes(smtp.from.toLowerCase())) rcpt.push(smtp.from);
+    try {
+      await sendSmtp({ host: smtp.host, port: smtp.port, user: smtp.user, pass: smtp.pass, from: smtp.from, rcpt,
+        data: buildMessage({ fromName: smtp.fromName, from: smtp.from, to, subject: m.subject, text: m.text, attachments: files }) });
+    } catch (e) {
+      failed.push({ label, error: e instanceof SmtpError ? explain(e, smtp.host, smtp.port, smtp.from, smtp.user) : 'Die E-Mail konnte nicht gesendet werden.' });
+      // Anmeldung oder Verbindung scheitert für alle gleich: nicht weiter versuchen
+      if (e instanceof SmtpError && ['connect', 'greeting', 'starttls', 'ehlo', 'auth', 'mail'].includes(e.step)) break;
+      continue;
+    }
+    const withInv = t.type === 'kunde' && !!(t.rechnung && rechnung);
+    await admin.from('mail_log').insert({ company_id: company, job_id: jobId, invoice_id: withInv ? inf.invoice!.id : null, kind: withInv ? 'rechnung' : 'meldung',
+      recipients: to.join(', '), subject: m.subject, sent_by: me.id });
+    if (withInv && inf.invoice!.status === 'entwurf') {
+      // versendet am: Datum in der Schweiz (sent_at ist ein Datum)
+      await admin.from('invoices').update({ status: 'versendet', sent_at: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' }) })
+        .eq('id', inf.invoice!.id).eq('status', 'entwurf');
+    }
+    sent.push({ label, to });
+  }
+  if (!sent.length && failed.length) return fail(failed[0].error, 502);
+  return json({ ok: true, mail: true, pushed, sent, failed, from: smtp.from });
 }

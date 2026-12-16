@@ -136,6 +136,14 @@ export type ProfilePatch = Partial<Pick<Profile, 'full_name' | 'job_title' | 'ac
 /** Beleg per E-Mail: Empfänger, Betreff, Text und das PDF als Anhang */
 export interface MailInput { kind: MailKind; invoice_id: string; to: string[]; subject: string; text: string; filename: string; pdf: Blob }
 export interface MailResult { from: string; to: string[]; bcc: boolean; demo?: boolean }
+/** «Meldung an …» nach dem Einsatz (0040_meldung.sql): Zentrale, Mitarbeitende (E-Mail und Push) und Kunde, je mit eigenen Anhängen */
+export type JobNotifyTarget =
+  | { type: 'zentrale'; rapport: boolean }
+  | { type: 'person'; id: string; rapport: boolean }
+  | { type: 'kunde'; to: string[]; rapport: boolean; rechnung: boolean };
+export interface JobNotifyInput { job_id: string; targets: JobNotifyTarget[]; message: string; invoice_pdf?: Blob | null }
+/** mail = false: Postfach nicht eingerichtet, nur Push an Mitarbeitende; failed = E-Mails, die der Mailserver nicht angenommen hat */
+export interface JobNotifyResult { mail: boolean; pushed: number; sent: { label: string; to: string[] }[]; failed: { label: string; error: string }[]; from?: string; demo?: boolean }
 /** Ein Lauf der Sicherung (0029_sicherung.sql); ok null und finished_at null = läuft */
 export interface BackupRun {
   id: number; kind: 'auto' | 'manuell'; by_name: string | null; started_at: string; finished_at: string | null; ok: boolean | null;
@@ -266,7 +274,8 @@ export interface Backend {
     | 'patrol_start' | 'patrol_scan' | 'patrol_scan_set' | 'patrol_finish' | 'patrol_lookup' | 'checkpoint_new_code'
     | 'defect_status' | 'defect_comment' | 'defect_from_scan'
     | 'guard_note' | 'guard_void' | 'guard_visible' | 'guard_read' | 'guard_order_ack'
-    | 'key_out' | 'key_back' | 'key_pass' | 'key_lost' | 'key_found' | 'key_customer' | 'key_check', args: Record<string, unknown>): Promise<T>;
+    | 'key_out' | 'key_back' | 'key_pass' | 'key_lost' | 'key_found' | 'key_customer' | 'key_check'
+    | 'job_notify_info', args: Record<string, unknown>): Promise<T>;
   /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
   /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;
@@ -276,6 +285,8 @@ export interface Backend {
   sendMail(input: MailInput): Promise<MailResult>;
   /** Test-E-Mail mit den gespeicherten Einstellungen an die Absenderadresse (nur Admin) */
   testMail(): Promise<MailResult>;
+  /** «Meldung an …» für einen erledigten Auftrag (Edge Function trick2-mail, Aktion job_notify). demo = nur simuliert */
+  notifyJob(input: JobNotifyInput): Promise<JobNotifyResult>;
   /** Passwort des Postfachs verschlüsselt speichern, '' = entfernen (nur Admin). Liefert, ob eins hinterlegt ist. */
   setMailPassword(password: string): Promise<boolean>;
   /** Ist ein Passwort hinterlegt? (ohne es zu verraten) */

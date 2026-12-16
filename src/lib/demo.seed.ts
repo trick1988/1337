@@ -366,7 +366,7 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
         ] }
       ] } })
   ];
-  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal',
+  const company_settings = [r({ iban: 'CH93 0076 2011 6238 5295 7', email: 'info@muster-sb.example', phone: '052 555 00 00', vat_no: 'CHE-123.456.789 MWST', website: 'muster-sb.example', invoice_text: 'Vielen Dank für Ihren Auftrag.', central_email: 'zentrale@muster-sb.example', payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: 68, hourly_rate: 125, travel_fee: 45, vat_rate: 8.1, bill_mode: 'pauschal',
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: { verpflegung: 30, uebernachtung: 180 }, exp_flats: [{ label: 'Mittagessen auswärts', amount: 20 }, { label: 'Pikett-Nachtessen', amount: 25 }] })];
   // Pauschalen nach dem Einsatz (0010_pauschalen.sql): der Kunde sieht den Namen ohne Klammern; ohne Preis trägt ihn die Technikerin vor Ort ein
   const fr = (name: string, price: number | null, sort: number, label: string | null = null) => r({ name, label, price, sort });
