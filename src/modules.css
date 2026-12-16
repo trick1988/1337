@@ -1467,3 +1467,88 @@ input.zmvalue { font-size: 22px; font-weight: 700; letter-spacing: .02em; font-v
 }
 .zmfacts { margin-top: 12px; }
 .zmfacts dd > .muted.small { display: block; font-weight: 400; }
+
+/* ---------- Objektbuch ---------- */
+.oblist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.oblist li.card { display: grid; gap: 4px; align-content: start; padding: 14px 16px; }
+.oblist li.card.off { background: #f8fafc; }
+.oblist .linkbtn { justify-self: start; text-align: left; font-size: 16px; color: var(--navy); }
+.oblist .linkbtn b { overflow-wrap: anywhere; }
+.oblist .pill { margin-left: 8px; }
+.obhead { display: grid; gap: 6px; }
+.obhead h2 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.obact { gap: 8px; margin-top: 6px; }
+.obkpis .kpi small { display: block; margin-top: 2px; font-size: 12px; }
+.obinfo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; margin: 0 0 14px; }
+.obinfo > div { display: grid; gap: 2px; }
+.obinfo dt { font-size: 13px; color: var(--muted-2); }
+.obinfo dd { margin: 0; color: var(--navy); white-space: pre-line; overflow-wrap: anywhere; }
+.obtbl th, .obtbl td { text-align: left; white-space: normal; vertical-align: top; }
+.obtbl th.r, .obtbl td.r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.obtbl td.muted { max-width: 280px; overflow-wrap: anywhere; }
+.obtbl td.obrowact { width: 84px; text-align: right; white-space: nowrap; }
+.obrowact .iconbtn { display: inline-flex; width: 34px; height: 34px; vertical-align: middle; }
+.obrowact .iconbtn + .iconbtn { margin-left: 4px; }
+.obtasks, .obrooms { table-layout: fixed; width: 100%; }
+.obtasks th:nth-child(2) { width: 24%; }
+.obtasks th:nth-child(3) { width: 15%; }
+.obtasks th:nth-child(4) { width: 11%; }
+.obtasks th:nth-child(5), .obrooms th:nth-child(6) { width: 84px; }
+.obrooms th:nth-child(1) { width: 20%; }
+.obrooms th:nth-child(2) { width: 22%; }
+.obrooms th:nth-child(3) { width: 11%; }
+.obrooms th:nth-child(4) { width: 16%; }
+.obtbl td { overflow-wrap: anywhere; }
+.obiv { display: grid; gap: 10px; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.obiv legend { padding: 0 6px; font-size: 13px; color: var(--muted-2); }
+.obiv legend b { color: var(--navy); }
+.obpresets, .obdays { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.obdays .btn { min-width: 44px; justify-content: center; }
+.obpresets .btn.on, .obdays .btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.obhint { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--sky); color: var(--navy); font-size: 14px; }
+.obhint.warn { background: var(--amber-bg); color: var(--amber); }
+.obcat { display: grid; gap: 4px; margin: 0; padding: 8px 14px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.obcat legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--navy); }
+.obcat label.check { display: flex; align-items: flex-start; gap: 8px; min-height: 32px; padding: 4px 0; overflow-wrap: anywhere; }
+.obcat label.check input { flex: none; margin-top: 3px; }
+.obdaysel { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; margin: 0 0 14px; }
+.obdaybtn { display: grid; gap: 2px; justify-items: center; padding: 8px 4px; min-height: 52px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); font: inherit; cursor: pointer; }
+.obdaybtn span { font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.obdaybtn:hover, .obdaybtn:focus-visible { border-color: var(--blue); background: var(--sky); }
+.obdaybtn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.obdaybtn.on span { color: #fff; }
+.wbdayh .pill { margin-left: 8px; vertical-align: middle; }
+.obplan { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.obplan li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.obplan li:first-child { border-top: 0; padding-top: 0; }
+.obplan li > span:first-child { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.obmin { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--navy); font-size: 14px; }
+.obcalc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.obcalc > section.card { margin: 0; }
+.obsum td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.obsum tfoot tr:first-child td { font-weight: 700; color: var(--navy); border-top: 2px solid var(--navy); }
+.obsum + .tblwrap, .tblwrap + .tblwrap { margin-top: 12px; }
+@media (max-width: 900px) {
+  .obcalc { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .oblist { grid-template-columns: minmax(0, 1fr); }
+  .obact .btn { flex: 1 1 auto; }
+  .obdaysel { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
+  .obdaybtn { padding: 6px 2px; }
+  .obdaybtn span { font-size: 11px; }
+  /* Tabellen als Liste: Name und Aktionen oben, Angaben darunter */
+  .obstack, .obstack tbody { display: block; width: 100%; }
+  .obstack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .obstack tr { display: flex; flex-wrap: wrap; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  .obstack td { display: block; padding: 0; border: 0; order: 2; font-size: 13px; color: var(--muted-2); text-align: left; white-space: normal; width: auto; }
+  .obtbl.obstack td.r { text-align: left; }
+  .obstack td:first-child { order: 0; flex: 1 0 calc(100% - 84px); min-width: 0; font-size: 14px; color: var(--navy); }
+  .obstack tr:not(:has(.obrowact)) td:first-child { flex-basis: 100%; }
+  .obstack td.obrowact { order: 1; flex: none; width: 84px; }
+  .obstack td:not(:first-child) + td:not(.obrowact)::before { content: '·'; margin: 0 6px; }
+  .obstack td[data-l]::after { content: ' ' attr(data-l); }
+  .obstack td.obna, .obstack td.obnote:empty { display: none; }
+  .obstack td.obnote { flex-basis: 100%; max-width: none; }
+  .obstack td.obnote::before { content: none; }
+}

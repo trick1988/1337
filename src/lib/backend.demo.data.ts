@@ -103,16 +103,20 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
     holder_id: null, holder_name: '', out_at: null, due_at: null, checked_at: null, created_by: null },
   meters: { no: 0, kind: 'strom', mode: 'zaehler', unit: 'kWh', factor: 1, meter_no: '', customer_id: null, site_id: null, object_name: '', location: '', cycle: 'monat',
     capacity: null, calib_until: null, notes: '', active: true, last_value: null, last_at: null, created_by: null },
-  meter_readings: { kind: 'ablesung', old_value: null, new_meter_no: '', photo_path: null, note: '', profile_id: null, person_name: '', updated_at: null }
+  meter_readings: { kind: 'ablesung', old_value: null, new_meter_no: '', photo_path: null, note: '', profile_id: null, person_name: '', updated_at: null },
+  obj_books: { title: 'Unterhaltsreinigung', customer_id: null, site_id: null, object_name: '', contact: '', access: '', work_hours: '', waste: '', storage: '', notes: '', active: true, created_by: null },
+  obj_rooms: { floor: '', kind: 'buero', area: null, cover: '', notes: '', sort: 0 },
+  obj_tasks: { room_id: null, room_kind: null, freq: 'woche', times: 1, every: 1, days: [], minutes: 0, perf: null, notes: '', sort: 0 },
+  obj_calc: { rate: 0, extra_pct: 0, material: 0, notes: '', updated_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null']],
   jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
@@ -139,7 +143,10 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   // Schlüssel (wie die Fremdschlüssel in 0039_schluessel.sql): mit dem Schlüssel geht sein Verlauf
   key_items: [['key_moves', 'key_id', 'del']],
   // Zählerstände (wie die Fremdschlüssel in 0041_zaehler.sql): mit der Messstelle gehen ihre Ablesungen
-  meters: [['meter_readings', 'meter_id', 'del']]
+  meters: [['meter_readings', 'meter_id', 'del']],
+  // Objektbuch (wie die Fremdschlüssel in 0042_objektbuch.sql): mit dem Objektbuch gehen Räume, Leistungen und Kalkulation, mit dem Raum seine Leistungen
+  obj_books: [['obj_rooms', 'book_id', 'del'], ['obj_tasks', 'book_id', 'del'], ['obj_calc', 'book_id', 'del']],
+  obj_rooms: [['obj_tasks', 'room_id', 'del']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -214,7 +221,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler') || has('objektbuch');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -369,6 +376,11 @@ export function demoData(ctx: Ctx): DataApi {
         const own = has('zaehler') && x.profile_id === uid() && Date.now() - Date.parse(String(x.created_at)) < 864e5;
         return own || (op === 'd' ? hasDel('zaehler') : has('zaehler', true));
       }
+      // Objektbuch (wie die Policies in 0042_objektbuch.sql): Objektbücher löschen mit «löschen»; Räume und Leistungen mit «bearbeiten»;
+      // die Kalkulation nur mit «bearbeiten» (auch lesen)
+      case 'obj_books': return op === 'r' ? has('objektbuch') : op === 'd' ? hasDel('objektbuch') : has('objektbuch', true);
+      case 'obj_rooms': case 'obj_tasks': return op === 'r' ? has('objektbuch') : has('objektbuch', true);
+      case 'obj_calc': return has('objektbuch', true);
     }
     return false;
   }
@@ -1458,6 +1470,85 @@ export function demoData(ctx: Ctx): DataApi {
     m.last_at = last ? last.read_at : null;
     if (wechsel?.kind === 'wechsel' && wechsel.new_meter_no) m.meter_no = wechsel.new_meter_no;
   }
+  // Objektbuch (wie obj_books_guard, obj_rooms_guard, obj_tasks_guard und obj_calc_guard in 0042_objektbuch.sql)
+  const OBJ_KINDS = ['buero', 'sitzung', 'empfang', 'korridor', 'treppe', 'lift', 'sanitaer', 'garderobe', 'kueche', 'aufenthalt', 'lager', 'technik', 'schule', 'praxis', 'wohnen', 'aussen', 'garage', 'andere'];
+  const OBJ_COVERS = ['', 'teppich', 'elastisch', 'stein', 'holz', 'beton', 'andere'];
+  const OBJ_FREQS = ['woche', 'monat', 'quartal', 'jahr', 'bedarf'];
+  const objNum = (v: unknown, what: string, min: number, max: number, open = false) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || (open ? n <= min : n < min) || n > max) fail(what);
+    return n;
+  };
+  function objGuard(t: Table, x: Row, old?: Row) {
+    const trim = (...ks: string[]) => { for (const k of ks) x[k] = String(x[k] ?? '').trim(); };
+    if (t === 'obj_books') {
+      const now = new Date().toISOString();
+      if (old) for (const k of ['company_id', 'created_by', 'created_at', 'object_name']) x[k] = old[k];
+      else Object.assign(x, { created_by: uid(), created_at: now });
+      x.updated_at = now;
+      trim('title', 'contact', 'access', 'work_hours', 'waste', 'storage', 'notes');
+      const lim: [string, number][] = [['contact', 500], ['access', 1000], ['work_hours', 300], ['waste', 1000], ['storage', 500], ['notes', 4000]];
+      if (String(x.title).length < 2 || String(x.title).length > 120) fail('Bitte einen Titel mit 2 bis 120 Zeichen angeben.');
+      for (const [k, n] of lim) if (String(x[k]).length > n) fail(`Der Text ist zu lang (höchstens ${n} Zeichen).`);
+      x.active = x.active !== false;
+      if (x.site_id && !x.customer_id) x.customer_id = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id)?.customer_id ?? null;
+      let cust = '', site = '';
+      if (x.customer_id) cust = String((rowsOf('customers').find((c) => c.id === x.customer_id && c.company_id === x.company_id) ?? fail('Kunde nicht gefunden.')).name);
+      if (x.site_id) site = String((rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id) ?? fail('Einsatzort nicht gefunden.')).name ?? '').trim();
+      if (!old || (x.customer_id ?? null) !== (old.customer_id ?? null) || (x.site_id ?? null) !== (old.site_id ?? null)) x.object_name = [cust, site].filter(Boolean).join(' · ').slice(0, 250);
+      return;
+    }
+    if (t !== 'obj_rooms' && t !== 'obj_tasks' && t !== 'obj_calc') return;
+    if (old) for (const k of ['book_id', 'company_id', 'created_at']) x[k] = old[k];
+    const b = rowsOf('obj_books').find((y) => y.id === x.book_id && y.company_id === myCo());
+    if (!b) return fail('Objektbuch nicht gefunden.');
+    x.company_id = b.company_id;
+    if (t === 'obj_rooms') {
+      trim('floor', 'name', 'notes');
+      if (!String(x.name) || String(x.name).length > 120 || String(x.floor).length > 40) fail('Bitte den Raum angeben (höchstens 120 Zeichen).');
+      if (!OBJ_KINDS.includes(String(x.kind))) fail('Ungültige Raumart.');
+      x.cover = String(x.cover ?? '');
+      if (!OBJ_COVERS.includes(String(x.cover))) fail('Ungültiger Bodenbelag.');
+      x.area = x.area == null || x.area === '' ? null : objNum(x.area, 'Bitte eine gültige Fläche angeben.', 0, 999999.99, true);
+      if (String(x.notes).length > 500) fail('Die Bemerkung ist zu lang (höchstens 500 Zeichen).');
+      x.sort = Math.round(Number(x.sort) || 0);
+      return;
+    }
+    if (t === 'obj_calc') {
+      if (!old && rowsOf('obj_calc').some((y) => y.book_id === x.book_id)) fail('Für dieses Objektbuch gibt es schon eine Kalkulation.');
+      x.rate = objNum(x.rate ?? 0, 'Der Stundensatz liegt zwischen 0 und 1000 Franken.', 0, 1000);
+      x.extra_pct = objNum(x.extra_pct ?? 0, 'Der Zuschlag liegt zwischen −50 und 300 %.', -50, 300);
+      x.material = objNum(x.material ?? 0, 'Bitte einen gültigen Betrag für Material angeben.', 0, 1000000);
+      trim('notes');
+      if (String(x.notes).length > 1000) fail('Die Notiz ist zu lang (höchstens 1000 Zeichen).');
+      x.updated_by = uid(); x.updated_at = new Date().toISOString();
+      return;
+    }
+    trim('title', 'notes');
+    x.updated_at = new Date().toISOString();
+    if (String(x.title).length < 2 || String(x.title).length > 200) fail('Bitte die Leistung mit 2 bis 200 Zeichen beschreiben.');
+    if (String(x.notes).length > 500) fail('Die Bemerkung ist zu lang (höchstens 500 Zeichen).');
+    if (!OBJ_FREQS.includes(String(x.freq))) fail('Ungültiges Intervall.');
+    if (x.room_kind != null && !OBJ_KINDS.includes(String(x.room_kind))) fail('Ungültige Raumart.');
+    if (x.room_id) {
+      if (!rowsOf('obj_rooms').some((r) => r.id === x.room_id && r.book_id === x.book_id)) fail('Raum nicht gefunden.');
+      x.room_kind = null;
+    } else x.room_id = null;
+    x.room_kind ??= null;
+    x.times = objNum(x.times ?? 1, 'Die Anzahl liegt zwischen 1 und 31.', 1, 31);
+    x.every = objNum(x.every ?? 1, 'Der Rhythmus liegt zwischen 1 und 12.', 1, 12);
+    x.minutes = objNum(x.minutes ?? 0, 'Die Minuten liegen zwischen 0 und 6000.', 0, 6000);
+    x.perf = x.perf == null || x.perf === '' ? null : objNum(x.perf, 'Der Leistungswert ist grösser als 0.', 0, 100000, true);
+    const days = (Array.isArray(x.days) ? x.days : []).map(Number);
+    if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) fail('Ungültiger Wochentag.');
+    if (x.freq === 'woche') {
+      x.days = [...new Set(days)].sort((a, b) => a - b);
+      if ((x.days as number[]).length) x.times = (x.days as number[]).length;
+      if (Number(x.times) > 7) fail('Höchstens 7 Mal pro Woche.');
+    } else x.days = [];
+    if (x.freq === 'bedarf') { x.times = 1; x.every = 1; }
+    x.sort = Math.round(Number(x.sort) || 0);
+  }
   async function keyRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
     const co = myCo();
     const edit = has('schluessel', true);
@@ -2041,7 +2132,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -2064,7 +2155,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);

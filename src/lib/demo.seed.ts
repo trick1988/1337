@@ -5,6 +5,7 @@ import type { ExpenseClaim, Invoice, LeaveEntry, PaySettings, Payslip, Row, Time
 import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
 import { totals } from '../modules/buchhaltung/invoice';
 import { addDays as addD, addMonths as addM, endOfMonth } from '../modules/vertraege/contract';
+import { CATALOG, catalogRow } from '../modules/objektbuch/objektbuch';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
@@ -1047,10 +1048,52 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
     const last = meter_readings.filter((x) => x.meter_id === m.id && x.kind !== 'lieferung').sort((a, b) => String(b.read_at).localeCompare(String(a.read_at)))[0];
     m.last_value = last ? last.value : null; m.last_at = last ? last.read_at : null;
   }
+  // Objektbuch (0042_objektbuch.sql): Unterhaltsreinigung mit Raumbuch, Standardleistungen und Kalkulation (frei erfunden)
+  const obj_books: Row[] = [], obj_rooms: Row[] = [], obj_tasks: Row[] = [], obj_calc: Row[] = [];
+  const book = (site: string, o: Record<string, unknown>) => {
+    const st = siteOf(site), cu = customers.find((c) => c.id === st.customer_id)!;
+    const b = r({ title: 'Unterhaltsreinigung', customer_id: cu.id, site_id: st.id, object_name: `${String(cu.name)} · ${String(st.name)}`, contact: '', access: '', work_hours: '',
+      waste: '', storage: '', notes: '', active: true, created_by: 'a1', updated_at: ts(day(-60), '08:00'), ...o }, ts(day(-60), '08:00'));
+    obj_books.push(b);
+    return b;
+  };
+  const rooms = (b: Row, list: [string, string, string, number | null, string][]) => list.map(([floor, name, kind, area, cover], k) => {
+    const x = r({ book_id: b.id, floor, name, kind, area, cover, notes: '', sort: k + 1 }, ts(day(-60), '08:10'));
+    obj_rooms.push(x);
+    return x;
+  });
+  const standard = (b: Row, keys: (keyof typeof CATALOG)[], skip: string[] = []) => {
+    for (const k of keys) for (const c of CATALOG[k]) {
+      if (skip.includes(c.title)) continue;
+      obj_tasks.push(r({ ...catalogRow(k, c, obj_tasks.filter((t) => t.book_id === b.id).length + 1), book_id: b.id, updated_at: ts(day(-60), '08:20') }, ts(day(-60), '08:20')));
+    }
+  };
+  const oA = book('Geschäftshaus Altstadt', { title: 'Unterhaltsreinigung Büros', work_hours: 'Mo–Fr ab 18 Uhr, Sitzungszimmer nach 19 Uhr',
+    contact: 'Frau Huber (Mieterin EG), 079 555 77 73', access: 'Badge und Schlüssel im Schlüsseltresor, Fach 7. Alarmanlage beim Eingang links ausschalten.',
+    waste: 'Container im Hinterhof, Karton gefaltet daneben. Altpapier gebündelt am Dienstag an die Strasse.', storage: 'Putzraum UG neben der Waschküche, Wasser und Ausguss vorhanden.',
+    notes: 'Teppich in den Büros: einmal pro Jahr Sprühextraktion separat offerieren.' });
+  const rA = rooms(oA, [['EG', 'Empfang', 'empfang', 32, 'stein'], ['EG', 'Büro 1', 'buero', 24.5, 'teppich'], ['EG', 'Büro 2', 'buero', 18, 'teppich'],
+    ['EG', 'Sitzungszimmer', 'sitzung', 28, 'holz'], ['EG', 'Korridor', 'korridor', 40, 'elastisch'], ['EG', 'WC Damen', 'sanitaer', 9, 'stein'], ['EG', 'WC Herren', 'sanitaer', 8, 'stein'],
+    ['EG', 'Teeküche', 'kueche', 12, 'elastisch'], ['1. OG', 'Büro 3', 'buero', 30, 'teppich'], ['1. OG', 'Büro 4', 'buero', 22, 'teppich'], ['1. OG', 'Archiv', 'lager', 15, 'elastisch'],
+    ['', 'Treppenhaus', 'treppe', 36, 'stein']]);
+  standard(oA, ['objekt', 'empfang', 'buero', 'sitzung', 'korridor', 'sanitaer', 'kueche', 'lager', 'treppe'], ['Kühlschrank leeren und reinigen']);
+  obj_tasks.push(r({ book_id: oA.id, room_id: rA[3].id, room_kind: null, title: 'Gläser abräumen, Tische nach Anlässen reinigen', freq: 'bedarf', times: 1, every: 1, days: [],
+    minutes: 10, perf: null, notes: 'Auf Meldung von Frau Huber', sort: 90, updated_at: ts(day(-50), '09:00') }, ts(day(-50), '09:00')));
+  obj_tasks.push(r({ book_id: oA.id, room_id: null, room_kind: 'kueche', title: 'Kühlschrank leeren und reinigen', freq: 'woche', times: 1, every: 2, days: [5],
+    minutes: 15, perf: null, notes: 'Abgelaufenes entsorgen, Mieter vorher informieren', sort: 91, updated_at: ts(day(-50), '09:00') }, ts(day(-50), '09:00')));
+  obj_calc.push(r({ book_id: oA.id, rate: 52, extra_pct: 10, material: 85, notes: 'Offerte vom Herbst, Verbrauchsmaterial inbegriffen', updated_by: 'a1', updated_at: ts(day(-50), '09:10') }, ts(day(-50), '09:10')));
+  const oLz = book('Areal Industriestrasse', { title: 'Unterhaltsreinigung Büro und Sozialräume', work_hours: 'Mo–Fr 17–20 Uhr', contact: 'Sabine Frei, Facility, 052 555 06 60',
+    access: 'Badge am Empfang abholen, abends über Tor 2.', waste: 'Presscontainer bei Rampe 3', storage: 'Putzraum hinter der Garderobe Herren' });
+  rooms(oLz, [['EG', 'Büro Disposition', 'buero', 45, 'elastisch'], ['EG', 'Korridor Verwaltung', 'korridor', 55, 'elastisch'], ['EG', 'Aufenthaltsraum', 'aufenthalt', 60, 'stein'],
+    ['EG', 'Garderobe Damen', 'garderobe', 18, 'stein'], ['EG', 'Garderobe Herren', 'garderobe', 22, 'stein'], ['EG', 'WC-Anlage', 'sanitaer', 14, 'stein']]);
+  standard(oLz, ['objekt', 'buero', 'korridor', 'aufenthalt', 'garderobe', 'sanitaer']);
+  book('Liegenschaft Lindenstrasse 5–9', { title: 'Bauendreinigung Neubau', active: false, notes: 'Abgeschlossen im Frühling.' });
+
 
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
-      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings },
+      guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings,
+      obj_books, obj_rooms, obj_tasks, obj_calc },
     files: {
       ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),

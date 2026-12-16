@@ -12,7 +12,8 @@ export type Table =
   | 'defects' | 'defect_photos' | 'defect_events' | 'defect_settings'
   | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
   | 'key_items' | 'key_moves'
-  | 'meters' | 'meter_readings';
+  | 'meters' | 'meter_readings'
+  | 'obj_books' | 'obj_rooms' | 'obj_tasks' | 'obj_calc';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -406,6 +407,27 @@ export interface MeterReading extends Row {
   meter_id: string; kind: ReadingKind; read_at: string; value: number; old_value: number | null; new_meter_no: string;
   photo_path: string | null; note: string; profile_id: string | null; person_name: string; updated_at: string | null;
 }
+
+// ---------- Objektbuch (0042_objektbuch.sql) ----------
+export type RoomKind = 'buero' | 'sitzung' | 'empfang' | 'korridor' | 'treppe' | 'lift' | 'sanitaer' | 'garderobe' | 'kueche' | 'aufenthalt'
+  | 'lager' | 'technik' | 'schule' | 'praxis' | 'wohnen' | 'aussen' | 'garage' | 'andere';
+export type FloorCover = '' | 'teppich' | 'elastisch' | 'stein' | 'holz' | 'beton' | 'andere';
+export type TaskFreq = 'woche' | 'monat' | 'quartal' | 'jahr' | 'bedarf';
+/** Objektbuch: Objektname setzt die Datenbank; Angaben vor Ort für den Arbeitsplan */
+export interface ObjBook extends Row {
+  title: string; customer_id: string | null; site_id: string | null; object_name: string;
+  contact: string; access: string; work_hours: string; waste: string; storage: string; notes: string; active: boolean;
+  created_by: string | null; updated_at: string;
+}
+export interface ObjRoom extends Row { book_id: string; floor: string; name: string; kind: RoomKind; area: number | null; cover: FloorCover; notes: string; sort: number }
+/** Leistung: für einen Raum (room_id), alle Räume einer Raumart (room_kind) oder das ganze Objekt (beides leer);
+ *  times Mal pro Woche/Monat/Quartal/Jahr, alle «every» Perioden; days = Wochentage (1 = Montag); Zeit: minutes (bei einer Raumart je Raum) + Fläche ÷ perf */
+export interface ObjTask extends Row {
+  book_id: string; room_id: string | null; room_kind: RoomKind | null; title: string; freq: TaskFreq; times: number; every: number; days: number[];
+  minutes: number; perf: number | null; notes: string; sort: number; updated_at: string;
+}
+/** Kalkulation (nur mit «bearbeiten» sichtbar): Stundensatz, Zuschlag in %, Material pro Monat */
+export interface ObjCalc extends Row { book_id: string; rate: number; extra_pct: number; material: number; notes: string; updated_by: string | null; updated_at: string }
 
 // ---------- Meldung nach dem Einsatz (0040_meldung.sql) ----------
 /** Angaben für «Meldung an …» (job_notify_info): nur für erledigte Aufträge und wer sie abschliessen darf */
