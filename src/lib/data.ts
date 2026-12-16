@@ -13,7 +13,7 @@ export type Table =
   | 'guard_entries' | 'guard_entry_photos' | 'guard_entry_notes' | 'guard_orders' | 'guard_order_acks'
   | 'key_items' | 'key_moves'
   | 'meters' | 'meter_readings'
-  | 'obj_books' | 'obj_rooms' | 'obj_tasks' | 'obj_calc';
+  | 'obj_books' | 'obj_rooms' | 'obj_tasks' | 'obj_calc' | 'qc_templates' | 'qc_checks';
 
 export type Val = string | number | boolean | null;
 export interface Query {
@@ -428,6 +428,25 @@ export interface ObjTask extends Row {
 }
 /** Kalkulation (nur mit «bearbeiten» sichtbar): Stundensatz, Zuschlag in %, Material pro Monat */
 export interface ObjCalc extends Row { book_id: string; rate: number; extra_pct: number; material: number; notes: string; updated_by: string | null; updated_at: string }
+
+// ---------- Qualitätskontrolle (0043_qualitaet.sql) ----------
+export type QcKind = 'reinigung' | 'abnahme' | 'allgemein';
+/** in Ordnung, leichter Mangel, schwerer Mangel, nicht vorhanden */
+export type QcRating = 'ok' | 'leicht' | 'schwer' | 'na';
+/** Ein Punkt: Kriterium, Bewertung (null = offen), Bemerkung, Foto */
+export interface QcRow { c: string; r: QcRating | null; n: string; p: string | null }
+export interface QcArea { name: string; rows: QcRow[] }
+export interface QcTemplate extends Row {
+  name: string; kind: QcKind; areas: string[]; criteria: string[]; target: number; notes: string; active: boolean; created_by: string | null; updated_at: string;
+}
+export interface QcCheck extends Row {
+  template_id: string | null; title: string; kind: QcKind; customer_id: string | null; site_id: string | null; object_name: string; checked_on: string;
+  inspector_id: string | null; inspector_name: string; present: string; target: number; items: QcArea[]; status: 'offen' | 'abgeschlossen';
+  /** Bewertung in Prozent (rechnet die Datenbank beim Abschliessen) */
+  score: number | null; note: string; signer_name: string; sign_path: string | null; closed_at: string | null; closed_by: string | null;
+  /** Nacharbeit als Auftrag in der Einsatzplanung */
+  job_id: string | null; created_by: string | null; updated_at: string;
+}
 
 // ---------- Meldung nach dem Einsatz (0040_meldung.sql) ----------
 /** Angaben für «Meldung an …» (job_notify_info): nur für erledigte Aufträge und wer sie abschliessen darf */

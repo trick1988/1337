@@ -6,6 +6,8 @@ import { buildPayslip, ymAdd } from '../modules/buchhaltung/payroll';
 import { totals } from '../modules/buchhaltung/invoice';
 import { addDays as addD, addMonths as addM, endOfMonth } from '../modules/vertraege/contract';
 import { CATALOG, catalogRow } from '../modules/objektbuch/objektbuch';
+import { STANDARD, roomsFromBook, score as qcScore, stdRow } from '../modules/qualitaet/qualitaet';
+import type { QcArea, QcRating } from './data';
 
 const svgUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
@@ -1089,13 +1091,85 @@ export function seedModuleData(): { data: Record<string, Row[]>; files: Record<s
   standard(oLz, ['objekt', 'buero', 'korridor', 'aufenthalt', 'garderobe', 'sanitaer']);
   book('Liegenschaft Lindenstrasse 5–9', { title: 'Bauendreinigung Neubau', active: false, notes: 'Abgeschlossen im Frühling.' });
 
+  // Qualitätskontrolle (0043_qualitaet.sql): drei Vorlagen (Treppenhaus fehlt noch), Verlauf im Geschäftshaus Altstadt mit Nacharbeit als Auftrag,
+  // Sanitärkontrolle mit verfehltem Ziel (Nacharbeit noch offen), angefangene Kontrolle von Marco, Wohnungsabnahme mit Unterschrift (frei erfunden)
+  const qc_templates: Row[] = [], qc_checks: Row[] = [];
+  const qT = (name: string) => {
+    const t = r({ ...stdRow(STANDARD.find((x) => x.name === name)!), active: true, created_by: 'a1', updated_at: ts(day(-130), '09:00') }, ts(day(-130), '09:00'));
+    qc_templates.push(t);
+    return t;
+  };
+  const tBuero = qT('Unterhaltsreinigung Büro'), tSan = qT('Sanitärreinigung'), tWhg = qT('Wohnungsabnahme');
+  const QC_NOTES: Record<string, string[]> = {
+    'Boden': ['Ecken nicht gesaugt', 'Streifen nach dem Feuchtwischen', 'Krümel unter den Stühlen'],
+    'Tische und Arbeitsflächen': ['Kaffeeränder', 'Staub unter dem Bildschirm'],
+    'Oberflächen und Ablagen': ['Fensterbank staubig', 'Regal oben nicht abgestaubt'],
+    'Türen und Griffe': ['Fingerabdrücke an der Glastür', 'Griffe nicht desinfiziert'],
+    'Abfall und Recycling': ['Papierkorb nicht geleert', 'PET-Sammlung voll'],
+    'Fenster und Glas (innen)': ['Schlieren an der Trennwand', 'Glas beim Eingang verschmiert'],
+    'WC und Urinal': ['Urinsteinrand im Urinal'], 'Lavabo und Armaturen': ['Kalk an den Armaturen'], 'Spiegel': ['Spritzer'], 'Wände und Plättli': ['Fugen verschmutzt'],
+    'Verbrauchsmaterial aufgefüllt': ['Seife leer', 'Papierhandtücher fehlen'], 'Abfall': ['Hygienebehälter nicht geleert'], 'Geruch': ['Geruch aus dem Ablauf']
+  };
+  /** Bewertung: [Raum, Kriterium, Bewertung, Bemerkung?, Foto?]; alle anderen Punkte «in Ordnung» (oder offen) */
+  type QcMark = [number, number, QcRating, string?, string?];
+  const qcBuild = (areas: string[], criteria: string[], marks: QcMark[], rest: QcRating | null = 'ok'): QcArea[] => areas.map((name, ai) => ({
+    name, rows: criteria.map((c, ri) => { const m = marks.find((x) => x[0] === ai && x[1] === ri); return { c, r: m ? m[2] : rest, n: m?.[3] ?? '', p: m?.[4] ?? null }; })
+  }));
+  /** L leichte und S schwere Mängel, gleichmässig verteilt (immer gleich), mit passender Bemerkung */
+  const qcSpread = (areas: number, crit: string[], L: number, S: number, k: number): QcMark[] => {
+    const pos = Array.from({ length: areas * crit.length }, (_, i) => i).sort((a, b) => ((a * 37 + k * 11) % 97) - ((b * 37 + k * 11) % 97)).slice(0, L + S);
+    return pos.map((i, j) => {
+      const ri = i % crit.length, notes = QC_NOTES[crit[ri]] ?? [''];
+      return [Math.floor(i / crit.length), ri, j < S ? 'schwer' : 'leicht', notes[(i + k) % notes.length]];
+    });
+  };
+  const qC = (tpl: Row, site: string, d: number, by: string, items: QcArea[], o: Record<string, unknown> = {}) => {
+    const st = siteOf(site), cu = customers.find((c) => c.id === st.customer_id)!;
+    const c = r({ template_id: tpl.id, title: tpl.name, kind: tpl.kind, customer_id: cu.id, site_id: st.id, object_name: `${String(cu.name)} · ${String(st.name)}`, checked_on: day(d),
+      inspector_id: by, inspector_name: who(by), present: '', target: tpl.target, items, status: 'abgeschlossen', score: qcScore(items), note: '', signer_name: '', sign_path: null,
+      closed_at: ts(day(d), '17:40'), closed_by: by, job_id: null, created_by: by, updated_at: ts(day(d), '17:40'), ...o }, ts(day(d), '16:30'));
+    if (c.status === 'offen') Object.assign(c, { score: null, closed_at: null, closed_by: null });
+    qc_checks.push(c);
+    return c;
+  };
+  const altRooms = roomsFromBook(rA as never), bc = tBuero.criteria as string[];
+  const qcGlas = `${C}/shared/demo-qk-glastuer.svg`, qcDusche = `${C}/shared/demo-qk-dusche.svg`, qcSign = `${C}/shared/demo-qk-unterschrift.svg`;
+  const altSite = siteOf('Geschäftshaus Altstadt');
+  const rework = job('Nacharbeit: Unterhaltsreinigung Büro', String(altSite.customer_id), String(altSite.id), 'e3', -110, '18:00', '19:30',
+    'Nacharbeit aus der Qualitätskontrolle: Böden in den Ecken, Glas Trennwand, Papierkörbe.');
+  Object.assign(rework, { billing: 'ohne', report: 'Nacharbeit erledigt, mit Frau Huber kontrolliert.' });
+  jobs.push(rework);
+  qC(tBuero, 'Geschäftshaus Altstadt', -112, 'e1', qcBuild(altRooms, bc, qcSpread(altRooms.length, bc, 10, 9, 1)),
+    { job_id: rework.id, present: 'Frau Huber (Mieterin EG)', note: 'Mehrere Böden und Glasflächen ungenügend. Nacharbeit mit Lea vereinbart.' });
+  qC(tBuero, 'Geschäftshaus Altstadt', -84, 'e1', qcBuild(altRooms, bc, qcSpread(altRooms.length, bc, 8, 4, 2)));
+  qC(tBuero, 'Geschäftshaus Altstadt', -56, 'e1', qcBuild(altRooms, bc, qcSpread(altRooms.length, bc, 6, 2, 3)));
+  const lastMarks = qcSpread(altRooms.length, bc, 4, 1, 4);
+  lastMarks[0] = [lastMarks[0][0], 3, 'schwer', 'Fingerabdrücke an der Glastür', qcGlas];
+  qC(tBuero, 'Geschäftshaus Altstadt', -21, 'e1', qcBuild(altRooms, bc, lastMarks), { present: 'Frau Huber (Mieterin EG)', note: 'Deutlich besser. Glastür beim Empfang täglich reinigen.' });
+  const sanAreas = ['WC-Anlage EG', 'Garderobe Damen', 'Garderobe Herren'], sc = tSan.criteria as string[];
+  qC(tSan, 'Areal Industriestrasse', -40, 'e1', qcBuild(sanAreas, sc, [[0, 5, 'leicht', 'Seife leer'], [2, 3, 'leicht', 'Spritzer']]));
+  qC(tSan, 'Areal Industriestrasse', -3, 'e1', qcBuild(sanAreas, sc, [[2, 4, 'schwer', 'Kalk und Schimmel in den Duschen', qcDusche], [2, 7, 'schwer', 'Geruch aus dem Ablauf'],
+    [0, 1, 'schwer', 'Urinsteinrand im Urinal'], [0, 5, 'leicht', 'Papierhandtücher fehlen'], [1, 6, 'leicht', 'Hygienebehälter nicht geleert'], [1, 2, 'leicht', 'Kalk an den Armaturen'],
+    [2, 0, 'leicht', 'Ecken nicht gereinigt']]), { present: 'Sabine Frei (Facility)', note: 'Duschen Herren entkalken und Ablauf spülen. Nacharbeit diese Woche.' });
+  qC(tBuero, 'Areal Industriestrasse', 0, 'e2', qcBuild(['EG · Büro Disposition', 'EG · Korridor Verwaltung', 'EG · Aufenthaltsraum'], bc,
+    [[0, 0, 'ok'], [0, 1, 'ok'], [0, 2, 'leicht', 'Regal oben nicht abgestaubt'], [0, 3, 'ok'], [0, 4, 'ok'], [0, 5, 'na']], null), { status: 'offen', checked_on: today });
+  const wa = tWhg.areas as string[], wc = tWhg.criteria as string[];
+  qC(tWhg, 'Liegenschaft Lindenstrasse 5–9', -9, 'a1', qcBuild(wa, wc, [[2, 5, 'leicht', 'Silikonfuge Badewanne verfärbt'], [3, 0, 'leicht', 'Kratzer beim Fenster (Parkett)'],
+    [6, 4, 'na'], [6, 5, 'na'], [7, 2, 'na'], [7, 5, 'na']]), { title: 'Wohnungsabnahme 2. OG links', present: 'Peter Graf (Verwaltung), Mieterin',
+    note: 'Wohnung sauber übergeben. Silikonfuge ersetzt die Verwaltung.', signer_name: 'Peter Graf', sign_path: qcSign });
+  const qcFiles = {
+    [qcGlas]: photoSvg('Glastür Empfang', day(-21), 0), [qcDusche]: photoSvg('Duschen Herren', day(-3), 2),
+    [qcSign]: svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="560" height="176" viewBox="0 0 560 176"><rect width="560" height="176" fill="#fff"/>'
+      + '<path d="M40 120c30-60 50-70 60-40s-10 50 10 30 30-70 50-60-10 70 20 50 40-40 70-30 20 30 50 10 60-50 90-40" fill="none" stroke="#12294A" stroke-width="3" stroke-linecap="round"/></svg>')
+  };
+
 
   return {
     data: { customers, sites, jobs, plans, plan_items, plan_areas, plan_articles, plan_item_photos, time_entries, stock_items, stock_moves, vehicles, machines, service_logs, documents, channels, channel_members, messages, invoices, company_settings, customer_documents, shift_types, shift_groups, shift_group_members, shifts, pay_settings, pay_company, leave_entries, payslips, vehicle_receipts, flat_rates, leads, lead_forms, ad_costs, contracts, expenses, expense_claims, biocides, biocide_uses, qualifications, doc_templates, checkpoints, checkpoint_codes, patrol_routes, patrol_runs, patrol_scans, defects, defect_photos, defect_events, defect_settings,
       guard_entries, guard_entry_photos, guard_entry_notes, guard_orders, guard_order_acks, key_items, key_moves, meters, meter_readings,
-      obj_books, obj_rooms, obj_tasks, obj_calc },
+      obj_books, obj_rooms, obj_tasks, obj_calc, qc_templates, qc_checks },
     files: {
-      ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
+      ...rapportFiles, ...photoFiles, ...receiptFiles, ...spesenFiles, ...qcFiles, [rolltor]: photoSvg('Halle B', dAgo(1), 1),
       [parkPhoto]: photoSvg('Kandelaber 4', dAgo(3), 0), [graffiti]: photoSvg('Nordfassade', dAgo(1), 2),
       [contPhoto]: photoSvg('Container', dAgo(9), 1), [contDone]: photoSvg('Neuer Deckel', dAgo(8), 2),
       [notausgang]: photoSvg('Notausgang', dAgo(2), 0), [zPhoto]: photoSvg('Wasserzähler', dAgo(3), 0), [wPerson]: photoSvg('Abfallplatz', localISO(new Date(sStart)), 1),

@@ -107,17 +107,20 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   obj_books: { title: 'Unterhaltsreinigung', customer_id: null, site_id: null, object_name: '', contact: '', access: '', work_hours: '', waste: '', storage: '', notes: '', active: true, created_by: null },
   obj_rooms: { floor: '', kind: 'buero', area: null, cover: '', notes: '', sort: 0 },
   obj_tasks: { room_id: null, room_kind: null, freq: 'woche', times: 1, every: 1, days: [], minutes: 0, perf: null, notes: '', sort: 0 },
-  obj_calc: { rate: 0, extra_pct: 0, material: 0, notes: '', updated_by: null }
+  obj_calc: { rate: 0, extra_pct: 0, material: 0, notes: '', updated_by: null },
+  qc_templates: { kind: 'reinigung', areas: [], criteria: [], target: 85, notes: '', active: true, created_by: null },
+  qc_checks: { template_id: null, kind: 'reinigung', customer_id: null, site_id: null, object_name: '', checked_on: null, inspector_id: null, inspector_name: '', present: '',
+    target: 85, items: [], status: 'offen', score: null, note: '', signer_name: '', sign_path: null, closed_at: null, closed_by: null, job_id: null, created_by: null }
 };
 const SETTINGS_DEFAULT = DEFAULTS.company_settings!;
 // Was beim Löschen mitgelöscht (cascade) oder geleert (set null) wird
 const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   customers: [['sites', 'customer_id', 'del'], ['jobs', 'customer_id', 'null'], ['plans', 'customer_id', 'null'], ['invoices', 'customer_id', 'null'], ['customer_documents', 'customer_id', 'del'], ['leads', 'customer_id', 'null'], ['contracts', 'customer_id', 'del'], ['expense_claims', 'customer_id', 'null'], ['biocide_uses', 'customer_id', 'null'],
     ['checkpoints', 'customer_id', 'null'], ['patrol_routes', 'customer_id', 'null'], ['patrol_runs', 'customer_id', 'null'], ['defects', 'customer_id', 'null'],
-    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null']],
+    ['guard_entries', 'customer_id', 'null'], ['guard_orders', 'customer_id', 'del'], ['key_items', 'customer_id', 'null'], ['meters', 'customer_id', 'null'], ['obj_books', 'customer_id', 'null'], ['qc_checks', 'customer_id', 'null']],
   sites: [['jobs', 'site_id', 'null'], ['plans', 'site_id', 'null'], ['customer_documents', 'site_id', 'null'], ['contracts', 'site_id', 'null'], ['biocide_uses', 'site_id', 'null'],
-    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null']],
-  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null']],
+    ['guard_entries', 'site_id', 'null'], ['guard_orders', 'site_id', 'del'], ['key_items', 'site_id', 'null'], ['meters', 'site_id', 'null'], ['obj_books', 'site_id', 'null'], ['qc_checks', 'site_id', 'null']],
+  jobs: [['time_entries', 'job_id', 'null'], ['stock_moves', 'job_id', 'null'], ['invoices', 'job_id', 'null'], ['customer_documents', 'job_id', 'null'], ['leads', 'job_id', 'null'], ['expense_claims', 'job_id', 'null'], ['biocide_uses', 'job_id', 'null'], ['defects', 'job_id', 'null'], ['qc_checks', 'job_id', 'null']],
   plans: [['plan_items', 'plan_id', 'del'], ['plan_areas', 'plan_id', 'del'], ['documents', 'plan_id', 'del']],
   plan_items: [['plan_item_photos', 'item_id', 'del']],
   stock_items: [['stock_moves', 'item_id', 'del'], ['stock_aliases', 'item_id', 'del'], ['biocides', 'stock_item_id', 'null']],
@@ -146,7 +149,9 @@ const CASCADE: Partial<Record<Table, [Table, string, 'del' | 'null'][]>> = {
   meters: [['meter_readings', 'meter_id', 'del']],
   // Objektbuch (wie die Fremdschlüssel in 0042_objektbuch.sql): mit dem Objektbuch gehen Räume, Leistungen und Kalkulation, mit dem Raum seine Leistungen
   obj_books: [['obj_rooms', 'book_id', 'del'], ['obj_tasks', 'book_id', 'del'], ['obj_calc', 'book_id', 'del']],
-  obj_rooms: [['obj_tasks', 'room_id', 'del']]
+  obj_rooms: [['obj_tasks', 'room_id', 'del']],
+  // Qualitätskontrolle (wie die Fremdschlüssel in 0043_qualitaet.sql): ohne Vorlage bleibt die Kontrolle erhalten
+  qc_templates: [['qc_checks', 'template_id', 'null']]
 };
 
 export function demoData(ctx: Ctx): DataApi {
@@ -210,7 +215,8 @@ export function demoData(ctx: Ctx): DataApi {
     ['biocides', (x, p) => x.sds_path === p], ['qualifications', (x, p) => x.file_path === p],
     ['doc_templates', (x, p) => !!x.layout && JSON.stringify(x.layout).includes(p)], ['patrol_scans', (x, p) => x.photo_path === p],
     ['defect_photos', (x, p) => x.path === p], ['guard_entry_photos', (x, p) => x.path === p], ['guard_orders', (x, p) => x.file_path === p],
-    ['key_items', (x, p) => x.photo_path === p], ['key_moves', (x, p) => x.sign_path === p], ['meter_readings', (x, p) => x.photo_path === p]
+    ['key_items', (x, p) => x.photo_path === p], ['key_moves', (x, p) => x.sign_path === p], ['meter_readings', (x, p) => x.photo_path === p],
+    ['qc_checks', (x, p) => x.sign_path === p || JSON.stringify(x.items ?? []).includes(p)]
   ];
   const fileVisible = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => ref(x, p) && allowed(t, 'r', x)));
   const fileInUse = (p: string) => FILE_REFS.some(([t, ref]) => rowsOf(t).some((x) => x.company_id === myCo() && ref(x, p)));
@@ -221,7 +227,7 @@ export function demoData(ctx: Ctx): DataApi {
     const w = op !== 'r';
     switch (t) {
       case 'customers': case 'sites':
-        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler') || has('objektbuch');
+        if (op === 'r') return has('kunden') || has('einsatzplanung') || has('monitoring') || has('buchhaltung') || has('anfragen') || has('vertraege') || has('biozid') || has('rundgaenge') || has('maengel') || has('wachbuch') || has('schluessel') || has('zaehler') || has('objektbuch') || has('qualitaet');
         if (op === 'i') return has('kunden', true) || has('einsatzplanung', true) || (t === 'customers' && has('buchhaltung', true)) || has('anfragen', true);
         if (op === 'u' && t === 'sites') return has('kunden', true) || has('einsatzplanung', true);
         return op === 'd' ? hasDel('kunden') : has('kunden', true);
@@ -381,6 +387,12 @@ export function demoData(ctx: Ctx): DataApi {
       case 'obj_books': return op === 'r' ? has('objektbuch') : op === 'd' ? hasDel('objektbuch') : has('objektbuch', true);
       case 'obj_rooms': case 'obj_tasks': return op === 'r' ? has('objektbuch') : has('objektbuch', true);
       case 'obj_calc': return has('objektbuch', true);
+      // Qualitätskontrolle: Vorlagen mit «bearbeiten»; Kontrollen beginnt jede Person mit dem Modul, bewerten darf sie ihre eigenen
+      case 'qc_templates': return op === 'r' ? has('qualitaet') : op === 'd' ? hasDel('qualitaet') : has('qualitaet', true);
+      case 'qc_checks':
+        if (op === 'r' || op === 'i') return has('qualitaet');
+        if (op === 'u') return has('qualitaet', true) || (has('qualitaet') && x.created_by === uid());
+        return hasDel('qualitaet') || (has('qualitaet') && x.created_by === uid() && x.status === 'offen');
     }
     return false;
   }
@@ -1549,6 +1561,123 @@ export function demoData(ctx: Ctx): DataApi {
     if (x.freq === 'bedarf') { x.times = 1; x.every = 1; }
     x.sort = Math.round(Number(x.sort) || 0);
   }
+  // Qualitätskontrolle (wie qc_list, qc_score, qc_clean_items, qc_templates_guard und qc_checks_guard in 0043_qualitaet.sql)
+  const QC_KINDS = ['reinigung', 'abnahme', 'allgemein'];
+  type QcRowD = { c: string; r: string | null; n: string; p: string | null };
+  type QcAreaD = { name: string; rows: QcRowD[] };
+  const qcList = (v: unknown, what: string) => {
+    const out: string[] = [];
+    for (const y of Array.isArray(v) ? v : []) { const s = String(y ?? '').trim(); if (s && !out.includes(s)) out.push(s); }
+    if (out.some((y) => y.length > 120)) fail(`${what}: höchstens 120 Zeichen pro Eintrag.`);
+    return out;
+  };
+  const qcScore = (items: QcAreaD[]) => {
+    const w = items.flatMap((a) => a.rows).map((r): number | null => (r.r === 'ok' ? 1 : r.r === 'leicht' ? 0.5 : r.r === 'schwer' ? 0 : null)).filter((y): y is number => y !== null);
+    return w.length ? Math.round((1000 * w.reduce((s, y) => s + y, 0)) / w.length) / 10 : null;
+  };
+  const qcObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  function qcItems(co: unknown, items: unknown, old: unknown): QcAreaD[] {
+    if (!Array.isArray(items)) return fail('Ungültige Bewertung.');
+    if (items.length > 80) fail('Höchstens 80 Räume oder Bereiche pro Kontrolle.');
+    // Fotos, die schon in der Kontrolle waren, bleiben gültig
+    const oldP = new Set((Array.isArray(old) ? old : []).flatMap((a) => (qcObj(a) && Array.isArray(a.rows) ? a.rows : []))
+      .map((r) => (qcObj(r) && typeof r.p === 'string' ? r.p : null)).filter(Boolean));
+    let all = 0;
+    const out = items.map((a): QcAreaD => {
+      if (!qcObj(a) || typeof a.name !== 'string' || !Array.isArray(a.rows)) return fail('Ungültige Bewertung.');
+      const name = a.name.trim();
+      if (name.length < 1 || name.length > 120) fail('Jeder Raum braucht einen Namen (höchstens 120 Zeichen).');
+      if (!a.rows.length) fail(`Raum «${name}»: mindestens ein Kriterium.`);
+      if (a.rows.length > 40) fail(`Raum «${name}»: höchstens 40 Kriterien.`);
+      const rows = a.rows.map((x): QcRowD => {
+        if (!qcObj(x) || typeof x.c !== 'string') return fail('Ungültige Bewertung.');
+        const c = x.c.trim();
+        if (c.length < 1 || c.length > 120) fail('Jedes Kriterium braucht einen Namen (höchstens 120 Zeichen).');
+        const r = typeof x.r === 'string' ? x.r : null;
+        if (r !== null && !['ok', 'leicht', 'schwer', 'na'].includes(r)) fail('Ungültige Bewertung.');
+        const n = typeof x.n === 'string' ? x.n.trim() : '';
+        if (n.length > 500) fail('Bemerkung: höchstens 500 Zeichen.');
+        const ph = typeof x.p === 'string' ? x.p : null;
+        if (ph !== null && (ph.length > 300 || (!oldP.has(ph) && !inCompany(co, ph)))) fail('Ungültiges Foto.');
+        return { c, r, n, p: ph };
+      });
+      all += rows.length;
+      return { name, rows };
+    });
+    if (all > 1500) fail('Höchstens 1500 Punkte pro Kontrolle.');
+    return out;
+  }
+  function qcGuard(t: Table, x: Row, old?: Row) {
+    const now = new Date().toISOString();
+    const trim = (...ks: string[]) => { for (const k of ks) x[k] = String(x[k] ?? '').trim(); };
+    const target = () => { const n = Number(x.target ?? 85); if (!Number.isInteger(n) || n < 50 || n > 100) fail('Der Zielwert liegt zwischen 50 und 100 %.'); x.target = n; };
+    if (t === 'qc_templates') {
+      if (old) for (const k of ['company_id', 'created_by', 'created_at']) x[k] = old[k];
+      else Object.assign(x, { created_by: uid(), created_at: now });
+      trim('name', 'notes');
+      if (String(x.name).length < 2 || String(x.name).length > 120) fail('Bitte einen Namen mit 2 bis 120 Zeichen angeben.');
+      if (String(x.notes).length > 1000) fail('Der Hinweis ist zu lang (höchstens 1000 Zeichen).');
+      if (!QC_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+      target();
+      x.areas = qcList(x.areas, 'Räume');
+      x.criteria = qcList(x.criteria, 'Kriterien');
+      if (!(x.criteria as string[]).length) fail('Bitte mindestens ein Kriterium angeben.');
+      if ((x.criteria as string[]).length > 30) fail('Höchstens 30 Kriterien pro Vorlage.');
+      if ((x.areas as string[]).length > 80) fail('Höchstens 80 Räume pro Vorlage.');
+      x.active = x.active !== false;
+      x.updated_at = now;
+      return;
+    }
+    if (t !== 'qc_checks') return;
+    if (old && old.status === 'abgeschlossen') {
+      // Abgeschlossen: gesperrt, nur die Nacharbeit (Auftrag) lässt sich verknüpfen; wieder öffnen nur mit «bearbeiten»
+      const job = x.job_id ?? null;
+      if (x.status === 'offen') {
+        if (!has('qualitaet', true)) fail('Eine abgeschlossene Kontrolle öffnet nur, wer die Qualitätskontrolle bearbeiten darf.');
+        Object.assign(x, old, { status: 'offen', score: null, closed_at: null, closed_by: null, sign_path: null, signer_name: '' });
+      } else Object.assign(x, old);
+      if (job !== (old.job_id ?? null) && job !== null && !rowsOf('jobs').some((j) => j.id === job && j.company_id === old.company_id)) fail('Auftrag nicht gefunden.');
+      x.job_id = job; x.updated_at = now;
+      return;
+    }
+    if (old) {
+      for (const k of ['company_id', 'created_by', 'created_at', 'inspector_id', 'inspector_name', 'template_id', 'kind', 'object_name', 'job_id']) x[k] = old[k];
+    } else {
+      Object.assign(x, { created_by: uid(), inspector_id: uid(), inspector_name: ctx.me()?.full_name ?? '', created_at: now, job_id: null });
+      if (x.template_id && !rowsOf('qc_templates').some((y) => y.id === x.template_id && y.company_id === x.company_id)) fail('Vorlage nicht gefunden.');
+      if (!QC_KINDS.includes(String(x.kind))) fail('Ungültige Art.');
+    }
+    trim('title', 'present', 'note', 'signer_name');
+    if (String(x.title).length < 2 || String(x.title).length > 120) fail('Bitte einen Titel mit 2 bis 120 Zeichen angeben.');
+    if (String(x.present).length > 200 || String(x.note).length > 2000 || String(x.signer_name).length > 120) fail('Der Text ist zu lang.');
+    target();
+    const lim = new Date(); lim.setDate(lim.getDate() + 366);
+    const max = `${lim.getFullYear()}-${String(lim.getMonth() + 1).padStart(2, '0')}-${String(lim.getDate()).padStart(2, '0')}`;
+    if (!x.checked_on) { const d = new Date(); x.checked_on = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.checked_on)) || String(x.checked_on) < '2000-01-01' || String(x.checked_on) > max) fail('Bitte ein gültiges Datum angeben.');
+    if (x.site_id && !x.customer_id) x.customer_id = rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id)?.customer_id ?? null;
+    let cust = '', site = '';
+    if (x.customer_id) cust = String((rowsOf('customers').find((c) => c.id === x.customer_id && c.company_id === x.company_id) ?? fail('Kunde nicht gefunden.')).name);
+    if (x.site_id) site = String((rowsOf('sites').find((y) => y.id === x.site_id && y.company_id === x.company_id && y.customer_id === x.customer_id) ?? fail('Einsatzort nicht gefunden.')).name ?? '').trim();
+    if (!old || (x.customer_id ?? null) !== (old.customer_id ?? null) || (x.site_id ?? null) !== (old.site_id ?? null)) x.object_name = [cust, site].filter(Boolean).join(' · ').slice(0, 250);
+    const items = qcItems(x.company_id, x.items ?? [], old ? old.items : null);
+    x.items = items;
+    if (x.status === 'abgeschlossen') {
+      const open = items.flatMap((a) => a.rows).filter((r) => r.r === null).length;
+      if (!items.length) fail('Die Kontrolle hat noch keine Räume.');
+      if (open) fail(`Bitte zuerst alle Punkte bewerten (${open} offen).`);
+      x.score = qcScore(items);
+      if (x.score == null) fail('Mindestens ein Punkt muss bewertet sein (nicht alles «nicht vorhanden»).');
+      if (x.sign_path) {
+        if (!inCompany(x.company_id, x.sign_path)) fail('Ungültige Unterschrift.');
+        if (!x.signer_name) fail('Bitte den Namen der Person angeben, die unterschreibt.');
+      } else { x.sign_path = null; x.signer_name = ''; }
+      x.closed_at = now; x.closed_by = uid();
+    } else if (x.status === 'offen') {
+      Object.assign(x, { score: null, closed_at: null, closed_by: null, sign_path: null, signer_name: '' });
+    } else fail('Ungültiger Status.');
+    x.updated_at = now;
+  }
   async function keyRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
     const co = myCo();
     const edit = has('schluessel', true);
@@ -2132,7 +2261,7 @@ export function demoData(ctx: Ctx): DataApi {
       if (t === 'biocide_uses' || t === 'qualifications') x.profile_id ??= uid();
       if (!allowed(t, 'i', x)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(x);
-      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x);
+      claimFix(t, x); planGuard(t, x); mapGuard(t, x); monGuard(t, x); payGuard(t, x); receiptGuard(t, x); flatGuard(t, x); layoutGuard(t, x); leadGuard(t, x); contractGuard(t, x); expenseGuard(t, x); dunGuard(t, x); claimGuard(t, x); bioGuard(t, x); tplGuard(t, x); patrolGuard(t, x); defectGuard(t, x); guardGuard(t, x); keyGuard(t, x); meterGuard(t, x); objGuard(t, x); qcGuard(t, x);
       if (t === 'invoices' && rowsOf(t).some((y) => y.company_id === co && y.number === x.number)) fail(`Die Nummer ${String(x.number)} gibt es schon.`);
       rowsOf(t).push(x);
       pushHook(t, null, x);
@@ -2155,7 +2284,7 @@ export function demoData(ctx: Ctx): DataApi {
       const next = { ...x!, ...patch, id: x!.id, company_id: x!.company_id } as Row;
       if (!allowed(t, 'u', next)) fail('Dafür fehlen Ihnen die Rechte.');
       if (t === 'customers') noDupCustomer(next);
-      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!);
+      claimFix(t, next, x!); planGuard(t, next); mapGuard(t, next, x!); monGuard(t, next, x!); payGuard(t, next, x!); receiptGuard(t, next, x!); flatGuard(t, next, x!); layoutGuard(t, next, x!); leadGuard(t, next, x!); contractGuard(t, next, x!); expenseGuard(t, next, x!); dunGuard(t, next, x!); claimGuard(t, next, x!); bioGuard(t, next, x!); tplGuard(t, next, x!); patrolGuard(t, next, x!); defectGuard(t, next, x!); guardGuard(t, next, x!); keyGuard(t, next, x!); meterGuard(t, next, x!); objGuard(t, next, x!); qcGuard(t, next, x!);
       if (t === 'jobs' && !has('einsatzplanung', true) && [...JOB_FIXED, 'contract_id'].some((k) => JSON.stringify(next[k] ?? null) !== JSON.stringify(x![k] ?? null))) fail('Nur Status und Rapport dürfen geändert werden.');
       const before = x!.status, prevInv = x!.invoice_id, prevAmt = Number(x!.amount);
       const prev = clone(x!);
