@@ -43,6 +43,7 @@ async function openInvoice(p, number) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 }, locale: 'de-CH', reducedMotion: 'reduce', acceptDownloads: true });
   await ctx.addInitScript(MAILTO);
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => r.abort());
+  await ctx.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
   const p = await ctx.newPage(); watch(p);
 

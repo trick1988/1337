@@ -110,7 +110,8 @@ export default defineConfig(({ mode }) => {
         // Push-Nachrichten anzeigen und beim Antippen öffnen (public/push-sw.js, lesbar)
         importScripts: ['push-sw.js'],
         // Texterkennung (rund 10 MB) nicht vorab auf jedes Gerät laden; der Browser speichert sie beim ersten Gebrauch
-        globIgnores: ['ocr/**'],
+        // Ebenso die Kartenbibliothek MapLibre (rund 1 MB): erst beim ersten Öffnen einer Karte
+        globIgnores: ['ocr/**', 'assets/maplibre-gl-*'],
         // Supabase-Anfragen nie aus dem Cache bedienen
         runtimeCaching: [{ urlPattern: /\.supabase\.co\//, handler: 'NetworkOnly' }]
       }

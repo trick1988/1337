@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
+import { MAX_ZOOM, addBaseMap, loadLeaflet } from '../../components/basemap';
 
-// Karte der Mängel (Landeskarte von swisstopo, kostenlos, ohne Schlüssel; Leaflet wird erst beim Anzeigen geladen).
+// Karte der Mängel. Hintergrund von swisstopo mit Umschalter «Karte | Luftbild» (kostenlos, ohne Schlüssel,
+// siehe components/basemap.ts); Leaflet wird erst beim Anzeigen geladen.
 // Ansehen: ein Punkt pro Meldung in der Farbe des Status, Antippen öffnet die Meldung.
 // Wählen (pick): Tippen auf die Karte setzt den Punkt, der Punkt lässt sich ziehen.
 
 export interface DefectPin { id: string; lat: number; lng: number; label: string; title: string; lines: string[]; color: string }
 
-const TILES = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** Schweiz und Liechtenstein (wie die Prüfung in 0037_maengel.sql) */
 export const inSwitzerland = (lat: number, lng: number) => lat >= 45.7 && lat <= 47.9 && lng >= 5.9 && lng <= 10.6;
 
-let loading: Promise<typeof Leaflet> | null = null;
-const loadLeaflet = () => (loading ??= Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')])
-  .then(([m]) => ((m as unknown as { default?: typeof Leaflet }).default ?? m) as typeof Leaflet)
-  .catch((e) => { loading = null; throw e; }));
 
 export function DefectMap({ pins = [], pick, onPick, onOpen, label, center, small }: {
   pins?: DefectPin[]; pick?: { lat: number; lng: number } | null; onPick?: (p: { lat: number; lng: number }) => void;
@@ -37,8 +34,8 @@ export function DefectMap({ pins = [], pick, onPick, onOpen, label, center, smal
     loadLeaflet().then((lf) => {
       if (dead || !el.current) return;
       L.current = lf;
-      const m = lf.map(el.current, { center: [47.05, 8.3], zoom: 8, minZoom: 7, maxZoom: 19, scrollWheelZoom: false });
-      lf.tileLayer(TILES, { maxZoom: 19, attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noreferrer">swisstopo</a>' }).addTo(m);
+      const m = lf.map(el.current, { center: [47.05, 8.3], zoom: 8, minZoom: 7, maxZoom: MAX_ZOOM, scrollWheelZoom: false });
+      addBaseMap(lf, m);
       layer.current = lf.layerGroup().addTo(m);
       m.on('click', (e: Leaflet.LeafletMouseEvent) => {
         if (!cb.current.onPick) return;
@@ -78,7 +75,7 @@ export function DefectMap({ pins = [], pick, onPick, onOpen, label, center, smal
     const key = JSON.stringify(pts);
     if (key !== fitted.current) {
       fitted.current = key;
-      if (pts.length > 1) m.fitBounds(lf.latLngBounds(pts), { padding: [32, 32], maxZoom: 16, animate: false });
+      if (pts.length > 1) m.fitBounds(lf.latLngBounds(pts), { paddingTopLeft: [32, 64], paddingBottomRight: [32, 32], maxZoom: 16, animate: false }); // oben mehr Rand: Umschalter und Zoomknöpfe verdecken keine Punkte
       else if (pts.length === 1) m.setView(pts[0], 16, { animate: false });
       else if (center) m.setView([center.lat, center.lng], 14, { animate: false });
     }

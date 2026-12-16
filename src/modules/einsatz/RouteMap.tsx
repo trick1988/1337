@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
+import { MAX_ZOOM, addBaseMap, loadLeaflet } from '../../components/basemap';
 
-// Karte für die Tagesroute. Landeskarte von swisstopo (kostenlos, ohne Schlüssel), Leaflet als Kartenbibliothek.
-// Leaflet wird erst geladen, wenn eine Karte angezeigt wird.
+// Karte für die Tagesroute. Hintergrund von swisstopo mit Umschalter «Karte | Luftbild» (kostenlos, ohne Schlüssel,
+// siehe components/basemap.ts), Leaflet als Kartenbibliothek. Leaflet wird erst geladen, wenn eine Karte angezeigt wird.
 
 export interface MapStop { id: string; lat: number; lng: number; n: number; color: string; title: string; lines: string[]; approx?: boolean }
 export interface MapBreak { id: string; lat: number; lng: number; label: string; color: string }
 export interface MapLine { id: string; color: string; pts: [number, number][] }
 export interface MapData { stops: MapStop[]; breaks: MapBreak[]; lines: MapLine[]; home?: { lat: number; lng: number; label: string } | null }
 
-const TILES = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg';
 const HOUSE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M7 3v2M11 3v2"/></svg>';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-let loading: Promise<typeof Leaflet> | null = null;
-const loadLeaflet = () => (loading ??= Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')])
-  .then(([m]) => ((m as unknown as { default?: typeof Leaflet }).default ?? m) as typeof Leaflet)
-  .catch((e) => { loading = null; throw e; }));
 
 export function RouteMap({ data, focus, onPick, onOpen, label }: {
   data: MapData; focus?: string | null; onPick?: (id: string) => void; onOpen?: (id: string) => void; label: string;
@@ -39,8 +35,8 @@ export function RouteMap({ data, focus, onPick, onOpen, label }: {
     loadLeaflet().then((lf) => {
       if (dead || !el.current) return;
       L.current = lf;
-      const m = lf.map(el.current, { center: [47.4, 8.4], zoom: 9, minZoom: 7, maxZoom: 19, scrollWheelZoom: false });
-      lf.tileLayer(TILES, { maxZoom: 19, attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noreferrer">swisstopo</a>' }).addTo(m);
+      const m = lf.map(el.current, { center: [47.4, 8.4], zoom: 9, minZoom: 7, maxZoom: MAX_ZOOM, scrollWheelZoom: false });
+      addBaseMap(lf, m);
       layer.current = lf.layerGroup().addTo(m);
       map.current = m;
       setReady(true);
@@ -85,7 +81,7 @@ export function RouteMap({ data, focus, onPick, onOpen, label }: {
     const key = JSON.stringify(pts);
     if (key !== fitted.current) {
       fitted.current = key;
-      if (pts.length > 1) m.fitBounds(lf.latLngBounds(pts), { padding: [32, 32], maxZoom: 15, animate: false });
+      if (pts.length > 1) m.fitBounds(lf.latLngBounds(pts), { paddingTopLeft: [32, 64], paddingBottomRight: [32, 32], maxZoom: 15, animate: false }); // oben mehr Rand: Umschalter und Zoomknöpfe verdecken keine Punkte
       else if (pts.length === 1) m.setView(pts[0], 14, { animate: false });
     }
   }, [ready, data]);

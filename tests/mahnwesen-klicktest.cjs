@@ -92,6 +92,7 @@ ${credits.map((c, k) => `<Ntry><NtryRef>KT-E${k}</NtryRef><Amt Ccy="${c.ccy ?? '
   const ctx = await b.newContext({ viewport: { width: 1360, height: 900 } });
   await ctx.addInitScript(MAILTO);
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => r.abort());
+  await ctx.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
   const p = await ctx.newPage(); watch(p);
 
@@ -281,6 +282,7 @@ ${credits.map((c, k) => `<Ntry><NtryRef>KT-E${k}</NtryRef><Amt Ccy="${c.ccy ?? '
   // ---------- Handy ----------
   const m = await b.newContext({ ...devices['iPhone 13'] });
   await m.route('**/wmts.geo.admin.ch/**', (r) => r.abort());
+  await m.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   const mp = await m.newPage(); watch(mp);
   await login(mp, 'Firmen-Admin');
   await go(mp, '/m/buchhaltung/mahnwesen', 'table[aria-label="Jetzt mahnen"]');

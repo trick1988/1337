@@ -21,6 +21,7 @@ const TUESDAY = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDa
 async function prepare(ctx) {
   await ctx.clock.install({ time: TUESDAY }); await ctx.clock.resume();
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
+  await ctx.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
 }
 async function login(p, who) {

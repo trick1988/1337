@@ -57,6 +57,7 @@ const byTitle = (d, t) => d.data.defects.find((x) => x.title === t);
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  await ctx.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   const p = await ctx.newPage(); watch(p);
 
   // ---------- Admin: Übersicht ----------
@@ -322,6 +323,7 @@ const byTitle = (d, t) => d.data.defects.find((x) => x.title === t);
 
   // Handy
   const m = await b.newPage({ ...devices['iPhone 13'] }); watch(m);
+  await m.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort());
   await m.goto(URL); await m.getByRole('button', { name: /^Techniker/ }).click(); await m.waitForSelector('.tiles');
   await m.goto(URL + '#/m/maengel'); await m.waitForSelector('table[aria-label="Meldungen"]');
   ok(!(await overflow(m)), 'Handy: Liste ohne seitliches Scrollen');

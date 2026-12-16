@@ -12,12 +12,15 @@ const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQV
 const errors = [];
 const ok = (c, m) => { if (!c) errors.push('FAIL: ' + m); console.log(c ? 'ok  ' : 'FAIL', m); };
 const seen = (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
+/** Warten, bis eine Bedingung erfüllt ist (z. B. Kartenkacheln geladen) */
+const until = async (f, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise((r) => setTimeout(r, 100))) if (await f()) return true; return false; };
 const QUARTER = /^([01][0-9]|2[0-3]):(00|15|30|45)$/;
 /** Ein Auftrag zu zweit erscheint bei jeder eingeteilten Person (Zeile, Route) */
 const seats = (j) => Math.max(1, [j.assignee_id, ...(j.team_ids || [])].filter(Boolean).length);
 
 async function prepare(ctx) {
   await ctx.route('**/wmts.geo.admin.ch/**', (r) => { tiles++; return r.fulfill({ status: 200, contentType: 'image/png', body: TILE }); });
+  await ctx.route('**/vectortiles*.geo.admin.ch/**', (r) => r.abort()); // Vektorkarte im Test nicht laden: Rasterkarte wie bisher
   await ctx.route('**/api3.geo.admin.ch/**', (r) => r.abort());
 }
 let tiles = 0;
@@ -66,7 +69,7 @@ const prefsOf = (data) => (data.planner_prefs || []).map((x) => x.people_order);
   ok(await seen(route.locator('.mk-stop')), 'Unter dem Wochenplan erscheint die Tageskarte mit Terminpunkten');
   ok(await route.locator('.mk-stop').count() === todayJobs.filter((j) => j.site_id).reduce((n, j) => n + seats(j), 0), `Alle ${todayJobs.length} Termine von heute als Punkte auf der Karte (Aufträge zu zweit in beiden Routen)`);
   ok(await route.locator('.mk-home').count() === 1, 'Startpunkt Firmenadresse auf der Karte');
-  ok(tiles > 0 && await route.locator('.leaflet-control-attribution', { hasText: 'swisstopo' }).count() === 1, 'Landeskarte von swisstopo mit Quellenangabe');
+  ok(await until(() => tiles > 0) && await route.locator('.leaflet-control-attribution', { hasText: 'swisstopo' }).count() === 1, 'Karte von swisstopo mit Quellenangabe (ohne Vektordienst: Rasterkarte)');
   ok(await route.locator('.leaflet-overlay-pane path').count() > 0, 'Route als Linie zwischen den Terminen');
   ok(await route.locator('.mk-break').count() === 0, 'Bei «Alle» keine Pausen-Beschriftungen auf der Karte (sie stehen in der Liste)');
   ok(!breaksOn(data, today).length || await route.locator('.r-break').count() > 0, 'Pausen des Tages in der Liste');
