@@ -4,6 +4,7 @@ import type { Query } from './data';
 import { cachedGeocode, geocodeSwiss } from './geo';
 import { httpApi } from '../anfrage/widget';
 import type { QrApi, QrForm } from '../modules/maengel/qr';
+import { QR_URL_RE } from './qrlink';
 
 type Row = Record<string, unknown>;
 
@@ -305,7 +306,11 @@ export function supabaseBackend(url: string, key: string): Backend {
     async mailPasswordSet() { return !!check(await sb.rpc('mail_password_set')); },
     geocode: (p) => cachedGeocode(p, geocodeSwiss),
     publicLeadApi: () => httpApi(),
-    publicDefectApi: () => qrApi(url.replace(/\/+$/, '') + '/functions/v1/trick2-meldung')
+    publicDefectApi: () => qrApi(url.replace(/\/+$/, '') + '/functions/v1/trick2-meldung'),
+    async qrLanding(kind, code) {
+      const r = check(await sb.rpc('qr_landing', { p_kind: kind, p_code: code })) as { company?: string; url?: string | null } | null;
+      return r && typeof r.company === 'string' ? { company: r.company, url: typeof r.url === 'string' && QR_URL_RE.test(r.url) ? r.url : null } : null;
+    }
   };
 }
 

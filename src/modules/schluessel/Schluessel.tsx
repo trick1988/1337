@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
+import { appBase } from '../../lib/qrlink';
 import type { CompanySettings, Customer, KeyItem, KeyMove, Site } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { usePeople, useRows } from '../../lib/hooks';
@@ -86,7 +87,7 @@ export default function Schluessel({ edit, del }: ModProps) {
     try {
       await openBlob(async () => {
         const { buildKeyLabelsPdf } = await import('./keysPdf');
-        return buildKeyLabelsPdf({ company: me.company?.name ?? 'Firma', base: location.href, keys: shown });
+        return buildKeyLabelsPdf({ company: me.company?.name ?? 'Firma', base: appBase(), keys: shown });
       }, `Schluessel_Etiketten_${today()}.pdf`);
     } catch (e) { toast(msg(e), true); }
   }

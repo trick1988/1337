@@ -1,9 +1,14 @@
 // Etiketten der Kontrollpunkte als PDF (A4 hoch, 8 Etiketten pro Seite, 2 × 4, je 95 × 68 mm): QR-Code, Name, Ort, Code zum
 // Eintippen und Firma. Der QR-Code enthält die Adresse von Trick2 mit dem Code (#/k/CODE): Die Handykamera öffnet damit direkt
 // den Kontrollpunkt, der Scanner in Trick2 liest denselben Code. jsPDF und qrcode-generator werden erst hier geladen.
-import { codeUrl, fmtCode } from './rundgaenge';
+// Dieselben Etiketten gibt es für die Fallen der Monitoringpläne (kind 'f', #/f/CODE, Überschrift = Artikel).
+import { qrUrl, type QrKind } from '../../lib/qrlink';
+import { fmtCode } from './rundgaenge';
 
-export interface LabelInput { company: string; base: string; points: { name: string; place: string; code: string; customer?: string | null }[] }
+export interface LabelInput {
+  company: string; base: string; kind?: QrKind;
+  points: { name: string; place: string; code: string; customer?: string | null; heading?: string }[];
+}
 
 // Standardschrift von jsPDF kennt nur WinAnsi: Striche und Anführungszeichen ersetzen
 const plain = (s: string) => s.replace(/\u2212/g, '-').replace(/[\u2013\u2014]/g, '-').replace(/[\u00ab\u00bb]/g, '"').replace(/[\u00a0\u202f]/g, ' ').replace(/\u00ad/g, '');
@@ -23,7 +28,7 @@ export async function buildLabelsPdf(o: LabelInput): Promise<Blob> {
 
     // QR-Code links (Fehlerkorrektur Q: bleibt auch mit Kratzern oder Schmutz lesbar)
     const qr = qrcode(0, 'Q');
-    qr.addData(codeUrl(o.base, p.code), 'Byte'); qr.make();
+    qr.addData(qrUrl(o.base, o.kind ?? 'k', p.code), 'Byte'); qr.make();
     const n = qr.getModuleCount(), size = 40, cell = size / (n + 2), qx = x + 6, qy = y + (LH - size) / 2 - 3;
     doc.setFillColor(255, 255, 255); doc.rect(qx, qy, size, size, 'F');
     doc.setFillColor(0, 0, 0);
@@ -36,7 +41,7 @@ export async function buildLabelsPdf(o: LabelInput): Promise<Blob> {
     const tx = qx + size + 5, tw = x + LW - 6 - tx;
     let ty = y + 13;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...BLUE);
-    doc.text('KONTROLLPUNKT', tx, ty); ty += 6;
+    doc.text((doc.splitTextToSize(plain(p.heading ?? 'Kontrollpunkt').toUpperCase(), tw) as string[])[0], tx, ty); ty += 6;
     doc.setFontSize(13); doc.setTextColor(...NAVY);
     const name = (doc.splitTextToSize(plain(p.name), tw) as string[]).slice(0, 3);
     doc.text(name, tx, ty); ty += name.length * 5.4;
@@ -47,8 +52,11 @@ export async function buildLabelsPdf(o: LabelInput): Promise<Blob> {
     }
     // Firma und Hinweis unten
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
-    const foot = [p.customer, o.company].filter(Boolean).join(' · ');
-    doc.text(doc.splitTextToSize(plain(foot), tw)[0] as string, tx, y + LH - 15);
+    // Kunde und Firma: eine Zeile, wenn beides Platz hat, sonst je eine eigene Zeile (sonst fehlt der Firmenname)
+    const parts = [p.customer, o.company].filter((x): x is string => !!x).map(plain);
+    const one = doc.splitTextToSize(parts.join(' · '), tw) as string[];
+    const footLines = one.length <= 1 ? one : parts.flatMap((x) => doc.splitTextToSize(x, tw) as string[]).slice(0, 3);
+    doc.text(footLines, tx, y + LH - 15 - (footLines.length - 1) * 3.2);
     doc.text(doc.splitTextToSize('Mit der Kamera oder in Trick2 scannen', tw) as string[], tx, y + LH - 11);
   });
   return doc.output('blob');

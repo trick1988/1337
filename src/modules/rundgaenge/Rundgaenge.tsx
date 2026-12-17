@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox, Tabs, useConfirm } from '../../components/kit';
 import { ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
+import { appBase } from '../../lib/qrlink';
 import type { Checkpoint, CodeLookup, CompanySettings, Customer, Defect, Job, PatrolRoute, PatrolRun, PatrolScan, ScanMethod, ScanReply, Site } from '../../lib/data';
 import { openBlob, openFile } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
@@ -31,7 +32,6 @@ const fileSafe = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').repla
 const STATUS_PILL: Record<PatrolRun['status'], string> = { laeuft: 'sky', abgeschlossen: 'blue', abgebrochen: 'amber' };
 
 /** Adresse von Trick2 für die QR-Codes (ohne #/…) */
-const appBase = () => location.origin + location.pathname;
 
 export default function Rundgaenge({ edit, del }: ModProps) {
   const me = useMe();

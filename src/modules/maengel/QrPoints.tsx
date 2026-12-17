@@ -156,7 +156,16 @@ function PointDialog({ initial, customers, sites, categories, onClose, onDone }:
   });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const own = sites.filter((s) => s.customer_id === f.customer_id);
+
+  /** Neuer Schlüssel im Link (0047_qr_fallen.sql): z. B. Plakat abfotografiert oder missbraucht. Das alte Plakat gilt sofort nicht mehr. */
+  async function renew() {
+    if (!initial || !(await confirm(`Neuen QR-Code für «${initial.name}» erzeugen? Das bisherige Plakat funktioniert danach nicht mehr und muss ersetzt werden.`, 'Neuen QR-Code erzeugen'))) return;
+    setBusy(true);
+    try { await backend.rpc<string>('defect_point_new_token', { p_id: initial.id }); onDone('Neuer QR-Code erzeugt. Bitte das neue Plakat drucken und das alte ersetzen.'); }
+    catch (x) { setErr(msg(x)); setBusy(false); }
+  }
   const addr = (s: Site) => [s.street, [s.zip, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
   function pickCustomer(id: string) {
@@ -226,7 +235,15 @@ function PointDialog({ initial, customers, sites, categories, onClose, onDone }:
             {[...new Set([f.category, ...categories].filter(Boolean))].map((c) => <option key={c} value={c}>{c}</option>)}
           </select></div>
       </form>
+      {initial && (
+        <div className="cpcode">
+          <span className="muted small">QR-Code auf dem Plakat</span>
+          <div className="row wrap"><button type="button" className="btn" onClick={() => void renew()} disabled={busy}><Icon name="refresh" size={18} />Neuen QR-Code erzeugen</button></div>
+          <p className="muted small">Ist ein Plakat beschädigt, abfotografiert oder missbraucht worden, erzeugen Sie einen neuen QR-Code. Der alte gilt sofort nicht mehr.</p>
+        </div>
+      )}
       <ErrorBox msg={err} />
+      {dialog}
     </Modal>
   );
 }

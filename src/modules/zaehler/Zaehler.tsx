@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, SearchBox } from '../../components/kit';
 import { ErrorBox, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
+import { appBase } from '../../lib/qrlink';
 import type { CompanySettings, Customer, Meter, MeterKind, MeterReading, ReadingKind, Site } from '../../lib/data';
 import { openBlob } from '../../lib/files';
 import { useRows } from '../../lib/hooks';
@@ -118,7 +119,7 @@ export default function Zaehler({ edit, del }: ModProps) {
     try {
       await openBlob(async () => {
         const { buildMeterLabelsPdf } = await import('./zaehlerPdf');
-        return buildMeterLabelsPdf({ company: me.company?.name ?? 'Firma', base: location.href, meters: shown });
+        return buildMeterLabelsPdf({ company: me.company?.name ?? 'Firma', base: appBase(), meters: shown });
       }, `Zaehler_Etiketten_${now}.pdf`);
     } catch (e) { toast(msg(e), true); }
   }

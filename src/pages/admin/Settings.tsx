@@ -9,6 +9,7 @@ import type { ModuleKey } from '../../lib/types';
 import { prepareLogo } from '../../lib/files';
 import { loadLogo, logoDpi } from '../../lib/logo';
 import { useRows } from '../../lib/hooks';
+import { qrTargetUrl, readQrUrl } from '../../lib/qrlink';
 import { FlatRatesCard } from './FlatRates';
 import { MailSettingsCard, type MailForm } from './MailSettings';
 
@@ -27,7 +28,9 @@ export default function Settings() {
     vat: booked('buchhaltung', 'einsatzplanung', 'vertraege'),
     invoice: booked('buchhaltung', 'einsatzplanung', 'vertraege', 'anfragen'),
     mail: booked('buchhaltung', 'anfragen', 'einsatzplanung'),
-    work: booked('zeiterfassung', 'buchhaltung', 'cockpit')
+    work: booked('zeiterfassung', 'buchhaltung', 'cockpit'),
+    // Weiterleitung für QR-Codes, die Trick2 öffnen (0047_qr_fallen.sql)
+    qr: booked('monitoring', 'rundgaenge', 'schluessel', 'zaehler')
   };
   const anyForm = Object.values(show).some(Boolean);
   const { rows, err, reload } = useRows<CompanySettings>('company_settings');
@@ -59,7 +62,7 @@ export default function Settings() {
     setF({
       mail_from: c?.mail_from ?? '', mail_name: c?.mail_name ?? '', smtp_host: c?.smtp_host ?? '', smtp_port: String(c?.smtp_port ?? 465), smtp_user: c?.smtp_user ?? '',
       hourly_rate: String(c?.hourly_rate ?? 120), travel_fee: String(c?.travel_fee ?? 0), vat_rate: String(c?.vat_rate ?? 8.1), payment_days: String(c?.payment_days ?? 30),
-      weekly_hours: String(c?.weekly_hours ?? 42), central_email: c?.central_email ?? '', iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', invoice_text: c?.invoice_text ?? ''
+      weekly_hours: String(c?.weekly_hours ?? 42), central_email: c?.central_email ?? '', iban: c?.iban ?? '', vat_no: c?.vat_no ?? '', email: c?.email ?? '', phone: c?.phone ?? '', website: c?.website ?? '', qr_url: c?.qr_url ?? '', invoice_text: c?.invoice_text ?? ''
     });
   }, [rows]);
   const set = (k: string) => (e: { target: { value: string } }) => setF((o) => ({ ...o!, [k]: e.target.value }));
@@ -87,11 +90,14 @@ export default function Settings() {
     if (num(f.weekly_hours) > 80) { setMsg('Höchstens 80 Stunden pro Woche.'); return false; }
     if (num(f.vat_rate) > 30) { setMsg('Der MWST-Satz liegt zwischen 0 und 30 %.'); return false; }
     if (f.central_email.trim() && !validMail(f.central_email)) { setMsg('Bitte die E-Mail der Zentrale prüfen.'); return false; }
+    const qr = readQrUrl(f.qr_url ?? '');
+    if (show.qr && 'error' in qr) { setMsg(`Weiterleitung für QR-Codes: ${qr.error}`); return false; }
     const me2 = show.mail ? mailCheck() : null; if (me2) { setMailErr(me2); setMsg('Bitte die Angaben zum E-Mail-Versand prüfen (siehe oben).'); return false; }
     setBusy(true);
     try {
       const mailRow = { mail_mode: mailMode, mail_bcc: mailBcc, smtp_port: Number(f.smtp_port) === 587 ? 587 : 465, smtp_host: f.smtp_host.trim().toLowerCase() || null, ...Object.fromEntries(['mail_from', 'mail_name', 'smtp_user'].map((k) => [k, f[k].trim() || null])) };
-      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...mailRow, central_email: f.central_email.trim().toLowerCase() || null, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])) };
+      const row = { ...Object.fromEntries(nums), report_invoice: inv, bill_mode: mode, ...mailRow, central_email: f.central_email.trim().toLowerCase() || null, ...Object.fromEntries(['iban', 'vat_no', 'email', 'phone', 'website', 'invoice_text'].map((k) => [k, f[k].trim() || null])),
+        ...(show.qr && 'url' in qr ? { qr_url: qr.url } : {}) };
       if (cur) await backend.update('company_settings', cur.id, row); else await backend.insert('company_settings', row);
       // Passwort des Postfachs: verschlüsselt speichern oder entfernen (nie zurücklesbar)
       if (pwDrop) { setPwSet(await backend.setMailPassword('')); setPwDrop(false); }
@@ -167,6 +173,18 @@ export default function Settings() {
           {show.mail && <MailSettingsCard f={f as unknown as MailForm} set={(k, v) => setF((o) => ({ ...o!, [k]: v }))} email={f.email} company={me.company?.name ?? ''}
             mode={mailMode} setMode={setMailMode} bcc={mailBcc} setBcc={setMailBcc} pw={pw} setPw={setPw} pwSet={pwSet} pwDrop={pwDrop} setPwDrop={setPwDrop}
             testing={testing || busy} err={mailErr} onTest={() => void testMail()} />}
+          {show.qr && <section className="card" aria-label="QR-Codes">
+            <h2>QR-Codes</h2>
+            <p className="muted small">Die QR-Codes auf Fallen, Kontrollpunkten, Schlüsseln und Messstellen öffnen die Angaben in Trick2, aber nur für Mitarbeitende Ihrer Firma mit Berechtigung. Alle anderen werden auf diese Website weitergeleitet.</p>
+            <div className="fl"><label htmlFor="s-qr">Weiterleitung für QR-Codes</label>
+              <input id="s-qr" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} maxLength={300} value={f.qr_url} onChange={set('qr_url')} placeholder={qrTargetUrl({ website: f.website }) ?? 'https://www.ihre-firma.ch'} />
+              <span className="muted small">{(() => {
+                const t = readQrUrl(f.qr_url), web = qrTargetUrl({ website: f.website });
+                if ('error' in t) return t.error;
+                if (t.url) return `Wer keinen Zugriff hat, landet auf ${t.url}.`;
+                return web ? `Leer = Ihre Website (${web}).` : 'Leer = keine Weiterleitung: Wer keinen Zugriff hat, sieht nur den Namen Ihrer Firma.';
+              })()}</span></div>
+          </section>}
           {show.work && <section className="card">
             <h2>Arbeitszeit</h2>
             <div className="fl narrow"><label htmlFor="s-a">Sollzeit pro Woche (Stunden, Mo–Fr)</label><input id="s-a" inputMode="decimal" value={f.weekly_hours} onChange={set('weekly_hours')} /></div>

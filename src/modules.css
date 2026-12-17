@@ -189,6 +189,10 @@ fieldset.box legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: 
 .colorpick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 /* Monitoring: Fotos pro Falle mit Verlauf (0007) */
 .photos { display: grid; gap: 8px; }
+.qrall { display: grid; gap: 4px; }
+.trapqr { display: grid; gap: 6px; }
+.trapqr-code { display: flex; align-items: center; gap: 8px; color: var(--blue); }
+.trapqr-code .rgcode { font-size: 16px; font-weight: 700; }
 .phadd { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .phadd .fl { flex: 1; min-width: 130px; }
 .phgroup { display: grid; gap: 5px; }
@@ -333,7 +337,7 @@ body.dragmode, body.dragmode * { cursor: grabbing !important; -webkit-user-selec
   .ebody { grid-template-columns: 1fr; }
   .dr-body.two { grid-template-columns: minmax(0, 1fr) minmax(260px, .9fr); }
   .canvas { height: 62dvh; }
-  .epanel { position: static; max-height: none; }
+  .epanel { position: static; max-height: none; scroll-margin-top: 136px; }
 }
 @media (max-width: 900px) {
   .etools { top: 58px; }
@@ -1045,6 +1049,11 @@ details.more[open] summary { margin-bottom: 6px; }
 .qrdone .qrhead { justify-self: stretch; text-align: left; }
 .qrok { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--sky); color: var(--blue); }
 .qrby { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; }
+.qrland { justify-items: start; min-width: 0; }
+.qrland h1, .qrland p { overflow-wrap: anywhere; }
+.qrlbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-self: stretch; min-width: 0; }
+.qrlbtns > .btn { white-space: normal; text-align: center; max-width: 100%; }
+@media (max-width: 520px) { .qrlbtns > .btn { flex: 1 1 100%; justify-content: center; } }
 @media (max-width: 1100px) {
   .leadform { grid-template-columns: 1fr; }
   .leadform-prev { position: static; max-width: 420px; }

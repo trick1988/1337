@@ -331,7 +331,9 @@ function cameraFile(text) {
   await login(p, 'Lernende', false);
   ok(await p.locator('.tile', { hasText: 'Kontrollrundgänge' }).count() === 0, 'Lernende: keine Kachel');
   await p.goto(URL + '#/k/LZNTRA2345');
-  ok(await seen(p.getByText('Kein Zugriff.')), 'QR-Link ohne Modul: «Kein Zugriff»');
+  // Ohne Modul: Seite der Firma mit Weiterleitung auf deren Website (0047_qr_fallen.sql), «Zurück zu Trick2» hält sie an
+  ok(await seen(p.getByText('Ihr Konto hat keinen Zugriff auf diesen QR-Code.')), 'QR-Link ohne Modul: «kein Zugriff», Seite der Firma');
+  await p.getByRole('button', { name: 'Zurück zu Trick2' }).click(); await p.waitForSelector('.tiles');
   await logout(p);
   await ctx.close();
 

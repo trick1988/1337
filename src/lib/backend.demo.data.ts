@@ -8,6 +8,7 @@ import { totals } from '../modules/buchhaltung/invoice';
 import { SOURCES } from '../anfrage/source';
 import type { FormApi, PublicForm } from '../anfrage/widget';
 import { formError, reportPlace, type QrApi, type QrForm } from '../modules/maengel/qr';
+import { QR_CODE_RE, QR_URL_RE, normCode, qrTargetUrl } from './qrlink';
 import { customerMail, internalMail, firstName, readTargets, MAX_MESSAGE, type NotifyInfo } from '../../supabase/functions/trick2-mail/notify';
 
 interface Ctx {
@@ -20,7 +21,7 @@ interface Ctx {
   /** Eine Datei wird gelöscht (für die Sicherung der Demo) */
   fileGone?: (path: string, url: string) => void;
 }
-type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'notifyJob' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi' | 'publicDefectApi'>;
+type DataApi = Pick<Backend, 'list' | 'insert' | 'update' | 'remove' | 'rpc' | 'upload' | 'fileUrl' | 'removeFile' | 'geocode' | 'sendMail' | 'notifyJob' | 'testMail' | 'setMailPassword' | 'mailPasswordSet' | 'publicLeadApi' | 'publicDefectApi' | 'qrLanding'>;
 
 // Beispieladressen der Demo, einmal über die amtliche Adresssuche (geo.admin.ch) gesucht.
 // Andere Adressen sucht die Demo direkt dort (falls erreichbar).
@@ -47,7 +48,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   sites: { street: null, zip: null, city: null, contact_name: null, contact_phone: null, contact_email: null, notes: null, lat: null, lng: null, geo_approx: false },
   jobs: { customer_id: null, site_id: null, contact_name: null, contact_email: null, contact_phone: null, assignee_id: null, team_ids: [], start_time: '08:00', end_time: '09:00', status: 'geplant', notes: null, report: null, billing: 'rechnung', bill_mode: null, done_at: null, contract_id: null, machine_id: null },
   plans: { customer_id: null, site_id: null, kind: 'plan' },
-  plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null, vehicle_id: null, machine_id: null, ref_name: null },
+  plan_items: { lx: 40, ly: -40, note: null, status: null, checked_at: null, vehicle_id: null, machine_id: null, ref_name: null, qr_code: null },
   plan_areas: { color: '#2563EB', note: null, assignee_id: null },
   time_entries: { end_time: null, break_min: 0, job_id: null, note: null },
   stock_items: { sku: null, unit: 'Stk.', qty: 0, min_qty: 0, location: null, price: null, sale_price: null, notes: null },
@@ -57,7 +58,7 @@ const DEFAULTS: Partial<Record<Table, Record<string, unknown>>> = {
   service_logs: { vehicle_id: null, machine_id: null, km: null, cost: null, note: null, job_id: null },
   documents: { valid_until: null, note: null, plan_id: null },
   invoices: { title: null, customer_id: null, job_id: null, due_date: null, status: 'entwurf', lines: [], vat_rate: 8.1, notes: null, sent_at: null, paid_at: null, seller_id: null, layout: null, contract_id: null, contract_period: null, dunning_level: 0, dunning_due: null },
-  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, central_email: null, treuhand: {},
+  company_settings: { iban: null, email: null, phone: null, vat_no: null, website: null, qr_url: null, invoice_text: null, payment_days: 30, weekly_hours: 42, report_invoice: true, hour_cost: null, dun_days: 5, dun_terms: 10, dun_fee1: 0, dun_fee2: 20, dun_fee3: 30, hourly_rate: 120, travel_fee: 0, vat_rate: 8.1, bill_mode: 'pauschal', mail_mode: 'programm', mail_from: null, mail_name: null, smtp_host: null, smtp_port: 465, smtp_user: null, mail_bcc: true, central_email: null, treuhand: {},
     km_rate: 0.7, exp_receipt_min: 0, exp_limits: {}, exp_flats: [] },
   customer_documents: { site_id: null, job_id: null, kind: 'andere' },
   shift_groups: { color: '#2563EB', leader_id: null },
@@ -619,6 +620,8 @@ export function demoData(ctx: Ctx): DataApi {
       } else x.ref_name = old && asset(x.article) ? old.ref_name ?? null : null;
       if (asset(x.article) && x.status === 'befall') fail('Bei Fahrzeugen und Maschinen gibt es OK oder Defekt, keinen Befall.');
       if (Math.abs(Number(x.lx)) > 20000 || Math.abs(Number(x.ly)) > 20000) fail('Die Beschriftung liegt zu weit vom Plan entfernt.');
+      // QR-Code nur über plan_item_qr (wie plan_items_qr_guard in 0047_qr_fallen.sql)
+      if (!planQrSet) x.qr_code = old ? old.qr_code ?? null : null;
     }
     if (t === 'plan_item_photos') {
       if (old) { for (const k of ['item_id', 'plan_id', 'file_path', 'company_id', 'created_by', 'created_at']) x[k] = old[k]; }
@@ -759,6 +762,9 @@ export function demoData(ctx: Ctx): DataApi {
     // Zentrale für «Meldung an …» (cs_central_email in 0040_meldung.sql)
     const central = txt(x.central_email);
     if (central != null && (central.length > 200 || !validMail(central) || central !== central.trim())) fail('Bitte die E-Mail der Zentrale prüfen.');
+    // Weiterleitung für QR-Codes (company_settings_qr_url_check in 0047_qr_fallen.sql)
+    const qr = txt(x.qr_url);
+    if (qr != null && (qr.length > 300 || !QR_URL_RE.test(qr))) fail('Bitte die Adresse für die Weiterleitung prüfen (beginnt mit https://).');
   }
   // E-Mail-Versand: das Passwort speichert die Demo nie, nur dass eins hinterlegt wurde
   const mailSecrets = () => (S().data.mail_secrets ??= []);
@@ -1012,6 +1018,35 @@ export function demoData(ctx: Ctx): DataApi {
       if (!rowsOf('checkpoint_codes').some((y) => y.code === c)) return c;
     }
   }
+  // QR-Codes der Fallen (wie plan_item_new_qr, plan_item_qr und plan_qr_all in 0047_qr_fallen.sql)
+  let planQrSet = false;
+  function newPlanQr() {
+    for (;;) {
+      const c = Array.from(crypto.getRandomValues(new Uint8Array(10)), (v) => CODE_ABC[v % 32]).join('');
+      if (!rowsOf('plan_items').some((y) => y.qr_code === c)) return c;
+    }
+  }
+  const setPlanQr = (it: Row, code: string | null) => {
+    planQrSet = true;
+    try { it.qr_code = code; it.updated_at = new Date().toISOString(); } finally { planQrSet = false; }
+  };
+  async function planQrRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
+    const co = myCo();
+    if (!co || !has('monitoring', true)) fail('Keine Berechtigung für die Monitoringpläne.');
+    if (fn === 'plan_item_qr') {
+      if (!['erstellen', 'neu', 'loeschen'].includes(String(a.p_action))) fail('Ungültige Anfrage.');
+      const it = rowsOf('plan_items').find((y) => y.id === a.p_item && y.company_id === co) ?? fail('Falle nicht gefunden.');
+      if (a.p_action === 'loeschen') setPlanQr(it, null);
+      else if (a.p_action === 'neu' || !it.qr_code) setPlanQr(it, newPlanQr());
+      await ctx.done();
+      return it.qr_code ?? null;
+    }
+    const plan = rowsOf('plans').find((y) => y.id === a.p_plan && y.company_id === co) ?? fail('Plan nicht gefunden.');
+    let n = 0;
+    for (const it of rowsOf('plan_items').filter((y) => y.plan_id === plan.id && !y.qr_code)) { setPlanQr(it, newPlanQr()); n++; }
+    await ctx.done();
+    return n;
+  }
   function patrolGuard(t: Table, x: Row, old?: Row) {
     if (t !== 'checkpoints' && t !== 'patrol_routes') return;
     if (old) { x.created_by = old.created_by; x.created_at = old.created_at; } else x.created_by = uid();
@@ -1136,7 +1171,7 @@ export function demoData(ctx: Ctx): DataApi {
     return fail('Unbekannte Funktion.');
   }
   // Mängelmeldungen (wie defects_guard, defects_log, defect_photos_guard, defect_settings_guard und die Funktionen in 0037_maengel.sql)
-  let defectFromScan = false, defectFromQr = false;
+  let defectFromScan = false, defectFromQr = false, pointTokenSet = false;
   const QR_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
   const qrToken = () => {
     for (;;) {
@@ -1169,7 +1204,7 @@ export function demoData(ctx: Ctx): DataApi {
     }
     if (t === 'defect_points') {
       // wie defect_points_guard: Schlüssel setzt die Datenbank, Kunde und Einsatzort der eigenen Firma
-      if (old) for (const k of ['company_id', 'token', 'created_by', 'created_at']) x[k] = old[k];
+      if (old) { for (const k of ['company_id', 'created_by', 'created_at']) x[k] = old[k]; if (!pointTokenSet) x.token = old.token; }
       else Object.assign(x, { token: qrToken(), created_by: uid(), created_at: new Date().toISOString() });
       x.updated_at = new Date().toISOString();
       const name = String(x.name ?? '').trim(), place = String(x.place ?? '').trim(), category = String(x.category ?? '').trim();
@@ -1239,6 +1274,17 @@ export function demoData(ctx: Ctx): DataApi {
   }
   async function defectRpc(fn: string, a: Record<string, unknown>): Promise<unknown> {
     const co = myCo();
+    if (fn === 'defect_point_new_token') {
+      // wie defect_point_new_token in 0047_qr_fallen.sql: neuer Schlüssel, das alte Plakat gilt nicht mehr
+      if (!co || !has('maengel', true)) fail('Keine Berechtigung für die Mängelmeldungen.');
+      const pt = rowsOf('defect_points').find((y) => y.id === a.p_id && y.company_id === co) ?? fail('Meldepunkt nicht gefunden.');
+      const x = { ...pt, token: qrToken() };
+      pointTokenSet = true;
+      try { defectGuard('defect_points', x, pt); } finally { pointTokenSet = false; }
+      Object.assign(pt, x);
+      await ctx.done();
+      return pt.token;
+    }
     if (fn === 'defect_from_scan') {
       if (!has('maengel')) fail('Kein Zugriff auf die Mängelmeldungen.');
       const sc = rowsOf('patrol_scans').find((y) => y.id === a.p_scan && y.company_id === co);
@@ -2502,6 +2548,7 @@ export function demoData(ctx: Ctx): DataApi {
     },
     async rpc(fn, args) {
       if (fn.startsWith('patrol_') || fn === 'checkpoint_new_code') return (await patrolRpc(fn, args)) as never;
+      if (fn === 'plan_item_qr' || fn === 'plan_qr_all') return (await planQrRpc(fn, args)) as never;
       if (fn.startsWith('defect_')) return (await defectRpc(fn, args)) as never;
       if (fn.startsWith('guard_')) return (await guardRpc(fn, args)) as never;
       if (fn.startsWith('key_')) return (await keyRpc(fn, args)) as never;
@@ -2798,6 +2845,17 @@ export function demoData(ctx: Ctx): DataApi {
           return { no: Number(x.no) };
         }
       };
+    },
+    // QR-Code ohne Zugriff gescannt: Firma und Ziel der Weiterleitung (wie qr_landing in 0047_qr_fallen.sql, auch ohne Login)
+    async qrLanding(kind, code) {
+      await ctx.wait();
+      const c = normCode(code);
+      const hit = kind === 'f' ? rowsOf('plan_items').find((y) => QR_CODE_RE.test(c) && y.qr_code === c)
+        : kind === 'k' ? rowsOf('checkpoint_codes').find((y) => QR_CODE_RE.test(c) && y.code === c)
+          : rowsOf(kind === 's' ? 'key_items' : 'meters').find((y) => y.id === code.trim());
+      if (!hit) return null;
+      const co = String(hit.company_id);
+      return { company: ctx.company(co).name, url: qrTargetUrl(rowsOf('company_settings').find((y) => y.company_id === co) as { qr_url?: string | null; website?: string | null } | undefined) };
     },
     // E-Mail-Versand wie die Edge Function trick2-mail, aber ohne echte E-Mail
     async setMailPassword(pw) {

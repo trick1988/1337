@@ -58,7 +58,7 @@ export interface CustomerDoc extends Row { customer_id: string; site_id: string 
 export interface Plan extends Row { customer_id: string | null; site_id: string | null; name: string; kind: 'plan' | 'karte'; file_path: string; width: number; height: number }
 /** Punkt im Plan: ein eigener Artikel oder (article '_fz' / '_ma') ein Fahrzeug bzw. eine Maschine (0035_plan_objekte.sql).
  *  ref_name: Name für die Beschriftung, setzt die Datenbank selbst (bleibt, wenn das Fahrzeug gelöscht wird) */
-export interface PlanItem extends Row { plan_id: string; article: string; code: string; x: number; y: number; lx: number; ly: number; note: string | null; status: 'ok' | 'befall' | 'defekt' | null; checked_at: string | null; vehicle_id?: string | null; machine_id?: string | null; ref_name?: string | null }
+export interface PlanItem extends Row { plan_id: string; article: string; code: string; x: number; y: number; lx: number; ly: number; note: string | null; status: 'ok' | 'befall' | 'defekt' | null; checked_at: string | null; vehicle_id?: string | null; machine_id?: string | null; ref_name?: string | null; qr_code?: string | null }
 /** Artikel, die sich im Plan setzen lassen (0007_monitoring_artikel_fotos.sql), pro Firma frei erweiterbar */
 export type ArticleShape = 'square' | 'circle' | 'diamond' | 'triangle' | 'hexagon' | 'star' | 'cross';
 export interface PlanArticle extends Row { key: string; name: string; prefix: string; color: string; shape: ArticleShape; sort: number; active: boolean }
@@ -127,7 +127,7 @@ export interface ShiftType extends Row { name: string; code: string; start_time:
 export interface Shift extends Row { profile_id: string; type_id: string | null; date: string; start_time: string; end_time: string; label: string | null; note: string | null; breaks: ShiftBreak[]; created_by: string | null }
 /** Eigene Reihenfolge der Mitarbeitenden im Plan (0005_karte_takt.sql), pro Person */
 export interface PlannerPrefs extends Row { profile_id: string; people_order: string[] }
-export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode;
+export interface CompanySettings extends Row { iban: string | null; email: string | null; phone: string | null; vat_no: string | null; website: string | null; qr_url?: string | null; invoice_text: string | null; payment_days: number; weekly_hours: number; report_invoice: boolean; hourly_rate: number; travel_fee: number; vat_rate: number; logo_path?: string | null; bill_mode?: BillMode;
   /** Kosten pro Arbeitsstunde fürs Cockpit (0015_cockpit.sql), leer = aus Löhnen und Stunden berechnet */
   hour_cost?: number | null;
   /** Mahnwesen (0016_mahnwesen.sql): Tage nach Fälligkeit bis zur Erinnerung, neue Frist, Gebühr pro Stufe */

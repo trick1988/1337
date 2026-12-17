@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type WheelEvent as RWE } from 'react';
 import { flushSync } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useMe } from '../../auth/AuthContext';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/kit';
 import { Check, ErrorBox, Modal, Spinner, toast } from '../../components/ui';
 import { backend } from '../../lib/backend';
-import { isAssetKey, itemLabel, type ArticleLook, type Machine, type Plan, type PlanArea, type PlanItem, type PlanPhoto, type Vehicle } from '../../lib/data';
+import { ASSET_LOOKS, isAssetKey, itemLabel, type ArticleLook, type Customer, type Machine, type Plan, type PlanArea, type PlanItem, type PlanPhoto, type Vehicle } from '../../lib/data';
 import { dateTimeCH } from '../../lib/format';
 import { useFileUrl, usePeople, useRows } from '../../lib/hooks';
 import { canUse } from '../../lib/modules';
@@ -15,6 +16,7 @@ import { AssetInfo, machineName, vehicleName } from './assets';
 import { ArtIcon, ArticleManager, ShapeSvg, STATUS, useArticles } from './articles';
 import { PdfDialog } from './PdfDialog';
 import { PhotoSection } from './photos';
+import { TrapQr, trapLabels } from './TrapQr';
 import { deliverZonePlan, zoneMessage, type ZonePush } from './zones';
 
 export { STATUS };
@@ -67,6 +69,27 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   useEffect(() => { if (areasQ.rows) setAreas(areasQ.rows); }, [areasQ.rows]);
   useEffect(() => { if (photosQ.rows) setPhotos(photosQ.rows); }, [photosQ.rows]);
   const label = useCallback((i: PlanItem) => itemLabel(i, arts.of), [arts]);
+  // QR-Etiketten (0047_qr_fallen.sql): Plan als Ort, Kunde und Firma unten; Überschrift = Artikel
+  const custQ = useRows<Customer>('customers', { eq: { id: plan.customer_id ?? '' } }, !!plan.customer_id);
+  const [qrBusy, setQrBusy] = useState(false);
+  const qrHeading = (i: PlanItem) => (isAssetKey(i.article) ? ASSET_LOOKS[i.article].name : arts.of(i.article).name);
+  async function printLabels(one: PlanItem | null) {
+    setQrBusy(true);
+    try {
+      await trapLabels({
+        company: me.company?.name ?? '', plan: plan.name, customer: custQ.rows?.[0]?.name ?? null,
+        file: one ? `QR-Etikett_${one.code}` : `QR-Etiketten_${plan.name}`,
+        load: async () => {
+          if (one) return [{ code: one.qr_code ?? '', name: label(one), heading: qrHeading(one) }];
+          // Alle: fehlende Codes zuerst erstellen (mit «bearbeiten»), dann frisch laden
+          if (edit && items.some((i) => !i.qr_code)) await backend.rpc<number>('plan_qr_all', { p_plan: plan.id });
+          const fresh = await backend.list<PlanItem>('plan_items', { eq: { plan_id: plan.id }, order: ['code', 'asc'] });
+          setItems((l) => l.map((x) => ({ ...x, qr_code: fresh.find((y) => y.id === x.id)?.qr_code ?? x.qr_code ?? null })));
+          return fresh.map((i) => ({ code: i.qr_code ?? '', name: label(i), heading: qrHeading(i) }));
+        }
+      });
+    } finally { setQrBusy(false); }
+  }
 
   const W = plan.width, H = plan.height;
   const svg = useRef<SVGSVGElement>(null);
@@ -158,6 +181,19 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
   }, [W, H, items, label]);
   const fitted = useRef(false);
   useEffect(() => { if (itemsQ.rows && arts.loaded && !fitted.current) { fitted.current = true; fit(itemsQ.rows); } }, [itemsQ.rows, arts.loaded, fit]);
+  // QR-Code einer Falle gescannt (#/f/CODE → ?item=ID): Falle auswählen und heranzoomen, die Angaben stehen gleich daneben
+  const [sp, setSp] = useSearchParams();
+  const want = sp.get('item');
+  useEffect(() => {
+    if (!want || !itemsQ.rows || !arts.loaded) return;
+    const n = new URLSearchParams(sp); n.delete('item'); setSp(n, { replace: true });
+    const it = itemsQ.rows.find((i) => i.id === want);
+    if (!it) { toast('Diese Falle gibt es in diesem Plan nicht mehr.', true); return; }
+    setSel({ t: 'item', id: it.id }); setTool('select');
+    setVb((v) => { const w = Math.max(W / 25, v.w * 0.45), h = v.h * (w / v.w); return { x: it.x - w / 2, y: it.y - h / 2, w, h }; });
+    // Handy: Angaben stehen unter dem Plan, dorthin blättern
+    if (window.matchMedia('(max-width: 900px)').matches) setTimeout(() => document.querySelector('.epanel')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350);
+  }, [want, itemsQ.rows, arts.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // Drucken: vorher den ganzen Plan zeigen
   useEffect(() => { const f = () => flushSync(() => fit()); window.addEventListener('beforeprint', f); return () => window.removeEventListener('beforeprint', f); }, [fit]);
   /** Bildschirm → Bildpunkte, gerechnet mit dem angegebenen Ausschnitt (wie preserveAspectRatio «meet») */
@@ -506,6 +542,8 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
               <NoteField key={selItem.id} value={selItem.note ?? ''} disabled={!edit} onSave={(note) => { setItems((l) => l.map((x) => (x.id === selItem.id ? { ...x, note } : x))); void save('plan_items', selItem.id, { note: note || null }); }} />
               {!selItem.id.startsWith('tmp') && <PhotoSection key={'ph' + selItem.id} item={selItem} photos={photos.filter((p) => p.item_id === selItem.id)} edit={edit}
                 onAdd={(p) => setPhotos((l) => [...l, p])} onChange={(p) => setPhotos((l) => l.map((x) => (x.id === p.id ? p : x)))} onRemove={(id) => setPhotos((l) => l.filter((x) => x.id !== id))} />}
+              {!selItem.id.startsWith('tmp') && <TrapQr key={'qr' + selItem.id} item={selItem} edit={edit} onLabel={() => void printLabels(selItem)}
+                onCode={(qr_code) => setItems((l) => l.map((x) => (x.id === selItem.id ? { ...x, qr_code } : x)))} />}
               {edit && <div className="row wrap"><button className="btn danger sm" onClick={() => void delItem(selItem)}>Entfernen</button><button className="btn sm" onClick={() => setSel(null)}>Fertig</button></div>}
             </div>
           ) : selArea ? (
@@ -540,6 +578,9 @@ export function PlanEditor({ plan, edit, pdf, setPdf }: { plan: Plan; edit: bool
                 <p className="muted small">Nach Änderungen am Plan erneut senden, damit alle Zuständigen den neuesten Stand unter «Dokumente» haben.</p></div>}
               {edit && items.some((i) => !isAssetKey(i.article)) && <button className="btn" onClick={() => void allOk()}>Kontrolle: alle ohne Befund OK</button>}
               {(items.length > 0 || areas.length > 0) && <button className="btn pri" onClick={() => setPdf(true)}>Plan als PDF für den Kunden</button>}
+              {items.length > 0 && (edit || items.some((i) => i.qr_code)) && <div className="qrall">
+                <button className="btn" disabled={qrBusy} onClick={() => void printLabels(null)}><Icon d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18h2v2" size={18} />{qrBusy ? 'Etiketten werden erstellt …' : 'QR-Etiketten für alle (PDF)'}</button>
+                <p className="muted small">{edit && items.some((i) => !i.qr_code) ? 'Fallen ohne QR-Code erhalten dabei einen. ' : ''}Mit der Handykamera gescannt, öffnet das Etikett die Falle in Trick2.</p></div>}
             </div>
           )}
         </aside>

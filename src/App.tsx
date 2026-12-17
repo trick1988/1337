@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { LogoMark } from './components/Logo';
 import { Spinner } from './components/ui';
@@ -17,11 +18,15 @@ import { RecoveryScreen, ResetFromLink } from './pages/Account';
 import PublicLead from './pages/PublicLead';
 import PublicDefect from './pages/PublicDefect';
 import { tokenOf } from './modules/maengel/qr';
+import { KNOWN_KEY, qrLinkOf } from './lib/qrlink';
+import { QrGate, QrResolve } from './pages/QrLink';
 import Register from './pages/Register';
 
 export default function App() {
   const { loading, me, error, signOut, recovery } = useAuth();
   const { pathname } = useLocation();
+  // Auf diesem Gerät war jemand angemeldet: beim Scannen eines QR-Codes ohne Sitzung zuerst «Anmelden» statt Weiterleitung
+  useEffect(() => { if (me) try { localStorage.setItem(KNOWN_KEY, '1'); } catch { /* privat */ } }, [me]);
 
   // Link «Neues Passwort festlegen» aus der Mail: immer zuerst, auch wenn auf dem Gerät schon jemand angemeldet ist
   if (pathname === '/passwort-neu') return <ResetFromLink />;
@@ -34,7 +39,12 @@ export default function App() {
   // Firma registrieren: öffentlich, nur eine Anmeldung bei Trick2 (0034_registrierung.sql)
   if (/^\/registrieren\/?$/.test(pathname)) return <Register />;
   if (loading) return <div className="boot"><LogoMark size={44} /><Spinner /></div>;
-  if (!me) return <Routes><Route path="*" element={<Login authError={error} />} /></Routes>;
+  if (!me) {
+    // QR-Code einer Falle, eines Kontrollpunkts, Schlüssels oder einer Messstelle ohne Anmeldung: Website der Firma oder anmelden
+    const ql = qrLinkOf(pathname);
+    if (ql) return <QrGate key={pathname} link={ql} authError={error} />;
+    return <Routes><Route path="*" element={<Login authError={error} />} /></Routes>;
+  }
 
   // Gesperrte Firma oder deaktivierter Zugang (auch Superadmin): nur Hinweis und Abmelden
   const blocked = !me.profile.active ? 'Ihr Zugang ist deaktiviert.'
@@ -73,10 +83,11 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/m/:key/*" element={<ModulePage />} />
-      {/* QR-Code eines Kontrollpunkts (auch mit der normalen Handykamera gescannt) */}
-      <Route path="/k/:code" element={<CodeLink />} />
-      <Route path="/s/:id" element={<KeyLink />} />
-      <Route path="/z/:id" element={<MeterLink />} />
+      {/* QR-Codes (auch mit der normalen Handykamera gescannt): Falle, Kontrollpunkt, Schlüssel, Messstelle */}
+      <Route path="/f/:code" element={<QrRoute />} />
+      <Route path="/k/:code" element={<QrRoute />} />
+      <Route path="/s/:id" element={<QrRoute />} />
+      <Route path="/z/:id" element={<QrRoute />} />
       {me.profile.role === 'admin' && <Route path="/verwaltung" element={<Team />} />}
       {me.profile.role === 'admin' && <Route path="/einstellungen" element={<Settings />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -84,20 +95,10 @@ export default function App() {
   );
 }
 
-/** QR-Code eines Kontrollpunkts (#/k/CODE): weiter zu den Kontrollrundgängen, die den Punkt erfassen oder anzeigen */
-function CodeLink() {
-  const { code = '' } = useParams();
-  return <Navigate to={`/m/rundgaenge?code=${encodeURIComponent(code)}`} replace />;
-}
-
-/** QR-Code auf einem Schlüssel-Etikett (#/s/ID): weiter zum Schlüssel */
-function KeyLink() {
-  const { id = '' } = useParams();
-  return <Navigate to={`/m/schluessel?id=${encodeURIComponent(id)}`} replace />;
-}
-
-/** QR-Code auf dem Etikett einer Messstelle (#/z/ID): weiter zum Ablesen */
-function MeterLink() {
-  const { id = '' } = useParams();
-  return <Navigate to={`/m/zaehler?id=${encodeURIComponent(id)}&ablesen=1`} replace />;
+/** QR-Code gescannt: mit Zugriff weiter zur Falle (Monitoring), zum Kontrollpunkt (Rundgänge), Schlüssel oder zur Messstelle (Ablesen),
+ *  ohne Zugriff zur Website der Firma */
+function QrRoute() {
+  const { pathname } = useLocation();
+  const l = qrLinkOf(pathname);
+  return l ? <QrResolve key={pathname} link={l} /> : <Navigate to="/" replace />;
 }

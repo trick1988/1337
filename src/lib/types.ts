@@ -2,6 +2,7 @@ import type { MailKind, Query, Row, Table } from './data';
 import type { GeoPoint, Place } from './geo';
 import type { FormApi } from '../anfrage/widget';
 import type { QrApi } from '../modules/maengel/qr';
+import type { QrKind, QrLanding } from './qrlink';
 
 export type Role = 'superadmin' | 'admin' | 'mitarbeiter';
 export type CompanyStatus = 'test' | 'aktiv' | 'gesperrt';
@@ -276,7 +277,7 @@ export interface Backend {
     | 'defect_status' | 'defect_comment' | 'defect_from_scan'
     | 'guard_note' | 'guard_void' | 'guard_visible' | 'guard_read' | 'guard_order_ack'
     | 'key_out' | 'key_back' | 'key_pass' | 'key_lost' | 'key_found' | 'key_customer' | 'key_check'
-    | 'job_notify_info' | 'absence_decide' | 'absent_people', args: Record<string, unknown>): Promise<T>;
+    | 'job_notify_info' | 'absence_decide' | 'absent_people' | 'plan_item_qr' | 'plan_qr_all' | 'defect_point_new_token', args: Record<string, unknown>): Promise<T>;
   /** Datei speichern; personal = nur für die Person selbst, Admin und Personalwesen */
   /** personal: true = eigener Ordner, Profil-ID = Ordner dieser Person (nur mit Mitarbeiterbereich «bearbeiten») */
   upload(file: Blob, name: string, personal?: boolean | string): Promise<string>;
@@ -298,4 +299,6 @@ export interface Backend {
   publicLeadApi(): FormApi;
   /** Mangel per QR-Code melden, ohne Login (Edge Function trick2-meldung) */
   publicDefectApi(): QrApi;
+  /** QR-Code ohne Zugriff gescannt: Firma und Website für die Weiterleitung (qr_landing in 0047_qr_fallen.sql), null = unbekannter Code */
+  qrLanding(kind: QrKind, code: string): Promise<QrLanding | null>;
 }

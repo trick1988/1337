@@ -17,6 +17,9 @@ const Router = backend.mode === 'demo' && import.meta.env.MODE === 'demo' ? (fra
 // Wird gerade von der alten Adresse auf trick2.com weitergeleitet (siehe index.html): hier nichts starten
 const weiter = (window as { __trick2Weiter?: boolean }).__trick2Weiter === true;
 
+// QR-Codes auf Etiketten enthalten …/#/k/CODE, #/f/CODE usw. (gleich wie in der Demo): auf trick2.com zur Adresse ohne # weiterführen
+if (!weiter && Router === BrowserRouter && location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
+
 if (!weiter) {
   watchForUpdates();
   createRoot(document.getElementById('root')!).render(

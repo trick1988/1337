@@ -39,7 +39,8 @@ const rowsText = async (p) => (await p.locator('.ntrow .nthead b').allInnerTexts
   // ---------- Techniker schliesst ab und meldet: Zentrale, Kunde mit Rapport und Rechnung, Disponentin ----------
   await login(p, 'Techniker');
   await go(p, '/m/einsatzplanung'); await p.waitForSelector('.mycard');
-  await p.locator('.mycard', { hasText: 'Monitoring-Kontrolle Köderboxen' }).first().getByRole('button', { name: 'Erledigt' }).click();
+  // Offener Einsatz bei der Bäckerei (der vom Montag ist ab Dienstag schon erledigt)
+  await p.locator('.mycard', { hasText: 'Monitoring-Kontrolle Köderboxen' }).filter({ hasText: 'Frischknecht' }).filter({ has: p.getByRole('button', { name: 'Erledigt' }) }).first().getByRole('button', { name: 'Erledigt' }).click();
   await p.waitForSelector('#rp-w');
   const btn = p.getByRole('button', { name: /^Meldung an/ });
   ok(await btn.count() === 1, 'Im Rapport: Knopf «Meldung an …»');
